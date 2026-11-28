@@ -33,7 +33,7 @@ These are the terms the app will use in its screens and its code. The last colum
 | Appointment | Something booked at a fixed time, such as a shoot with a guest or a studio slot. Unlike a milestone it stays put when the finish date moves, but it has a T-minus: how long before the finish it must be over. | `appointments` |
 | Resource | A studio or room that can only be in one time slot at a time. Appointments book resources, and a resource can never be booked into overlapping times. Locations don't clash. | `resources, appointment_resources` |
 | Crew | A named team of users, such as Crew A. Booking a crew books each person on it, so people see their own appointments (a crew lead sees the whole crew's), and nobody can be in two overlapping time slots even if they are on two crews. | `crews, crew_members, appointment_people` |
-| Shoot need | Anything a shoot needs that someone has to arrange: food (cooked in-house or catered), rented gear, an outside location, a permit, a guest, transport, hair and makeup, the call sheet. Each one follows a small workflow whose stages have T-minus deadlines counted back from when the need is due (the shoot's start plus an offset, such as lunch 4 hours in), so it moves when the shoot moves. | `shoot_needs, need_kinds` |
+| Shoot need | Anything a shoot needs that someone has to arrange: food (cooked in-house or catered), rented gear, an outside location, a permit, a guest, transport, hair and makeup, the call sheet. Each one follows a small workflow whose stages have T-minus deadlines counted back from when the need is due (the shoot's start plus an offset, such as lunch 4 hours in), so it moves when the shoot moves. | `shoot_needs, workflow_subtypes` |
 | Rental | Gear hired for a shoot: a shoot need of the Rented gear kind, following the Rental workflow (Needed, Booked, Picked up, Returned). Each rented piece is entered as an equipment item with an asset tag, and packed, checked out and checked in like the company's own gear. | `shoot_needs, rental_items` |
 | Catering | Food a shoot needs, whether the team cooks it or a caterer brings it (crew meals, craft services, a guest lunch): a shoot need of the Food kind, with what is needed written in Markdown (a menu, dietary notes, a shopping checklist) and the Food workflow (Needed, Ordered or shopping, Ready). | `shoot_needs` |
 | Equipment model / item | A model is a kind of gear (Sony FX3). An item is one piece of it with its own asset tag number, printed on a label, and is tracked on its own so wear, damage and where it has been are known. Each item moves through a workflow: Ready, Out on a job, Needs cleaning, Needs restocking, Damaged, Out for repair, Missing. Every model has a kind (crate, case or bag, gear, accessory, consumable): pieces sit inside or attach to others (a battery on a camera, the camera in its bag, the bag in a crate), and consumables such as AA batteries are counted, not tagged. Each item can have a storage location, its home between jobs. | `equipment_kinds, equipment_models, equipment_items, equipment_contents, equipment_issues`, storage\_locations |
@@ -142,7 +142,7 @@ Videos, segments, assets and publications all follow the same plan, make, check,
 | Not needed | Dropped | Cut | Not needed | Skipped |
 | Removed |  |  |  | Removed |
 
-Kinds and options that are not states use the same tiny-table pattern: `platforms`, `video_formats`, `segment_kinds`, `asset_kinds`, `visibilities` (public, unlisted, private) and `need_kinds`, each with a code, a label, an order and `is_active`. The kinds of thing that follow a workflow are a lookup too (`workflow_kinds`, owned by the workflow crate), so the schema has no Postgres enums. Screens are a lookup table like the rest.
+Kinds and options that are not states use the same tiny-table pattern: `platforms`, `video_formats`, `segment_kinds`, `asset_kinds`, `visibilities` (public, unlisted, private) and `workflow_subtypes`, each with a code, a label, an order and `is_active`. The kinds of thing that follow a workflow are a lookup too (`workflow_kinds`, owned by the workflow crate), so the schema has no Postgres enums. Screens are a lookup table like the rest.
 
 ### Steps between states
 
@@ -162,6 +162,7 @@ Workflows live in their own crate, `crates/workflow`, in a Cargo workspace with 
 - **The crate owns** `workflow_kinds`, `workflow_states`, `workflows`, `workflow_state_usage` and `workflow_transitions`, the step trigger, the frozen-version trigger and `workflow_attach`. Their SQL still sits in the app's `migrations/` folder (one numbered file, such as `0002_workflow.sql`), so there is one migration history, and the crate's tests run against that same folder.
 - **The app owns** its kinds (one row each in `workflow_kinds`: video, segment, asset, publication, gear), the workflows it starts with, and its own tables.
 - **Each kind keeps its own table, on a shared base.** Videos, segments, assets, publications and gear stay separate tables with their own columns. Every one of them starts with the same base columns and keys: `pkid`, `workflow_id`, `workflow_kind` (fixed to its kind), `state_id` and `archived_at`, plus the two composite keys that tie the workflow to its kind and the state to its workflow. `workflow_attach('videos', 'video')` checks that base, refuses a table that lacks any of it, and adds the step trigger. The app's migration attaches each tracked table with one line, so none can drift from the base or skip the checks.
+- **One table per overall type, filtered by subtype.** Workflows stay grouped by overall type: every shoot-need workflow (Standard, Food, Rental, Permit, and any added later, such as Catered) lives in the one shared `workflows` table under the kind `shoot_need`, and every need lives in the one `shoot_needs` table. The crate's `workflow_subtypes` lists a kind's subtypes (the need types), and `workflow_subtype_usage` tags each workflow version with the subtypes it serves. A tracked table whose kind has subtypes adds a `workflow_subtype` column and one composite key to `workflow_subtype_usage`, which `workflow_attach` insists on, so a food need on a workflow not tagged for food is refused. `offered(kind, Some("food"))` lists only the workflows for food. Videos, gear and the other kinds have no subtypes and are unchanged; no subtype ever gets a table of its own. Tags freeze with the version, like its states.
 
 ```sql
 -- Example: a new kind of tracked thing. It keeps its own table and its own columns on top of the base.
@@ -188,12 +189,16 @@ pub struct Kind(pub &'static str);                 // Kind("video"), Kind("equip
 pub struct At { pub workflow_id: Uuid, pub state_id: Uuid }   // where an item is now
 pub struct Step { pub to_state_id: Uuid, pub code: String, pub label: String }  // one button
 
-pub async fn offered(db: &mut PgConnection, kind: &Kind) -> Result<Vec<WorkflowVersion>, Error>; // default first
+pub async fn offered(db: &mut PgConnection, kind: &Kind, subtype: Option<&str>)
+    -> Result<Vec<WorkflowVersion>, Error>;                    // default first; only those tagged for the subtype
+pub async fn subtypes(db: &mut PgConnection, kind: &Kind) -> Result<Vec<Subtype>, Error>;      // e.g. the need types
+pub async fn check_subtype(db: &mut PgConnection, workflow_id: Uuid, subtype: &str) -> Result<(), Error>;
+pub async fn tag(db: &mut PgConnection, workflow_id: Uuid, subtype: &str) -> Result<(), Error>; // drafts only
 pub async fn start(db: &mut PgConnection, kind: &Kind, workflow_id: Option<Uuid>) -> Result<At, Error>;
 pub async fn steps_from(db: &mut PgConnection, at: &At) -> Result<Vec<Step>, Error>;
 pub async fn check_step(db: &mut PgConnection, at: &At, to_state_id: Uuid) -> Result<(), Error>;
 pub async fn stages(db: &mut PgConnection, workflow_id: Uuid) -> Result<Vec<Stage>, Error>;     // with deadlines
-pub async fn new_version(db: &mut PgConnection, from: Uuid) -> Result<Uuid, Error>;             // copy to a draft
+pub async fn new_version(db: &mut PgConnection, from: Uuid) -> Result<Uuid, Error>;             // copy to a draft, subtype tags too
 pub async fn publish(db: &mut PgConnection, workflow_id: Uuid) -> Result<(), Error>;
 
 // The app's side: each tracked row type names its kind once.
@@ -214,7 +219,7 @@ workflow = { path = "crates/workflow" }
 
 ## Proposed Postgres schema
 
-Sixty-six tables: forty-three for content (eleven of them templates) with `calendars` at the top and `videos` at the centre, eight for access, fourteen small lookup and workflow tables, and one append-only audit log. No table names a company: each company has its own installation and database, and its name and home time zone are settings. The calendar is drawn from one stored plan date, `videos.finish_at`: milestones, asset needs and go-live times are offsets from it, worked out by the `calendar_entries` view.
+Sixty-seven tables: forty-three for content (eleven of them templates) with `calendars` at the top and `videos` at the centre, eight for access, fifteen small lookup and workflow tables, and one append-only audit log. No table names a company: each company has its own installation and database, and its name and home time zone are settings. The calendar is drawn from one stored plan date, `videos.finish_at`: milestones, asset needs and go-live times are offsets from it, worked out by the `calendar_entries` view.
 
 **Design rule: the database must not be able to hold data that makes no sense.** Wherever possible the structure itself rules a bad state out: required links instead of optional ones, separate tables instead of a column that means "one of two things", composite foreign keys so related rows must share a calendar or company, and CHECK, UNIQUE and exclusion constraints for everything else. A trigger is used only when a rule truly cannot be written that way; today that is the audit log, the no-delete guard, the check that a state change follows its workflow, the freeze that stops a published workflow version from changing, and the check that only Ready gear is packed. App code and screens may get more complex to keep admins' lives easy, but they never replace a database rule. They only add friendly checks in front of it.
 
@@ -324,7 +329,6 @@ CREATE TABLE workflows (
     archived_at  TIMESTAMPTZ,               -- no longer offered; items already on it keep it
     UNIQUE (kind, name, version),
     UNIQUE (pkid, kind),                    -- lets a video insist on a video workflow
-    UNIQUE (pkid, kind, name),              -- lets a shoot need insist on its kind's workflow
     CHECK (NOT is_default OR published_at IS NOT NULL)
 );
 CREATE UNIQUE INDEX ON workflows (kind) WHERE is_default AND archived_at IS NULL;
@@ -1259,6 +1263,31 @@ CREATE TABLE kit_bookings (
 The schema continues: shoot needs, templates, the no-delete guard, workflow triggers, views and indexes.
 
 ```sql
+-- ===== Workflow crate: subtypes =====
+-- A kind can be split into subtypes (shoot needs: food, rented gear, a permit), and each subtype
+-- is offered only the workflows tagged for it. One workflow can serve several subtypes (Standard
+-- covers a location, a guest, the call sheet), and a subtype can have several workflows (catered
+-- or cooked food). A tracked table with subtypes adds a workflow_subtype column and one more key,
+-- so each row runs only on a workflow version tagged for its subtype; workflow_attach checks it.
+CREATE TABLE workflow_subtypes (
+    pkid       UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    kind       TEXT NOT NULL REFERENCES workflow_kinds(code),
+    code       TEXT NOT NULL,               -- 'food', 'rental', 'permit'
+    label      TEXT NOT NULL,
+    sort_order INT  NOT NULL,
+    is_active  BOOLEAN NOT NULL DEFAULT TRUE,
+    UNIQUE (kind, code)
+);
+CREATE TABLE workflow_subtype_usage (       -- which subtypes one workflow version serves
+    pkid          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    workflow_id   UUID NOT NULL,
+    workflow_kind TEXT NOT NULL,
+    subtype       TEXT NOT NULL,
+    FOREIGN KEY (workflow_id, workflow_kind) REFERENCES workflows (pkid, kind),
+    FOREIGN KEY (workflow_kind, subtype) REFERENCES workflow_subtypes (kind, code),
+    UNIQUE (workflow_id, subtype)           -- target for the tracked rows' foreign key
+);
+
 -- ===== Shoot needs =====
 -- Everything a shoot needs that someone has to arrange: food (cooked or catered), rented gear, an
 -- outside location, a permit, a guest, transport, hair and makeup, the call sheet. One table for
@@ -1318,24 +1347,22 @@ SELECT w.pkid, f.pkid, d.pkid, t.label, t.sort_order
   JOIN workflow_states d ON d.code = t.to_code
   JOIN workflows w ON w.kind = 'shoot_need' AND w.name = t.workflow;
 
-CREATE TABLE need_kinds (
-    pkid                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    code                TEXT NOT NULL UNIQUE,
-    label               TEXT NOT NULL,
-    sort_order          INT  NOT NULL,
-    is_active           BOOLEAN NOT NULL DEFAULT TRUE,
-    workflow_name       TEXT NOT NULL,       -- its own workflow: needs of this kind run only on
-                                             -- versions of the shoot-need workflow with this name
-    UNIQUE (code, workflow_name)             -- target for shoot_needs' foreign key
-);
-INSERT INTO need_kinds (code, label, sort_order, workflow_name)
-  VALUES ('food', 'Food', 10, 'Food'),          ('rental', 'Rented gear', 20, 'Rental'),
-               ('location', 'Location', 30, 'Standard'), ('permit', 'Permit', 40, 'Permit'),
-               ('talent', 'Talent and guests', 50, 'Standard'), ('releases', 'Releases', 60, 'Standard'),
-               ('transport', 'Transport and parking', 70, 'Standard'),
-               ('hmu', 'Hair, makeup and wardrobe', 80, 'Standard'),
-               ('props', 'Props and set dressing', 90, 'Standard'),
-               ('call_sheet', 'Call sheet', 100, 'Standard'), ('other', 'Other', 900, 'Standard');
+-- The need types are subtypes of 'shoot_need', and each workflow is tagged with the types it serves.
+INSERT INTO workflow_subtypes (kind, code, label, sort_order) VALUES
+    ('shoot_need', 'food', 'Food', 10),          ('shoot_need', 'rental', 'Rented gear', 20),
+    ('shoot_need', 'location', 'Location', 30),  ('shoot_need', 'permit', 'Permit', 40),
+    ('shoot_need', 'talent', 'Talent and guests', 50), ('shoot_need', 'releases', 'Releases', 60),
+    ('shoot_need', 'transport', 'Transport and parking', 70),
+    ('shoot_need', 'hmu', 'Hair, makeup and wardrobe', 80),
+    ('shoot_need', 'props', 'Props and set dressing', 90),
+    ('shoot_need', 'call_sheet', 'Call sheet', 100), ('shoot_need', 'other', 'Other', 900);
+INSERT INTO workflow_subtype_usage (workflow_id, workflow_kind, subtype)
+SELECT w.pkid, w.kind, t.subtype
+  FROM (VALUES ('Food', 'food'), ('Rental', 'rental'), ('Permit', 'permit'),
+               ('Standard', 'location'), ('Standard', 'talent'), ('Standard', 'releases'),
+               ('Standard', 'transport'), ('Standard', 'hmu'), ('Standard', 'props'),
+               ('Standard', 'call_sheet'), ('Standard', 'other')) AS t(workflow, subtype)
+  JOIN workflows w ON w.kind = 'shoot_need' AND w.name = t.workflow;
 
 CREATE TABLE shoot_needs (
     pkid             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1346,8 +1373,7 @@ CREATE TABLE shoot_needs (
     appointment_id   UUID NOT NULL REFERENCES appointments(pkid),
     period           TSTZRANGE NOT NULL,    -- copy of the appointment's time
     appointment_live BOOLEAN NOT NULL,
-    need_kind        TEXT NOT NULL,
-    workflow_name    TEXT NOT NULL,         -- copy of the kind's workflow name
+    workflow_subtype TEXT NOT NULL,         -- the need type: 'food', 'rental', 'permit'
     name             TEXT NOT NULL,         -- 'Crew lunch for 8', 'City film permit', 'Two more lights'
     details          TEXT,                  -- Markdown: what is needed; checklists welcome
     vendor           TEXT,                  -- caterer, rental house, city office; NULL = in-house
@@ -1355,13 +1381,12 @@ CREATE TABLE shoot_needs (
     needed_offset    INTERVAL NOT NULL DEFAULT INTERVAL '0',  -- due at the shoot's start plus this
     FOREIGN KEY (workflow_id, workflow_kind) REFERENCES workflows (pkid, kind),
     FOREIGN KEY (workflow_id, state_id) REFERENCES workflow_state_usage (workflow_id, state_id),
-    FOREIGN KEY (need_kind, workflow_name) REFERENCES need_kinds (code, workflow_name),
-    FOREIGN KEY (workflow_id, workflow_kind, workflow_name)        -- food only on the Food workflow
-        REFERENCES workflows (pkid, kind, name),
+    FOREIGN KEY (workflow_id, workflow_subtype)                   -- only a workflow tagged for its type
+        REFERENCES workflow_subtype_usage (workflow_id, subtype),
     FOREIGN KEY (appointment_id, period, appointment_live)
         REFERENCES appointments (pkid, period, is_live) ON UPDATE CASCADE,
     CHECK (lower(period) + needed_offset < upper(period)),       -- due before the shoot ends
-    UNIQUE (pkid, need_kind)                -- lets rented items insist on a rental
+    UNIQUE (pkid, workflow_subtype)         -- lets rented items insist on a rental
 );
 CREATE UNIQUE INDEX ON shoot_needs (appointment_id, lower(name)) WHERE archived_at IS NULL;
 
@@ -1371,10 +1396,10 @@ CREATE UNIQUE INDEX ON shoot_needs (appointment_id, lower(name)) WHERE archived_
 CREATE TABLE rental_items (
     pkid        UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     need_id     UUID NOT NULL,
-    need_kind   TEXT NOT NULL DEFAULT 'rental' CHECK (need_kind = 'rental'),
+    need_type   TEXT NOT NULL DEFAULT 'rental' CHECK (need_type = 'rental'),
     item_id     UUID NOT NULL REFERENCES equipment_items(pkid),
     archived_at TIMESTAMPTZ,
-    FOREIGN KEY (need_id, need_kind) REFERENCES shoot_needs (pkid, need_kind)
+    FOREIGN KEY (need_id, need_type) REFERENCES shoot_needs (pkid, workflow_subtype)
 );
 CREATE UNIQUE INDEX ON rental_items (item_id) WHERE archived_at IS NULL;  -- one hire per piece
 
@@ -1535,7 +1560,7 @@ BEGIN
                              'appointment_resources', 'crews', 'crew_members', 'appointment_people',
                              'equipment_kinds', 'equipment_models', 'equipment_items', 'equipment_issues',
                              'equipment_contents', 'package_supplies', 'storage_locations',
-                             'need_kinds', 'shoot_needs', 'rental_items',
+                             'workflow_subtypes', 'workflow_subtype_usage', 'shoot_needs', 'rental_items',
                              'package_templates', 'package_template_items', 'packages',
                              'package_needs', 'package_items', 'video_kits', 'video_template_kits',
                              'kits', 'kit_bookings',
@@ -1590,6 +1615,8 @@ END $$;
 --     archived_at   TIMESTAMPTZ,
 --     FOREIGN KEY (workflow_id, workflow_kind) REFERENCES workflows (pkid, kind),
 --     FOREIGN KEY (workflow_id, state_id) REFERENCES workflow_state_usage (workflow_id, state_id)
+-- A kind with subtypes also needs workflow_subtype TEXT NOT NULL and FOREIGN KEY (workflow_id,
+-- workflow_subtype) REFERENCES workflow_subtype_usage (workflow_id, subtype).
 -- workflow_attach refuses a table that lacks any of it, then adds the step trigger, so every
 -- tracked table shares the same base and none can skip the checks.
 CREATE FUNCTION workflow_attach(tbl regclass, kind TEXT) RETURNS void LANGUAGE plpgsql AS $$
@@ -1611,6 +1638,13 @@ BEGIN
               = ANY (defs) THEN
         RAISE EXCEPTION '% lacks the base workflow columns and keys for kind %', tbl, kind;
     END IF;
+    IF EXISTS (SELECT 1 FROM workflow_subtypes s WHERE s.kind = workflow_attach.kind)
+       AND (NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = tbl AND attname = 'workflow_subtype'
+                           AND atttypid = 'text'::regtype AND attnotnull AND NOT attisdropped)
+            OR NOT 'FOREIGN KEY (workflow_id, workflow_subtype) REFERENCES workflow_subtype_usage(workflow_id, subtype)'
+                   = ANY (defs)) THEN
+        RAISE EXCEPTION '% lacks workflow_subtype and its key; kind % has subtypes', tbl, kind;
+    END IF;
     EXECUTE format('CREATE TRIGGER workflow_step BEFORE INSERT OR UPDATE OF workflow_id, state_id ON %s
                     FOR EACH ROW EXECUTE FUNCTION check_workflow_step()', tbl);
 END $$;
@@ -1625,8 +1659,8 @@ SELECT workflow_attach('shoot_needs', 'shoot_need');
 
 -- ===== Published workflow versions are frozen =====
 -- The fourth trigger: no constraint can say 'this row may change only while its parent is a draft'.
--- A published version keeps its states, steps and deadlines for good; only is_default, description
--- and archived_at may still change. To change a workflow, copy it into version n + 1.
+-- A published version keeps its states, steps, deadlines and subtypes for good; only is_default,
+-- description and archived_at may still change. To change a workflow, copy it into version n + 1.
 CREATE FUNCTION freeze_published_workflow() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF TG_TABLE_NAME = 'workflows' THEN
@@ -1648,6 +1682,8 @@ CREATE TRIGGER frozen BEFORE UPDATE ON workflows
 CREATE TRIGGER frozen BEFORE INSERT OR UPDATE ON workflow_state_usage
     FOR EACH ROW EXECUTE FUNCTION freeze_published_workflow();
 CREATE TRIGGER frozen BEFORE INSERT OR UPDATE ON workflow_transitions
+    FOR EACH ROW EXECUTE FUNCTION freeze_published_workflow();
+CREATE TRIGGER frozen BEFORE INSERT OR UPDATE ON workflow_subtype_usage
     FOR EACH ROW EXECUTE FUNCTION freeze_published_workflow();
 
 -- ===== Only Ready gear can be packed =====
@@ -1998,7 +2034,7 @@ Some things happen at a fixed time and must not move with the finish date: a sho
 - **Nobody can be in two time slots at once.** The database refuses any booking of a person whose time overlaps another of their bookings, even when they are on two crews. That covers moving an appointment into a clash and bringing back an archived one. A person also can't be booked outside their employment, so ending someone with bookings still ahead is refused until those bookings are archived.
 - **Studios and rooms are resources,** booked the same way and with the same rule. Locations don't clash: a crew can work at several locations in a day, and a location can host several shoots, even at once. Crews and resources are company-wide, because they can work for several calendars.
 - **Shoot needs count back from the shoot, not the finish.** Everything a shoot needs that someone has to arrange is one **shoot need** under its appointment: food, rented gear, an outside location, a permit, talent and guests, releases, transport and parking, hair and makeup, props, the call sheet. Each has a kind (a small lookup, so a new one is a row), a name, Markdown details, the vendor if there is one, and an order, booking or permit number. It is due at the shoot's start plus an offset (`'4 hours'` for lunch, `'0'` for call time), and it can never be due after the shoot ends. Rooms the company owns are still booked as resources.
-- **Each need runs a workflow with T-minus stages.** Standard (Needed, Requested, Confirmed) fits most needs, Food runs Needed, Ordered or shopping, Ready, Rental runs Needed, Booked, Picked up, Returned, and Permit runs Needed, Applied, Approved, In hand; any of them can be Cancelled. Every stage has its own deadline counted back from when the need is due: order food 2 days ahead and have it ready 30 minutes before, book a rental 7 days ahead, apply for a permit 3 weeks ahead and have it approved a week before, pick it up the day before, and return it a day after (a negative T-minus). Each kind has its own workflow and the database refuses any other, so a food need can only run on a version of Food; an admin changes the deadlines by publishing a new version. Every remaining deadline shows on the calendar and moves with the shoot.
+- **Each need runs a workflow with T-minus stages.** Standard (Needed, Requested, Confirmed) fits most needs, Food runs Needed, Ordered or shopping, Ready, Rental runs Needed, Booked, Picked up, Returned, and Permit runs Needed, Applied, Approved, In hand; any of them can be Cancelled. Every stage has its own deadline counted back from when the need is due: order food 2 days ahead and have it ready 30 minutes before, book a rental 7 days ahead, apply for a permit 3 weeks ahead and have it approved a week before, pick it up the day before, and return it a day after (a negative T-minus). Each need type is offered only the workflows tagged for it, and the database refuses any other, so a food need can only run on a workflow tagged for food. A type can have several workflows (catered or cooked food), and one workflow can serve several types; an admin changes the deadlines by publishing a new version. Every remaining deadline shows on the calendar and moves with the shoot.
 - **Rented gear is tracked like our own, and food is just another need.** Each rented piece is entered as an equipment item and gets an asset tag sticker, so it is packed, scanned out and scanned back in like company gear. A rented item can only hang off a need of the Rented gear kind, and returning the hire archives those items. Food is a need of the Food kind, cooked in-house (no vendor) or catered, with the menu, dietary notes and a shopping list with checkboxes in its details.
 - **The problems report** (`schedule_problems`) lists what needs a person's attention: an appointment that ends later than its T-minus allows (including one now after the finish), an overdue milestone, a video still in a stage whose deadline has passed, and an asset that isn't ready when a video needs it. Each row points to its video, so someone can move the appointment, the finish date, or both. It also lists any shoot need still in a stage whose T-minus has passed, such as food not yet ordered or a rental not yet returned.
 
@@ -2403,7 +2439,7 @@ These rules come from the data model and will surprise people unless the help pa
 * **Appointments stay put.** A booked shoot or studio slot keeps its time when the finish date moves. Give it a T-minus (for example, wrap 10 days before finish); if it ends later than that, it shows on the problems report.
 * **A crew can't be in two time slots at once.** Booking a person (directly or through a crew), a studio or a piece of gear that is already booked at an overlapping time is refused, even when the person is on two crews. Archive the other booking first, or pick another time. Two shoots at the same location are fine.
 * **My appointments.** Everyone sees their own bookings, with time and place, on one page. Crew leads also see every booking of their crew.
-* **Shoot needs.** Open a shoot and add what it needs: food, rented gear, a location, a permit, a guest, the call sheet. Pick the kind, write what is needed in the details (Markdown, checklists welcome), and say when it is due counted from the shoot's start, such as lunch 4 hours in. Step each need through its stages (for food: Needed, Ordered or shopping, Ready). Each stage's deadline shows on the calendar, and on the problems report if it slips. Moving the shoot moves them all.
+* **Shoot needs.** Open a shoot and add what it needs: food, rented gear, a location, a permit, a guest, the call sheet. Pick the type (you are offered only the workflows for that type), write what is needed in the details (Markdown, checklists welcome), and say when it is due counted from the shoot's start, such as lunch 4 hours in. Step each need through its stages (for food: Needed, Ordered or shopping, Ready). Each stage's deadline shows on the calendar, and on the problems report if it slips. Moving the shoot moves them all.
 * **Rented gear.** Add a Rented gear need with the rental house and its order number. When the gear arrives, tag each piece, pack it like your own, and step the need to Picked up. Step it to Returned when it goes back; its tagged pieces are archived with it.
 * **Writing notes.** Every long text box (notes, descriptions, briefs, need details) takes Markdown: headings, bold, lists, links, tables and checklists (`- [ ] buy rice`). Tick a checklist item right on the page, or edit the text. For a diagram, write a fenced code block with the language `mermaid` (a flowchart, timeline or Gantt chart); for a drawing, paste SVG into a fenced block with the language `svg`. Both show as pictures, and Preview shows them before you save.
 * **Ending someone with bookings ahead.** Archive or reassign their future bookings first; the database won't let a booking sit outside someone's employment.
