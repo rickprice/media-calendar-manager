@@ -6,7 +6,7 @@
 - **Database:** PostgreSQL via `sqlx` (0.9) — NO heavy ORMs. Use `sqlx::query!` or `sqlx::query_as!`. The one exception is the shared list query, built with `sqlx::QueryBuilder` from whitelisted column SQL only.
 - **Auth & Sessions:** `axum-login` (0.19) + `tower-sessions` (0.15) with `tower-sessions-sqlx-store` (Postgres) + `password-auth` (Argon2).
 - **Templating:** `askama` (0.16) — Server-side rendered HTML only. Do NOT build a JSON REST API.
-- **Frontend:** Plain semantic HTML5 + Pico.css (CDN) + HTMX (CDN) for partial swaps where helpful. Zero custom JavaScript files; the one vendored library is Mermaid, which draws diagrams in Markdown.
+- **Frontend:** Plain semantic HTML5 + Pico.css (CDN) + HTMX (CDN) for partial swaps where helpful. Zero custom JavaScript files; Mermaid (pinned CDN, like HTMX) draws diagrams in Markdown.
 
 ## Coding & Workflow Guardrails
 1. **Fast Verification:** Always run `cargo check` while iterating on code. Only run `cargo build` or `cargo run` when testing the running server.
@@ -18,7 +18,8 @@
    view to see it, insert to create, modify to change, delete to archive. Never take a user, calendar or channel
    id from the request as proof of access. Admin-only actions (calendars, channels, groups,
    roles, grants) need a current admin assignment. Reading the audit log needs admin,
-   auditor, or the `audit_log` (History) screen for that calendar. Auditors only ever view.
+   an auditor listed for that calendar, or the `audit_log` (History) screen there.
+   Auditors only ever view, and are never admins at the same time.
    "Current" always means valid at now(). Store every date and time as TIMESTAMPTZ
    (UTC), never DATE, and show it in the viewer's own time zone.
    **No deletes:** Never write `DELETE` for app data. Hide things by setting `archived_at`
@@ -27,12 +28,11 @@
 5. **Plain CSS:** Rely on Pico.css semantic tags (`<main>`, `<article>`, `<form>`, `<input>`, `<button>`, `<table>`). Do not write custom CSS classes unless strictly necessary.
 6. **Audit:** Every write runs in a transaction that first sets `app.user_id`, `app.ip` and
    `app.request_id`, so the audit triggers can record who did it. Auth events (login,
-   failed login, logout, password change) and access-denied responses are logged by the
-   app. Never update or delete `audit_events`.
+   failed login, logout, password change) are logged by the app; refusals are not. Never update or delete `audit_events`.
 7. **Security:** Every POST carries and checks a CSRF token. Never disable Askama escaping, except to print
    Markdown that the one shared `markdown()` helper has rendered and sanitized. That helper
-   shows `svg` blocks only as an `<img>`, never inline, and the only script besides HTMX is
-   the vendored, pinned Mermaid file that draws `mermaid` blocks.
+   shows `svg` blocks only as an `<img>`, never inline, and the only scripts are HTMX and
+   Mermaid (which draws `mermaid` blocks), both from pinned CDN URLs.
    List filters and sorts are built only from each CRUD trait's whitelisted column SQL, with
    every value bound; exports keep the viewer's access and are audit-logged.
    New CDN scripts or styles need a pinned version and an integrity hash. Passwords,

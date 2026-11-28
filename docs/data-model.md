@@ -36,6 +36,7 @@ These are the terms the app will use in its screens and its code. The last colum
 | Shoot need | Anything a shoot needs that someone has to arrange: food (cooked in-house or catered), rented gear, an outside location, a permit, a guest, transport, hair and makeup, the call sheet. Each one follows a small workflow whose stages have T-minus deadlines counted back from when the need is due (the shoot's start plus an offset, such as lunch 4 hours in), so it moves when the shoot moves. | `shoot_needs, workflow_subtypes` |
 | Rental | Gear hired for a shoot: a shoot need of the Rented gear kind, following the Rental workflow (Needed, Booked, Picked up, Returned). Each rented piece is entered as an equipment item with an asset tag, and packed, checked out and checked in like the company's own gear. | `shoot_needs, rental_items` |
 | Catering | Food a shoot needs, whether the team cooks it or a caterer brings it (crew meals, craft services, a guest lunch): a shoot need of the Food kind, with what is needed written in Markdown (a menu, dietary notes, a shopping checklist) and the Food workflow (Needed, Ordered or shopping, Ready). | `shoot_needs` |
+| Vendor | An outside supplier a shoot need comes from: a caterer, a rental house, a city office. Kept once for the whole company, with contact details in Markdown; typing a new name on a need adds it. | `vendors` |
 | Equipment model / item | A model is a kind of gear (Sony FX3). An item is one piece of it with its own asset tag number, printed on a label, and is tracked on its own so wear, damage and where it has been are known. Each item moves through a workflow: Ready, Out on a job, Needs cleaning, Needs restocking, Damaged, Out for repair, Missing. Every model has a kind (crate, case or bag, gear, accessory, consumable): pieces sit inside or attach to others (a battery on a camera, the camera in its bag, the bag in a crate), and consumables such as AA batteries are counted, not tagged. Each item can have a storage location, its home between jobs. | `equipment_kinds, equipment_models, equipment_items, equipment_contents, equipment_issues`, storage\_locations |
 | Package template | A kit list for a kind of job, such as Interview kit: models and how many, never serial numbers. Video templates can bring kits along. The same gear can be packed by many templates. | `package_templates, package_template_items` |
 | Package | One crate packed for one appointment: what it needs (copied from a template) and the tagged items and counted consumables actually in it. Ticked off on screen as it is packed, and prints as a checklist. An item can't be in two packages at overlapping times. | `packages, package_needs, package_items`, package\_supplies |
@@ -106,9 +107,10 @@ These are the terms the app will use in its screens and its code. The last colum
 | --- | --- | --- |
 | Instance | One installation of the app for one company, with its own database. A second company gets its own instance, so a breach or bug cannot cross between them. | settings (name, home time zone) |
 | User | One person's time with the company, from a start date to an optional end date; someone who returns gets a new user. Each user has a time zone, used to show every time on screen. | `users`, `time_zones` |
-| Admin | A user who creates calendars, channels, groups and roles and hands out access. Admins can do everything on every screen. An auditor can view every screen, including the full history, and change nothing. | `system_roles` |
+| Admin | A user who creates calendars, channels, groups and roles and hands out access. Admins can do everything on every screen; nobody is an admin and an auditor at the same time. | `system_roles` |
+| Auditor | A user who checks the work: views every screen and the history of the calendars listed for them, and changes nothing. Never an admin at the same time. | `system_roles, auditor_calendars` |
 | Group | A named set of people, such as Editors or Freelance designers. | `groups`, `group_members` |
-| Screen | One area of the app, such as Videos, Assets, Publishing, History or Equipment. Access is set per screen. Most screens show one calendar's work; company-wide screens (Equipment, Kits, Crews, Rooms and studios, Workflows) belong to no calendar. | `screens` |
+| Screen | One area of the app, such as Videos, Assets, Publishing, History or Equipment. Access is set per screen. Most screens show one calendar's work; company-wide screens (Equipment, Kits, Crews, Rooms and studios, Vendors, Workflows) belong to no calendar. | `screens` |
 | Permissions | View, insert, modify and delete, set for each screen in a role. The row itself is view, so a role can never change what it can't see. Delete means archive: nothing is ever deleted. | `role_permissions` |
 | Role | A reusable list of the screens it can use, each with what it may do there. Example: Thumbnail designer = Assets (view, insert, modify), Videos and Rundown (view). A group can hold several roles, and a person can be in several groups. | `roles`, `role_permissions` |
 | Grant | Gives one group one role across the whole company, on a whole calendar, or on one channel inside it, covering everything underneath. A group can hold several grants at once. | `company_grants`, `calendar_grants`, `channel_grants` |
@@ -219,7 +221,7 @@ workflow = { path = "crates/workflow" }
 
 ## Proposed Postgres schema
 
-Sixty-nine tables: forty-three for content (eleven of them templates) with `calendars` at the top and `videos` at the centre, eight for access, fifteen small lookup and workflow tables, two for saved list views, and one append-only audit log. No table names a company: each company has its own installation and database, and its name and home time zone are settings. The calendar is drawn from one stored plan date, `videos.finish_at`: milestones, asset needs and go-live times are offsets from it, worked out by the `calendar_entries` view.
+Seventy-one tables: forty-four for content (eleven of them templates) with `calendars` at the top and `videos` at the centre, nine for access, fifteen small lookup and workflow tables, two for saved list views, and one append-only audit log. No table names a company: each company has its own installation and database, and its name and home time zone are settings. The calendar is drawn from one stored plan date, `videos.finish_at`: milestones, asset needs and go-live times are offsets from it, worked out by the `calendar_entries` view.
 
 **Design rule: the database must not be able to hold data that makes no sense.** Wherever possible the structure itself rules a bad state out: required links instead of optional ones, separate tables instead of a column that means "one of two things", composite foreign keys so related rows must share a calendar or company, and CHECK, UNIQUE and exclusion constraints for everything else. A trigger is used only when a rule truly cannot be written that way; today that is the audit log, the no-delete guard, the check that a state change follows its workflow, the freeze that stops a published workflow version from changing, and the check that only Ready gear is packed. App code and screens may get more complex to keep admins' lives easy, but they never replace a database rule. They only add friendly checks in front of it.
 
@@ -238,9 +240,9 @@ A publication joins a video to a channel, so one video can go out on YouTube and
 - A video publishes to every channel on its calendar by default: creating it adds a draft publication for each channel. Leaving a channel out is normal and is recorded by setting that publication to `skipped`, with an optional reason.
 - A grant gives a group a role across the whole company (`company_grants`), on a whole calendar (`calendar_grants`) or on one channel (`channel_grants`). They are separate tables, so no grant can be unclear about what it covers, and who manages a channel can change without touching the calendar's grants. A channel-only grant covers that channel and its publications (guess, Q12).
 - `effective_access` lists, for each screen a user can use, where they can use it, what they may do there, and the period it is valid (`valid`). The question asked is always: may this user do this, on this screen, here, right now?
-- **What and where are separate.** A role says *what*: which screens, and on each one view, insert, modify or delete. A grant says *where* and *when*: it gives a group a role across the whole company, on one calendar, or on one channel, from a start date to an optional end date. So a Thumbnail designer granted on the Main brand calendar can add and change assets there, and sees nothing on other calendars. Company-wide screens (Equipment, Kits, Crews, Rooms and studios, Workflows) belong to no calendar, so only a company-wide grant reaches them; the same role granted on a calendar simply doesn't open them. Managing users, calendars, channels, groups, roles and grants is not a screen: only admins do it.
+- **What and where are separate.** A role says *what*: which screens, and on each one view, insert, modify or delete. A grant says *where* and *when*: it gives a group a role across the whole company, on one calendar, or on one channel, from a start date to an optional end date. So a Thumbnail designer granted on the Main brand calendar can add and change assets there, and sees nothing on other calendars. Company-wide screens (Equipment, Kits, Crews, Rooms and studios, Vendors, Workflows) belong to no calendar, so only a company-wide grant reaches them; the same role granted on a calendar simply doesn't open them. Managing users, calendars, channels, groups, roles and grants is not a screen: only admins do it.
 - When a person holds several roles, through one group or several, their permissions add up; there is no explicit deny (guess, Q11).
-- Admins `can do everything on every screen, and they alone manage users, calendars, channels, groups, roles and grants. Auditors can view every screen, including the full history, and change nothing. A role with the History screen makes a calendar-only auditor (Q19). Building and publishing the company's workflows needs insert or modify on the Workflows screen, through a company-wide role`.
+- Admins can do everything on every screen, and they alone manage users, calendars, channels, groups, roles and grants. **Auditors** are a separate job, and nobody holds both at once: an auditor views every calendar screen and its history on the calendars listed for them (`auditor_calendars`), and changes nothing. A role with the History screen also lets someone see one calendar's history. Building and publishing workflows needs insert or modify on the Workflows screen, and looking after gear, kits, crews, rooms and vendors needs those screens, each through a company-wide role such as Gear manager (Q19, Q34, Q36).
 - Postgres 15 or later is needed; the cloud test setup has 16. `btree_gist` provides the no-overlap constraints.
 - States and kinds are lookup tables; the Rust code refers to them by their stable code (loaded once at startup), never by a pkid. There are no Postgres enums. Every primary key is a column named pkid holding a meaningless id generated by the database (a UUID from `gen_random_uuid()`, or an identity number for the audit log), never built from table data. Duplicate records are stopped by UNIQUE and no-overlap constraints instead. This matches the existing `users` table.
 
@@ -571,12 +573,14 @@ ALTER TABLE users
     ADD COLUMN failed_logins        INT NOT NULL DEFAULT 0,
     ADD COLUMN locked_until         TIMESTAMPTZ,    -- automatic lockout; clears itself
     ADD COLUMN last_login_at        TIMESTAMPTZ,
-    ADD COLUMN totp_secret_enc      BYTEA,          -- two-factor secret, encrypted outside the DB (Q17)
+    ADD COLUMN totp_secret_enc      BYTEA,          -- two-factor secret, encrypted outside the DB
+    ADD COLUMN totp_confirmed_at    TIMESTAMPTZ,    -- set once a first code checks out; then it is asked
     ADD COLUMN started_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
     ADD COLUMN ended_at             TIMESTAMPTZ,    -- NULL = still with the company
     ADD COLUMN employment           TSTZRANGE       -- computed; copied into every dated row below
         GENERATED ALWAYS AS (tstzrange(started_at, ended_at, '[)')) STORED,
     ADD CONSTRAINT users_no_password_unless_login CHECK (can_login OR password_hash IS NULL),
+    ADD CONSTRAINT users_totp_needs_secret CHECK (totp_confirmed_at IS NULL OR totp_secret_enc IS NOT NULL),
     -- Only a salted Argon2id hash fits: $argon2id$v=19$m=..,t=..,p=..$<salt>$<hash>, with the
     -- salt (16 random bytes, new each time the password is set) and the hash in base64. Argon2id
     -- is a deliberately slow, memory-hard one-way password hash; the cost must be at least the
@@ -602,7 +606,9 @@ DROP INDEX idx_users_email;                           -- email is no longer how 
 -- date while a role still runs later is refused as a whole; the app ends those roles
 -- first, in the same transaction. The access view also intersects every period with
 -- employment, as a second guard.
-CREATE TABLE system_roles (                   -- dated company-wide: admin (everything), auditor (sees all)
+-- Admin and auditor are separate jobs: one person holds at most one of them at a time. An
+-- auditor sees only the calendars listed for them (auditor_calendars).
+CREATE TABLE system_roles (                   -- dated: admin (everything) or auditor (views, never changes)
     pkid       UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id    UUID NOT NULL REFERENCES users(pkid),
     role       TEXT NOT NULL CHECK (role IN ('admin', 'auditor')),
@@ -612,7 +618,8 @@ CREATE TABLE system_roles (                   -- dated company-wide: admin (ever
     CHECK (ends_at IS NULL OR ends_at > starts_at),
     FOREIGN KEY (user_id, employment) REFERENCES users (pkid, employment) ON UPDATE CASCADE,
     CHECK (employment @> tstzrange(starts_at, ends_at, '[)')),  -- inside employment
-    EXCLUDE USING gist (user_id WITH =, role WITH =,
+    UNIQUE (pkid, role),                    -- lets auditor_calendars insist on an auditor
+    EXCLUDE USING gist (user_id WITH =,      -- never admin and auditor at once, nor twice
                         tstzrange(starts_at, ends_at, '[)') WITH &&)
 );
 
@@ -658,7 +665,7 @@ INSERT INTO screens (code, label, sort_order, is_company_wide) VALUES
     ('templates', 'Templates', 90, FALSE),      ('audit_log', 'History', 100, FALSE),
     ('equipment', 'Equipment', 110, TRUE),      ('kits', 'Kits', 120, TRUE),
     ('crews', 'Crews', 130, TRUE),              ('resources', 'Rooms and studios', 140, TRUE),
-    ('workflows', 'Workflows', 150, TRUE);
+    ('vendors', 'Vendors', 145, TRUE),         ('workflows', 'Workflows', 150, TRUE);
 
 CREATE TABLE roles (
     pkid         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -826,6 +833,7 @@ CREATE TABLE segments (
     title           TEXT NOT NULL,
     script          TEXT,
     planned_seconds INT CHECK (planned_seconds >= 0),
+    project_url     TEXT,                  -- link to its editor project, e.g. a .kdenlive file
     workflow_id     UUID NOT NULL REFERENCES workflows(pkid),  -- picked from the list
     workflow_kind   TEXT NOT NULL DEFAULT 'segment' CHECK (workflow_kind = 'segment'),
     state_id        UUID NOT NULL REFERENCES workflow_states(pkid),
@@ -1263,6 +1271,24 @@ CREATE TABLE kit_bookings (
 The schema continues: shoot needs, saved list views, templates, the no-delete guard, workflow triggers, views and indexes.
 
 ```sql
+-- ===== Auditors: which calendars each one sees =====
+-- An auditor views every calendar screen and that calendar's history on the calendars listed
+-- here, and nothing else on other calendars. The key to system_roles (pkid, role) means only an
+-- auditor assignment can hold rows; access is the overlap of this row, the assignment and
+-- employment, as for grants.
+CREATE TABLE auditor_calendars (
+    pkid           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    system_role_id UUID NOT NULL,
+    role           TEXT NOT NULL DEFAULT 'auditor' CHECK (role = 'auditor'),
+    calendar_id    UUID NOT NULL REFERENCES calendars(pkid),
+    starts_at      TIMESTAMPTZ NOT NULL,
+    ends_at        TIMESTAMPTZ,
+    CHECK (ends_at IS NULL OR ends_at > starts_at),
+    FOREIGN KEY (system_role_id, role) REFERENCES system_roles (pkid, role),
+    EXCLUDE USING gist (system_role_id WITH =, calendar_id WITH =,
+                        tstzrange(starts_at, ends_at, '[)') WITH &&)
+);
+
 -- ===== Workflow crate: subtypes =====
 -- A kind can be split into subtypes (shoot needs: food, rented gear, a permit), and each subtype
 -- is offered only the workflows tagged for it. One workflow can serve several subtypes (Standard
@@ -1364,6 +1390,16 @@ SELECT w.pkid, w.kind, t.subtype
                ('Standard', 'call_sheet'), ('Standard', 'other')) AS t(workflow, subtype)
   JOIN workflows w ON w.kind = 'shoot_need' AND w.name = t.workflow;
 
+-- Vendors: caterers, rental houses, city offices. Company-wide, so the same caterer serves
+-- every calendar. Typing a new name on a shoot need adds it here.
+CREATE TABLE vendors (
+    pkid        UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name        TEXT NOT NULL,
+    contact     TEXT,                       -- Markdown: people, phone, email, account number
+    archived_at TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX ON vendors (lower(name)) WHERE archived_at IS NULL;
+
 CREATE TABLE shoot_needs (
     pkid             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     workflow_id      UUID NOT NULL REFERENCES workflows(pkid),
@@ -1376,7 +1412,7 @@ CREATE TABLE shoot_needs (
     workflow_subtype TEXT NOT NULL,         -- the need type: 'food', 'rental', 'permit'
     name             TEXT NOT NULL,         -- 'Crew lunch for 8', 'City film permit', 'Two more lights'
     details          TEXT,                  -- Markdown: what is needed; checklists welcome
-    vendor           TEXT,                  -- caterer, rental house, city office; NULL = in-house
+    vendor_id        UUID REFERENCES vendors(pkid),  -- NULL = in-house, nobody outside
     reference        TEXT,                  -- order, booking or permit number
     needed_offset    INTERVAL NOT NULL DEFAULT INTERVAL '0',  -- due at the shoot's start plus this
     FOREIGN KEY (workflow_id, workflow_kind) REFERENCES workflows (pkid, kind),
@@ -1484,6 +1520,7 @@ CREATE TABLE segment_templates (
     title           TEXT NOT NULL,           -- copied into the new segment
     script          TEXT,
     planned_seconds INT CHECK (planned_seconds >= 0),
+    project_url     TEXT,                    -- link to its editor project, copied too
     archived_at     TIMESTAMPTZ,
     UNIQUE (pkid, calendar_id)
 );
@@ -1610,7 +1647,7 @@ BEGIN
                              'equipment_kinds', 'equipment_models', 'equipment_items', 'equipment_issues',
                              'equipment_contents', 'package_supplies', 'storage_locations',
                              'workflow_subtypes', 'workflow_subtype_usage', 'shoot_needs', 'rental_items',
-                             'list_views', 'list_view_filters',
+                             'list_views', 'list_view_filters', 'auditor_calendars', 'vendors',
                              'package_templates', 'package_template_items', 'packages',
                              'package_needs', 'package_items', 'video_kits', 'video_template_kits',
                              'kits', 'kit_bookings',
@@ -1814,25 +1851,31 @@ SELECT v.calendar_id, a.video_id, 'shoot_need', n.pkid,
 -- (food, rented gear, a permit) still in a stage whose T-minus has passed. A person,
 -- room or piece of gear booked twice cannot happen (see the exclusion constraints), so it
 -- never shows here.
+-- A row is a problem once its moment has passed (or, for a late appointment, as soon as it is
+-- booked); before that it is a warning. Due dates show up 3 days ahead (guess). The report
+-- sorts problems first, then by time: ORDER BY severity = 'problem' DESC, at.
 CREATE VIEW schedule_problems AS
+SELECT x.*, CASE WHEN x.problem = 'appointment_too_late' OR x.at <= now()
+                 THEN 'problem' ELSE 'warning' END AS severity
+  FROM (
 SELECT v.calendar_id, v.pkid AS video_id, 'appointment_too_late'::text AS problem,
        a.pkid AS item_id, a.name AS label, v.finish_at - a.needed_before AS at
   FROM appointments a JOIN videos v ON v.pkid = a.video_id
  WHERE a.archived_at IS NULL AND v.archived_at IS NULL AND a.done_at IS NULL
    AND a.ends_at > v.finish_at - a.needed_before          -- misses its T-minus
 UNION ALL
-SELECT e.calendar_id, e.video_id, 'milestone_overdue', e.item_id, e.label, e.due_at
+SELECT e.calendar_id, e.video_id, 'milestone_due', e.item_id, e.label, e.due_at
   FROM calendar_entries e
- WHERE e.kind = 'milestone' AND e.done_at IS NULL AND e.due_at < now()
+ WHERE e.kind = 'milestone' AND e.done_at IS NULL AND e.due_at < now() + INTERVAL '3 days'
 UNION ALL
-SELECT v.calendar_id, v.pkid, 'stage_overdue', cur.pkid, COALESCE(cur.label, ws.label),
+SELECT v.calendar_id, v.pkid, 'stage_due', cur.pkid, COALESCE(cur.label, ws.label),
        v.finish_at - cur.due_before
   FROM videos v
   JOIN workflow_state_usage cur ON cur.workflow_id = v.workflow_id AND cur.state_id = v.state_id
   JOIN workflow_states ws ON ws.pkid = cur.state_id
- WHERE v.archived_at IS NULL AND v.finish_at - cur.due_before < now()
+ WHERE v.archived_at IS NULL AND v.finish_at - cur.due_before < now() + INTERVAL '3 days'
 UNION ALL
-SELECT v.calendar_id, v.pkid, 'asset_late', a.pkid, a.name, v.finish_at - u.needed_before
+SELECT v.calendar_id, v.pkid, 'asset_due', a.pkid, a.name, v.finish_at - u.needed_before
   FROM (SELECT video_id, asset_id, needed_before FROM video_assets WHERE archived_at IS NULL
         UNION ALL
         SELECT s.video_id, sa.asset_id, sa.needed_before
@@ -1843,7 +1886,7 @@ SELECT v.calendar_id, v.pkid, 'asset_late', a.pkid, a.name, v.finish_at - u.need
   JOIN workflow_states ws ON ws.pkid = a.state_id
  WHERE v.archived_at IS NULL AND a.archived_at IS NULL
    AND ws.code NOT IN ('ready', 'approved', 'not_needed')
-   AND v.finish_at - u.needed_before < now()
+   AND v.finish_at - u.needed_before < now() + INTERVAL '3 days'
 UNION ALL
 SELECT v.calendar_id, v.pkid, 'package_short', pn.pkid,
        p.name || ': ' || m.name || ' ' || got.n || ' of ' || pn.quantity, a.starts_at
@@ -1896,14 +1939,16 @@ SELECT v.calendar_id, v.pkid,
    AND ((pi.checked_out_at IS NULL AND a.starts_at <= now() AND a.done_at IS NULL)
      OR (pi.checked_out_at IS NOT NULL AND a.ends_at < now()))
 UNION ALL
-SELECT v.calendar_id, v.pkid, 'need_overdue', n.pkid, n.name || ': ' || COALESCE(cur.label, ws.label),
+SELECT v.calendar_id, v.pkid, 'need_due', n.pkid, n.name || ': ' || COALESCE(cur.label, ws.label),
        a.starts_at + n.needed_offset - cur.due_before
   FROM shoot_needs n
   JOIN appointments a ON a.pkid = n.appointment_id AND a.archived_at IS NULL
   JOIN videos v       ON v.pkid = a.video_id AND v.archived_at IS NULL
   JOIN workflow_state_usage cur ON cur.workflow_id = n.workflow_id AND cur.state_id = n.state_id
   JOIN workflow_states ws ON ws.pkid = cur.state_id
- WHERE n.archived_at IS NULL AND a.starts_at + n.needed_offset - cur.due_before < now();
+ WHERE n.archived_at IS NULL
+   AND a.starts_at + n.needed_offset - cur.due_before < now() + INTERVAL '3 days'
+) x;
 
 -- ===== Effective access, with the days each row is valid =====
 -- One row per screen a person can use, where, what they may do there, and when (valid = the
@@ -1913,12 +1958,21 @@ SELECT v.calendar_id, v.pkid, 'need_overdue', n.pkid, n.name || ': ' || COALESCE
 -- calendars and channels give nothing.
 CREATE VIEW effective_access AS
 SELECT sr.user_id, NULL::uuid AS calendar_id, NULL::uuid AS channel_id, s.code AS screen,
-       sr.role = 'admin' AS can_insert, sr.role = 'admin' AS can_modify,
-       sr.role = 'admin' AS can_delete,
+       TRUE AS can_insert, TRUE AS can_modify, TRUE AS can_delete,
        tstzrange(sr.starts_at, sr.ends_at, '[)') * u.employment AS valid
   FROM system_roles sr
   JOIN users u              ON u.pkid = sr.user_id
-  CROSS JOIN screens s                                -- admins and auditors: every screen
+  CROSS JOIN screens s                                -- admins: every screen, everywhere
+ WHERE sr.role = 'admin'
+UNION ALL
+SELECT sr.user_id, ac.calendar_id, NULL, s.code, FALSE, FALSE, FALSE,
+       tstzrange(ac.starts_at, ac.ends_at, '[)') * tstzrange(sr.starts_at, sr.ends_at, '[)')
+         * u.employment
+  FROM auditor_calendars ac                           -- auditors: view only, on their calendars
+  JOIN system_roles sr      ON sr.pkid = ac.system_role_id
+  JOIN calendars cal        ON cal.pkid = ac.calendar_id AND cal.archived_at IS NULL
+  JOIN users u              ON u.pkid = sr.user_id
+  JOIN screens s            ON NOT s.is_company_wide
 UNION ALL
 SELECT gm.user_id, NULL, NULL, s.code, rp.can_insert, rp.can_modify, rp.can_delete,
        tstzrange(gm.starts_at, gm.ends_at, '[)') * tstzrange(g.starts_at, g.ends_at, '[)')
@@ -1982,6 +2036,8 @@ CREATE INDEX ON package_items (item_id);
 CREATE INDEX ON equipment_contents (container_id);
 CREATE INDEX ON equipment_items (storage_location_id);
 CREATE INDEX ON rental_items (need_id);
+CREATE INDEX ON auditor_calendars (system_role_id);
+CREATE INDEX ON shoot_needs (vendor_id) WHERE vendor_id IS NOT NULL;
 ```
 
 A typical read, listing the videos the logged-in user may see on the calendar:
@@ -2083,10 +2139,10 @@ Some things happen at a fixed time and must not move with the finish date: a sho
 - **Crews are made of people, and people are users.** A **crew** (Crew A) is a named team; membership is dated and stays inside each person's employment, like group membership. Booking a crew onto an appointment books each person on it at that moment, so everyone can see and report on their own appointments. A member marked as crew lead also sees every booking of the people on that crew.
 - **Nobody can be in two time slots at once.** The database refuses any booking of a person whose time overlaps another of their bookings, even when they are on two crews. That covers moving an appointment into a clash and bringing back an archived one. A person also can't be booked outside their employment, so ending someone with bookings still ahead is refused until those bookings are archived.
 - **Studios and rooms are resources,** booked the same way and with the same rule. Locations don't clash: a crew can work at several locations in a day, and a location can host several shoots, even at once. Crews and resources are company-wide, because they can work for several calendars.
-- **Shoot needs count back from the shoot, not the finish.** Everything a shoot needs that someone has to arrange is one **shoot need** under its appointment: food, rented gear, an outside location, a permit, talent and guests, releases, transport and parking, hair and makeup, props, the call sheet. Each has a kind (a small lookup, so a new one is a row), a name, Markdown details, the vendor if there is one, and an order, booking or permit number. It is due at the shoot's start plus an offset (`'4 hours'` for lunch, `'0'` for call time), and it can never be due after the shoot ends. Rooms the company owns are still booked as resources.
+- **Shoot needs count back from the shoot, not the finish.** Everything a shoot needs that someone has to arrange is one **shoot need** under its appointment: food, rented gear, an outside location, a permit, talent and guests, releases, transport and parking, hair and makeup, props, the call sheet. Each has a kind (a small lookup, so a new one is a row), a name, Markdown details, the vendor if there is one (picked from the company's vendor list; typing a new name adds it), and an order, booking or permit number. It is due at the shoot's start plus an offset (`'4 hours'` for lunch, `'0'` for call time), and it can never be due after the shoot ends. Rooms the company owns are still booked as resources.
 - **Each need runs a workflow with T-minus stages.** Standard (Needed, Requested, Confirmed) fits most needs, Food runs Needed, Ordered or shopping, Ready, Rental runs Needed, Booked, Picked up, Returned, and Permit runs Needed, Applied, Approved, In hand; any of them can be Cancelled. Every stage has its own deadline counted back from when the need is due: order food 2 days ahead and have it ready 30 minutes before, book a rental 7 days ahead, apply for a permit 3 weeks ahead and have it approved a week before, pick it up the day before, and return it a day after (a negative T-minus). Each need type is offered only the workflows tagged for it, and the database refuses any other, so a food need can only run on a workflow tagged for food. A type can have several workflows (catered or cooked food), and one workflow can serve several types; an admin changes the deadlines by publishing a new version. Every remaining deadline shows on the calendar and moves with the shoot.
 - **Rented gear is tracked like our own, and food is just another need.** Each rented piece is entered as an equipment item and gets an asset tag sticker, so it is packed, scanned out and scanned back in like company gear. A rented item can only hang off a need of the Rented gear kind, and returning the hire archives those items. Food is a need of the Food kind, cooked in-house (no vendor) or catered, with the menu, dietary notes and a shopping list with checkboxes in its details.
-- **The problems report** (`schedule_problems`) lists what needs a person's attention: an appointment that ends later than its T-minus allows (including one now after the finish), an overdue milestone, a video still in a stage whose deadline has passed, and an asset that isn't ready when a video needs it. Each row points to its video, so someone can move the appointment, the finish date, or both. It also lists any shoot need still in a stage whose T-minus has passed, such as food not yet ordered or a rental not yet returned.
+- **The problems report** (`schedule_problems`) lists what needs a person's attention: an appointment that ends later than its T-minus allows (including one now after the finish), an overdue milestone, a video still in a stage whose deadline has passed, and an asset that isn't ready when a video needs it. Each row points to its video, so someone can move the appointment, the finish date, or both. It also lists any shoot need still in a stage whose T-minus has passed, such as food not yet ordered or a rental not yet returned. Each row is a warning while its moment is up to 3 days ahead (guess) and a problem once it has passed; an appointment that ends too late is a problem as soon as it is booked. The report lists problems first, then warnings, each in time order, coloured by severity (Q37).
 
 ```sql
 -- Book crew $2 onto appointment $1: everyone on the crew when the appointment starts.
@@ -2283,11 +2339,11 @@ Work is often made to the same pattern, so a calendar keeps **templates** for th
 - **Can't be published by mistake.** Templates live in their own tables with no workflow state or publications, so the database cannot schedule one.
 - **Access.** Templates belong to a calendar and `have their own Templates screen`, so a role can let someone use templates without letting them edit them.
 
-**Editor project files (a note only, not in the schema yet).** A segment, and a segment template, could later carry the editing project for that part of the video, such as a Kdenlive project (a .kdenlive XML file), in a large text column, so a new video starts with its timeline already set up. The segment tables are unchanged for now. See Q28.
+**Editor project files.** A segment, and a segment template, can carry a link to its editing project (`project_url`), such as a Kdenlive project (a .kdenlive file) kept next to the footage, and a new video made from a template copies the link. The file itself stays with the footage (Q28).
 
 ### Can this user do this, right now?
 
-Every request answers one question before it acts: may the signed-in user do this (view, insert, modify or delete) on this screen, here, right now? If yes, the action runs and the triggers log it in the same transaction. If no, the app returns 403 and logs the refusal.
+Every request answers one question before it acts: may the signed-in user do this (view, insert, modify or delete) on this screen, here, right now? If yes, the action runs and the triggers log it in the same transaction. If no, the app returns 403 (refusals are not logged for now, Q20).
 
 1. On each request, check the user's employment (`started_at` to `ended_at`) covers the current moment. If not, end the session.
 2. Load the user's current access once per request: `SELECT calendar_id, channel_id, screen, bool_or(can_insert), bool_or(can_modify), bool_or(can_delete) FROM effective_access WHERE user_id = $1 AND valid @> now() GROUP BY 1, 2, 3`. For a normal person that is tens of rows, found through the `user_id` indexes on `system_roles` and `group_members`.
@@ -2314,16 +2370,16 @@ Only admins create users; there is no sign-up page. People sign in with a login 
 | Login account | `can_login` | Off for people tracked in the app who never sign in, such as an outside voice-over artist. They can have no password. |
 | Must change password | `must_change_password` | Forces a new password at next sign-in. On for every new user and after every admin reset. |
 | Locked | `locked_at`, `locked_by`, `locked_reason` | Set by an admin. Blocks sign-in until an admin clears it. |
-| Temporary lockout | `failed_logins`, `locked_until` | After 5 wrong passwords in a row, sign-in is refused for 15 minutes (guess, Q25). |
+| Temporary lockout | `failed_logins`, `locked_until` | After 5 wrong passwords in a row, sign-in is refused for 15 minutes; it clears itself, and an admin can clear it sooner (Q25). |
 | Password changed | `password_changed_at` | When the password was last set. Passwords do not expire; they change only when the person chooses or an admin resets them. |
 | Last sign-in | `last_login_at` | A convenience copy; the audit log is the real record. |
-| Two-factor | `totp_secret_enc` | Authenticator-app secret, encrypted with a key kept outside the database (Q17). This is the only secret the server must be able to decrypt, because it needs it to check codes; it is not a password. |
+| Two-factor | `totp_secret_enc` | Authenticator-app secret, encrypted with a key kept outside the database; totp\_confirmed\_at is set once a first code checks out, and from then on sign-in asks for a code. Required for admins, who are sent to set it up at sign-in; anyone else can turn it on from their settings page (Q17). This is the only secret the server must be able to decrypt, because it needs it to check codes; it is not a password. |
 | Employment | `started_at`, `ended_at` | One stretch with the company. For someone known to be leaving, an admin sets ended\_at ahead of time (for example 5:00 PM on their last day) and the account stops working by itself at that moment; nobody has to remember to lock it. |
 | Time zone | `time_zone_id` | How every time is shown to this person. The admin who creates the user picks a starting zone (the form defaults to the instance's home zone), and the user can change it any time on their own settings page. Only real zones from the time\_zones list can be stored. |
 
 ### How sign-in decides
 
-Sign-in succeeds only when all of these hold: the login name matches a user whose period covers the current moment, `can_login` is on, the account is not locked or in a lockout, and the password verifies against the hash. Every failure shows the same message ("Login name or password is wrong") and is logged with its real reason. A success resets `failed_logins`, issues a new session id and, if `must_change_password` is on, allows nothing but the change-password page.
+Sign-in succeeds only when all of these hold: the login name matches a user whose period covers the current moment, `can_login` is on, the account is not locked or in a lockout, and the password verifies against the hash, followed by a code from the authenticator app when two-factor is on. Every failure shows the same message ("Login name or password is wrong") and is logged with its real reason. A success resets `failed_logins`, issues a new session id and, if `must_change_password` is on, allows nothing but the change-password page.
 
 ### Passwords
 
@@ -2362,14 +2418,13 @@ Every change to content or access, and every sign-in event, writes one row to `a
 | Login success and failure | App | Login name tried, IP, user agent; never the password |
 | Logout and session expiry | App | Session reference (hashed) |
 | Password change or reset, lock and unlock, user created or end-dated | App | Who did it and to whom |
-| Access denied (a user tried something their role forbids) | App | Screen and permission asked for |
 
 ### How it works
 
 - Each request runs in a transaction that first sets `app.user_id`, `app.ip` and `app.request_id` with `set_config(..., true)`. The triggers read these, so every row names the person who made the change.
 - The app's database login can only `INSERT` and `SELECT` on `audit_events`; a trigger also rejects `UPDATE` and `DELETE`. Migrations run under a separate owner login.
 - Each row stores a hash of the previous row (`prev_hash`), so any later tampering breaks the chain and shows up in a check (guess: optional, cheap to add now).
-- Admins and auditors read the log through an Activity page filtered by date, person or object. A calendar-scoped auditor sees only that calendar's content changes, not sign-ins.
+- Admins read the whole log through an Activity page filtered by date, person or object. An auditor reads it for the calendars listed for them, plus the rows that belong to no calendar, such as sign-ins and changes to access, gear and workflows (guess, Q54). A role with the History screen shows one calendar's changes.
 - Rows are kept for a set period, then archived (Q16). Exports are logged by the app too (\`export.csv\`, \`export.xlsx\`): the screen, the view's columns, filters and sort, and the row count.
 
 ```sql
@@ -2402,14 +2457,14 @@ A company tool holding unreleased content and client work needs these from the f
 | --- | --- | --- |
 | Sign-up | No sign-up: only admins create users and assign login names | Public register page exists; would change |
 | Passwords | Argon2id one-way hashes with a per-user salt, never reversible; at least 12 characters, checked against known-breached passwords (guess) | Argon2 via `password-auth` already |
-| Two-factor | TOTP codes (authenticator app), required for admins, optional for others (guess, Q17) | Not built |
+| Two-factor | TOTP codes (authenticator app), required for admins; anyone else can turn it on (Q17) | Not built |
 | Brute force | Rate-limit login by IP and by account; slow down after 5 failures; same error text for a wrong login name and a wrong password | Not built |
 | Sessions | Secure, HttpOnly, SameSite=Lax cookies; new session id on login; 8-hour idle and 7-day absolute timeout (guess); log out all sessions on password change | Cookies via `tower-sessions`; timeouts to set |
 | CSRF | A per-session token in every form and HTMX request, checked on every POST | Not built |
 | Transport | HTTPS only, HSTS header | TLS via rustls already |
-| Browser headers | Content-Security-Policy limited to self plus the pinned Pico/HTMX CDN files with integrity hashes; `frame-ancestors 'none'`; `Referrer-Policy: same-origin` | Not built |
+| Browser headers | Content-Security-Policy limited to self plus the pinned Pico, HTMX and Mermaid CDN files with integrity hashes; `frame-ancestors 'none'`; `Referrer-Policy: same-origin` | Not built |
 | Output | Askama auto-escaping left on; no raw HTML from users | Default already |
-| Access checks | Every query goes through `effective_access`; denied attempts logged | This design |
+| Access checks | Every query goes through `effective_access`; denied attempts get a 403, not logged for now (Q20) | This design |
 | Leavers | Users are never deleted; leaving sets an end date, after which their sessions and access stop | This design |
 | Database | App login has no DDL rights and cannot alter the audit log; backups encrypted | To set up |
 | Dependencies | `cargo audit` and `cargo deny` in CI | Not set up |
@@ -2425,7 +2480,7 @@ Most screens are the same idea again and again: a list, a form to add or change 
 - **Export to CSV or Excel.** Any list can be downloaded as `.csv` (the `csv` crate) or `.xlsx` (`rust_xlsxwriter`), with exactly the columns, order, filters and sort on screen, and only the rows the person may see. Times are in the viewer's time zone (real dates in Excel), and Markdown fields go out as their text. A cell that starts with `=`, `+`, `-` or `@` gets a leading apostrophe so a spreadsheet won't run it as a formula. Exports need view access to the screen, stop at 50,000 rows, and are written to the audit log.
 - **Hand-written screens only where the work is special,** such as the calendar, the series wizard, the packing checklist and the problems report.
 - **Long text is Markdown.** Notes, descriptions, briefs and need details are stored exactly as typed and drawn as Markdown, with GitHub-style tables and checklists. One shared helper does it on the server: `pulldown-cmark` turns the text into HTML, with any raw HTML in the text shown as plain text, then `ammonia` strips anything unsafe (scripts, event attributes, `javascript:` links) as a second guard. Templates print that helper's output and nothing else unescaped. Ticking a checkbox on the page is a small HTMX form that posts the line number and the text's current version; the server flips `[ ]` to `[x]` on that line in the usual audit transaction, and refuses if someone changed the text meanwhile. Editing uses a plain `<textarea>` with a Preview button that posts to a preview page rendered through the same helper.
-- **Mermaid diagrams are drawn in the browser.** A fenced block whose language is `mermaid` (a flowchart, a timeline, a Gantt chart of the shoot day) leaves the helper as `<pre class="mermaid">` holding the diagram text, HTML-escaped. Mermaid itself is one version-pinned file kept in the repo and served by the app (`/static/vendor/mermaid-11.x.min.js`, with an integrity hash), and a page loads it only when its text has a diagram. Mermaid's defaults do the rest: it draws every `.mermaid` block when the page loads, at `securityLevel: 'strict'`, which escapes HTML in labels and turns off click handlers. So there is no init script and still no custom JavaScript. Preview is a normal page, so its diagrams draw on load too, and ticking a checkbox swaps only that list item. Mermaid puts a `<style>` inside each diagram, so pages with diagrams allow inline styles (never inline scripts) in their Content-Security-Policy. If the script is blocked, the diagram's text still shows.
+- **Mermaid diagrams are drawn in the browser.** A fenced block whose language is `mermaid` (a flowchart, a timeline, a Gantt chart of the shoot day) leaves the helper as `<pre class="mermaid">` holding the diagram text, HTML-escaped. Mermaid itself loads from a version-pinned jsDelivr URL with an integrity hash, like HTMX (`https://cdn.jsdelivr.net/npm/mermaid@11.x.y/dist/mermaid.min.js`, the exact 11.x fixed when we build it), and a page loads it only when its text has a diagram (Q51). Mermaid's defaults do the rest: it draws every `.mermaid` block when the page loads, at `securityLevel: 'strict'`, which escapes HTML in labels and turns off click handlers. So there is no init script and still no custom JavaScript. Preview is a normal page, so its diagrams draw on load too, and ticking a checkbox swaps only that list item. Mermaid puts a `<style>` inside each diagram, so pages with diagrams allow inline styles (never inline scripts) in their Content-Security-Policy. If the script is blocked, the diagram's text still shows.
 - **SVG drawings are shown as pictures, never pasted into the page.** A fenced block whose language is `svg` holds a hand-written or pasted SVG. SVG can carry scripts, event handlers and links to outside files, so the helper never inlines it. It checks that the text parses as XML (`roxmltree`, no DTDs) with an `<svg>` root and is at most 256 KB, then shows it as `<img src="data:image/svg+xml;base64,…">`, with alt text from the SVG's `<title>` or "Drawing". Browsers never run scripts or fetch anything from an SVG drawn as an image. Text that fails the check shows as a plain code block. The helper adds the diagram and picture markup itself after `ammonia` has run, so nothing typed can reach the page with a class or a `data:` URL.
 
 ## Proposed CLAUDE.md changes
@@ -2439,7 +2494,8 @@ Rule 4 in the repo's CLAUDE.md says every query must filter by `user_id`. Shared
    view to see it, insert to create, modify to change, delete to archive. Never take a user, calendar or channel
    id from the request as proof of access. Admin-only actions (calendars, channels, groups,
    roles, grants) need a current admin assignment. Reading the audit log needs admin,
-   auditor, or the `audit_log` (History) screen for that calendar. Auditors only ever view.
+   an auditor listed for that calendar, or the `audit_log` (History) screen there.
+   Auditors only ever view, and are never admins at the same time.
    "Current" always means valid at now(). Store every date and time as TIMESTAMPTZ
    (UTC), never DATE, and show it in the viewer's own time zone.
    **No deletes:** Never write `DELETE` for app data. Hide things by setting `archived_at`
@@ -2447,12 +2503,11 @@ Rule 4 in the repo's CLAUDE.md says every query must filter by `user_id`. Shared
    `archived_at IS NULL`; only the audit view shows archived rows.
 6. **Audit:** Every write runs in a transaction that first sets `app.user_id`, `app.ip` and
    `app.request_id`, so the audit triggers can record who did it. Auth events (login,
-   failed login, logout, password change) and access-denied responses are logged by the
-   app. Never update or delete `audit_events`.
+   failed login, logout, password change) are logged by the app; refusals are not. Never update or delete `audit_events`.
 7. **Security:** Every POST carries and checks a CSRF token. Never disable Askama escaping, except to print
    Markdown that the one shared `markdown()` helper has rendered and sanitized. That helper
-   shows `svg` blocks only as an `<img>`, never inline, and the only script besides HTMX is
-   the vendored, pinned Mermaid file that draws `mermaid` blocks.
+   shows `svg` blocks only as an `<img>`, never inline, and the only scripts are HTMX and
+   Mermaid (which draws `mermaid` blocks), both from pinned CDN URLs.
    List filters and sorts are built only from each CRUD trait's whitelisted column SQL, with
    every value bound; exports keep the viewer's access and are audit-logged.
    New CDN scripts or styles need a pinned version and an integrity hash. Passwords,
@@ -2491,7 +2546,7 @@ These rules come from the data model and will surprise people unless the help pa
 * **Only allowed steps are offered.** The buttons on an item show the steps your company's workflow allows from where it is now. An admin can change the workflow.
 
 - **Slots are real episodes.** Creating a series with 20 slots creates 20 videos with dates from the cadence. Move any of them when life happens; moving one doesn't move the others unless you choose "this and every later episode".
-- **Every stage has a due time.** Each stage of a video is due a set time before its finish date, so the calendar can warn you early when a video is falling behind.
+- **Every stage has a due time.** Each stage of a video is due a set time before its finish date, so the calendar can warn you early when a video is falling behind. The problems report shows a warning for anything due in the next 3 days and a problem for anything already late, problems first.
 
 * **Appointments stay put.** A booked shoot or studio slot keeps its time when the finish date moves. Give it a T-minus (for example, wrap 10 days before finish); if it ends later than that, it shows on the problems report.
 * **A crew can't be in two time slots at once.** Booking a person (directly or through a crew), a studio or a piece of gear that is already booked at an overlapping time is refused, even when the person is on two crews. Archive the other booking first, or pick another time. Two shoots at the same location are fine.
@@ -2518,7 +2573,7 @@ This design goes in as PR 1, with no code. The build then comes in eight stages,
 3. **The workflow crate.** `crates/workflow` with its tables, subtypes, the step and frozen-version triggers, `workflow_attach`, the Rust API and the Workflows screen for building, copying and publishing versions. Tested on its own with a test kind, before any app table uses it.
 4. **Calendars and videos.** Calendars, channels, series, videos, segments and milestones, with the video and segment workflows and their stage deadlines, the `calendar_entries` view and the calendar screen. The problems report starts here with the video rows (late stages, overdue milestones); later stages add their own rows to it.
 5. **Assets and publishing.** Assets and their links to videos and segments, publications per channel with skip and go-live times, and their workflows.
-6. **Shoots.** Appointments, rooms and studios, crews and people with no double booking, My appointments, and shoot needs with their subtypes and T-minus stages (food, rentals, permits and the rest).
+6. **Shoots.** Appointments, rooms and studios, crews and people with no double booking, My appointments, and shoot needs with their subtypes and T-minus stages (food, rentals, permits and the rest), with the vendor list.
 7. **Gear.** Equipment kinds, models and items with asset tags, storage locations, kits and packing, check-out and check-in, damage and repair, and rented items on a rental need. Adds the gear rows to the problems report.
 8. **Templates.** Video, segment, series and package templates, and the series wizard that creates a run of episodes from them.
 
@@ -2528,68 +2583,69 @@ Why this order: every screen needs the access check and the audit log, so they c
 
 Your answers decide the first migration. Where I had to pick, the draft uses the choice in brackets.
 
-- [ ] **Q1. One video, several channels?** Answered: yes. A video goes to every channel on its calendar by default, and skipping some is normal. Draft: \[Yes: one `publications` row per channel.\]
-- [ ] **Q2. Reusable assets?** Do intro music, logos or lower-third templates get reused across many videos, and should the app track them once? Answered: yes. Assets belong to the calendar's asset library and videos share them through video\_assets. The asset usage report shows where each one is used.
-- [ ] **Q3. Just you, or a team?** Answered: it is a company tool with groups, roles and per-screen access. Still open: should work be assigned to named people, and should approvals be recorded as sign-offs? \[Not yet; the audit log shows who changed the stage.\]
-- [ ] **Q4. Scenes and shots?** Do you plan at the level of individual shots (a shot list), or are segments enough? \[Segments are enough.\]
-- [ ] **Q5. How much rights tracking?** Is a source, terms and an expiry date on each asset enough, or do you need licences as their own records with documents? \[Three columns on `assets`.\]
-- [ ] **Q6. Where do files live?** Should the app hold uploaded files, or only link to Drive, Dropbox or a local path? \[Links only.\]
-- [ ] **Q7. Sync with YouTube and Facebook?** Should the app later read or push schedules through the platforms' APIs, or is manual entry fine? \[Manual entry; `platform_url` is stored for later.\]
-- [ ] **Q8. Dependencies between milestones?** Do you need "B-roll shoot must finish before picture lock" rules, or just dated checkpoints? \[Dated checkpoints only.\]
-- [ ] **Q9. Do the seven stages match how you work?** States now live in a lookup table, so they can be renamed, added or switched off later without a code change; the shared-state map above is a first guess at the names. The allowed steps between them are a first guess too, and also live in a table.
+- [x] **Q1. One video, several channels?** Answered: yes. A video goes to every channel on its calendar by default, and skipping some is normal. Draft: \[Yes: one `publications` row per channel.\]
+- [x] **Q2. Reusable assets?** Do intro music, logos or lower-third templates get reused across many videos, and should the app track them once? Answered: yes. Assets belong to the calendar's asset library and videos share them through video\_assets. The asset usage report shows where each one is used.
+- [x] **Q3. Just you, or a team?** Answered: it is a company tool with groups, roles and per-screen access. Still open: should work be assigned to named people, and should approvals be recorded as sign-offs? \[Not yet; the audit log shows who changed the stage.\]. Yes, the person who moved the workflow forward is the approver in the logs. Maybe leave off who its assigned to for now, or add an assigned to but let other grab the work. Done: no assignee for now; whoever moves an item on is its approver in the log.
+- [x] **Q4. Scenes and shots?** Do you plan at the level of individual shots (a shot list), or are segments enough? \[Segments are enough.\]
+- [x] **Q5. How much rights tracking?** Is a source, terms and an expiry date on each asset enough, or do you need licences as their own records with documents? \[Three columns on `assets`.\] Just the data for now.
+- [x] **Q6. Where do files live?** Should the app hold uploaded files, or only link to Drive, Dropbox or a local path? \[Links only.\]
+- [x] **Q7. Sync with YouTube and Facebook?** Should the app later read or push schedules through the platforms' APIs, or is manual entry fine? \[Manual entry; `platform_url` is stored for later.\]
+- [x] **Q8. Dependencies between milestones?** Do you need "B-roll shoot must finish before picture lock" rules, or just dated checkpoints? \[Dated checkpoints only.\]
+- [x] **Q9. Do the seven stages match how you work?** States now live in a lookup table, so they can be renamed, added or switched off later without a code change; the shared-state map above is a first guess at the names. The allowed steps between them are a first guess too, and also live in a table.
 
 Added after your notes on shared access, auditing and the calendar:
 
-- [ ] **Q10. Roles, or levels set per grant?** The draft uses reusable roles (Editor, Viewer, Thumbnail designer). The alternative is to set screen permissions directly on each grant: simpler tables, more clicking.
-- [ ] **Q11. Can a grant take access away?** \[No: permissions from all of a person's roles add up, and there is no deny.\]
-- [ ] **Q12. Cross-posting and access.** Should someone granted only the Facebook channel see the videos themselves (script, assets), or just the Facebook publications? \[Just the publications; video access comes from a calendar-wide grant.\]
-- [ ] **Q13. Grants below the channel?** Do you ever need to share a single series or video with someone, such as a client reviewing one episode? \[No: calendar and channel only.\]
-- [ ] **Q14. One company per installation?** Answered: yes. Each company gets its own installation and database, so a breach or bug cannot spill from one company into another.
-- [ ] **Q15. Who manages access?** \[Only admins create calendars, channels, groups, roles and grants.\]
-- [ ] **Q16. How long is the audit log kept?** \[Forever in the database for now; archiving after a set period can be added.\]
-- [ ] **Q17. Two-factor sign-in.** \[Required for admins, optional for everyone else.\] Should it be required for all?
-- [ ] **Q18. What is a calendar to you?** One per client, per brand, or per team? Can one channel appear on two calendars? \[An installation has several calendars, and each channel belongs to exactly one.\]
+- [x] **Q10. Roles, or levels set per grant?** The draft uses reusable roles (Editor, Viewer, Thumbnail designer). The alternative is to set screen permissions directly on each grant: simpler tables, more clicking. Use the standard CRUD permissions per screen.
+- [x] **Q11. Can a grant take access away?** \[No: permissions from all of a person's roles add up, and there is no deny.\]
+- [x] **Q12. Cross-posting and access.** Should someone granted only the Facebook channel see the videos themselves (script, assets), or just the Facebook publications? \[Just the publications; video access comes from a calendar-wide grant.\]
+- [x] **Q13. Grants below the channel?** Do you ever need to share a single series or video with someone, such as a client reviewing one episode? \[No: calendar and channel only.\]
+- [x] **Q14. One company per installation?** Answered: yes. Each company gets its own installation and database, so a breach or bug cannot spill from one company into another.
+- [x] **Q15. Who manages access?** \[Only admins create calendars, channels, groups, roles and grants.\]
+- [x] **Q16. How long is the audit log kept?** \[Forever in the database for now; archiving after a set period can be added.\]
+- [x] **Q17. Two-factor sign-in.** \[Required for admins, optional for everyone else.\] Should it be required for all? keep it to just the admins for now, but let a user turn it on and set it up. Done: admins are sent to set it up at sign-in, anyone else can turn it on from their settings (totp\_confirmed\_at).
+- [x] **Q18. What is a calendar to you?** One per client, per brand, or per team? Can one channel appear on two calendars? \[An installation has several calendars, and each channel belongs to exactly one.\]
 
-* [ ] **Q19. How wide is the audit role?** \[Two options, both in the draft: an Auditor who reads everything and the whole log, and a role with `the History screen` for one calendar.\] Is the instance-wide one enough? Should an admin also be barred from being an auditor?
+* [x] **Q19. How wide is the audit role?** \[Two options, both in the draft: an Auditor who reads everything and the whole log, and a role with `the History screen` for one calendar.\] Is the instance-wide one enough? Should an admin also be barred from being an auditor? I think admins and auditors should be separate. Control auditor permission to calendars given to them. Done: nobody is admin and auditor at once, and auditor\_calendars lists the calendars each auditor sees (see Q54).
 
-- [ ] **Q20. Log reads too?** Should viewing a page be logged, or only changes, sign-ins and refused attempts? \[Only changes, sign-ins and refusals; logging every view multiplies the log many times over.\]
-- [ ] **Q21. When does a date take effect?** \[Answered: every date has a time and is stored in UTC, shown in each user's own zone. A due date is a moment, such as 8:00 AM on a given day; an end date is the moment access stops.\]
-- [ ] **Q22. Returning employees.** Their new user starts clean. Should the app show a link to their earlier user, for example on the audit view? \[No link in v1.\]
-- [ ] **Q23. Archiving a parent.** Answered: archiving never cascades. An archived video's segments, publications and milestones stay as they are, unreachable from normal pages, and the assets it used stay in the library for other videos. Un-archiving the video brings everything back as it was.
+- [x] **Q20. Log reads too?** Should viewing a page be logged, or only changes, sign-ins and refused attempts? \[Only changes, sign-ins and refusals; logging every view multiplies the log many times over.\] just changes for now. Done: changes and sign-ins are logged; refused attempts and page views are not.
+- [x] **Q21. When does a date take effect?** \[Answered: every date has a time and is stored in UTC, shown in each user's own zone. A due date is a moment, such as 8:00 AM on a given day; an end date is the moment access stops.\]
+- [x] **Q22. Returning employees.** Their new user starts clean. Should the app show a link to their earlier user, for example on the audit view? \[No link in v1.\]
+- [x] **Q23. Archiving a parent.** Answered: archiving never cascades. An archived video's segments, publications and milestones stay as they are, unreachable from normal pages, and the assets it used stay in the library for other videos. Un-archiving the video brings everything back as it was.
 
-* [ ] **Q24. Forgotten passwords.** \[An admin resets them.\] Should people be able to reset their own by email later, given that emails can be shared?
-* [ ] **Q25. Lockout rules.** \[5 wrong passwords in a row lock sign-in for 15 minutes; admins can unlock early.\] Different numbers, or a lock that only an admin can clear?
+* [x] **Q24. Forgotten passwords.** \[An admin resets them.\] Should people be able to reset their own by email later, given that emails can be shared? Leave it to the admin for now.
+* [x] **Q25. Lockout rules.** \[5 wrong passwords in a row lock sign-in for 15 minutes; admins can unlock early.\] Different numbers, or a lock that only an admin can clear? Let it auto clear with admin able to unlock faster.
 
-- [ ] **Q26. Password expiry.** Answered: no expiry. Strong passwords are enforced instead (see Passwords).
+- [x] **Q26. Password expiry.** Answered: no expiry. Strong passwords are enforced instead (see Passwords).
 
-* [ ] **Q27. What else needs templates?** Answered: videos, segments, series and publishing defaults. All four are in the draft.
+* [x] **Q27. What else needs templates?** Answered: videos, segments, series and publishing defaults. All four are in the draft.
 
-- [ ] **Q28. Editor project files on segments.** Should a segment, and a segment template, hold its Kdenlive project (or another editor's) so a new video opens with its timeline ready? It could be a large text column, or a link to a file kept next to the footage. \[Noted only; segment tables unchanged.\]
-- [ ] **Q29. Fixed appointments.** Answered: appointments stay pinned but carry a T-minus, the problems report flags any that end later than it allows, and crews and other resources can never be in two overlapping time slots.
-- [ ] **Q30. One workflow, or several?** Answered: several. Workflows are named and versioned, and you pick one from a list. The seed data includes a Short workflow for videos.
-- [ ] **Q31. Should a series remember its template?** Answered: the new-series wizard creates the episodes from a template video at creation time, and nothing links them afterwards.
+- [x] **Q28. Editor project files on segments.** Should a segment, and a segment template, hold its Kdenlive project (or another editor's) so a new video opens with its timeline ready? It could be a large text column, or a link to a file kept next to the footage. \[Noted only; segment tables unchanged.\] maybe a link. Done: a project\_url link on segments and segment templates.
+- [x] **Q29. Fixed appointments.** Answered: appointments stay pinned but carry a T-minus, the problems report flags any that end later than it allows, and crews and other resources can never be in two overlapping time slots.
+- [x] **Q30. One workflow, or several?** Answered: several. Workflows are named and versioned, and you pick one from a list. The seed data includes a Short workflow for videos.
+- [x] **Q31. Should a series remember its template?** Answered: the new-series wizard creates the episodes from a template video at creation time, and nothing links them afterwards.
 
-* [ ] **Q32. Stage deadlines per format?** Answered by versioned workflows: deadlines belong to each workflow, so Shorts use a Short workflow with its own clock, and a video template names its workflow.
-* [ ] **Q33. Cadences that one interval can't say.** Answered: yes. A cadence is a cycle with any number of release times, so Tuesdays and Thursdays is one cadence. "First Monday of the month" still doesn't fit; move those slots by hand.
+* [x] **Q32. Stage deadlines per format?** Answered by versioned workflows: deadlines belong to each workflow, so Shorts use a Short workflow with its own clock, and a video template names its workflow.
+* [x] **Q33. Cadences that one interval can't say.** Answered: yes. A cadence is a cycle with any number of release times, so Tuesdays and Thursdays is one cadence. "First Monday of the month" still doesn't fit; move those slots by hand.
 
-- [ ] **Q34. Who builds and publishes workflows?** Answered: a role with the Workflows screen, given company-wide; everyone else picks from the list.
-- [ ] **Q35. Workflows per calendar?** Answered: one list for the whole company.
+- [x] **Q34. Who builds and publishes workflows?** Answered: a role with the Workflows screen, given company-wide; everyone else picks from the list.
+- [x] **Q35. Workflows per calendar?** Answered: one list for the whole company.
 
-* [ ] **Q36. Who manages crews, rooms and equipment?** \[Admins, like the workflow list; it could become its own role.\]
-* [ ] **Q37. Warn ahead, and tell people?** The problems report shows what is already wrong. Should it also warn a few days ahead, and should it email the people involved? \[Report only, for now.\]
-* [ ] **Q38. What can crew members see?** Answered: crew members see only their own bookings; a crew lead sees every booking of the people on the crews they lead. Anything more about the video still needs read access to it.
-* [ ] **Q39. Should video templates carry appointments and kit lists,** so a new episode comes with its shoot and package templates ready? Answered: video templates carry kits, copied to each new video. Shoots themselves aren't templated yet.
-* [ ] **Q40. Should gear with an open issue be blocked from packing?** Answered: gear has its own workflow (Ready, Out on a job, Needs cleaning, Needs restocking, Damaged, Out for repair), only Ready gear can be packed, and kits are persistent crates.
-* [ ] **Q41. Count consumables back in?** Should leftover batteries and tape be counted when a crate comes back, to track what was used? \[No, for now: restocking the crate covers it.\]
-* [ ] **Q42. Is the screen list right?** A first guess: Series, Videos, Rundown, Assets, Publishing, Milestones, Appointments, Shoot needs, Packing, Templates and History on each calendar, plus company-wide Equipment, Kits, Crews, Rooms and studios, and Workflows. Should any be split or merged? Adding one later is a new row, not a schema change.
-* [ ] **Q43. Which library hashes passwords?** RustCrypto's password-auth and argon2 crates (pure Rust, already in the repo, widely used) or OpenSSL 3.2+ through the openssl crate (a C library, needs OpenSSL installed on the server). Both are established; neither means writing our own. \[RustCrypto, since it is already in place.\]
-* [ ] **Q44. Should video templates carry shoot needs,** so a new episode's shoot comes with its usual permit, call sheet and crew lunch? \[Not yet: there is no shoot template; add one if the same needs repeat.\]
-* [ ] **Q45. Who owns a shoot need?** Should each need name a person, with a reminder before its next stage is due? \[Not yet: the Shoot needs screen, the calendar and the problems report cover it.\]
-* [ ] **Q46. Vendors as a list?** Rental houses and caterers are free text for now. A vendors table with contacts would help if the same ones repeat. \[Free text, guess.\]
-* [ ] **Q47. Costs?** Should shoot needs record a price, to total a shoot's budget? \[Not yet.\]
-* [ ] **Q48. Should shoot needs follow workflows?** Answered: yes. Food, rentals and the rest have real stages (ordered, booked, picked up, returned), so each need runs a workflow whose stages carry T-minus deadlines counted from the shoot. Milestones and appointments stay dated facts.
-* [ ] **Q49. Crate name and home.** `crates/workflow`, named `workflow`? \[Guess.\]
-* [ ] **Q50. Markdown extras?** Images in notes (uploaded, or links only), and a length limit on long text? \[Links only for now, no limit beyond Postgres's own. Mermaid diagrams and SVG drawings are in.\]
-* [ ] **Q51. Which Mermaid, and from where?** Keep Mermaid 11 in the repo and serve it from the app, rather than load it from a CDN? It is a few MB, loaded only on pages with a diagram. \[Kept in the repo, the latest 11.x when we build it, guess.\]
-* [ ] **Q52. Who keeps shared views?** Answered: admins only.
-* [ ] **Q53. Export limits?** Answered: an export stops at 50,000 rows, and exporting is part of view access, not a permission of its own.
+* [x] **Q36. Who manages crews, rooms and equipment?** \[Admins, like the workflow list; it could become its own role.\] should be a rolee. Done: a company-wide role with the Equipment, Kits, Crews, Rooms and studios and Vendors screens, such as Gear manager.
+* [x] **Q37. Warn ahead, and tell people?** The problems report shows what is already wrong. Should it also warn a few days ahead, and should it email the people involved? \[Report only, for now.\] certainly show warnings. Perhaps colourize. Sort by severity problems first. Done: warnings 3 days ahead (guess), problems first, coloured by severity.
+* [x] **Q38. What can crew members see?** Answered: crew members see only their own bookings; a crew lead sees every booking of the people on the crews they lead. Anything more about the video still needs read access to it.
+* [x] **Q39. Should video templates carry appointments and kit lists,** so a new episode comes with its shoot and package templates ready? Answered: video templates carry kits, copied to each new video. Shoots themselves aren't templated yet.
+* [x] **Q40. Should gear with an open issue be blocked from packing?** Answered: gear has its own workflow (Ready, Out on a job, Needs cleaning, Needs restocking, Damaged, Out for repair), only Ready gear can be packed, and kits are persistent crates.
+* [x] **Q41. Count consumables back in?** Should leftover batteries and tape be counted when a crate comes back, to track what was used? \[No, for now: restocking the crate covers it.\]
+* [x] **Q42. Is the screen list right?** A first guess: Series, Videos, Rundown, Assets, Publishing, Milestones, Appointments, Shoot needs, Packing, Templates and History on each calendar, plus company-wide Equipment, Kits, Crews, Rooms and studios, and Workflows. Should any be split or merged? Adding one later is a new row, not a schema change.
+* [x] **Q43. Which library hashes passwords?** RustCrypto's password-auth and argon2 crates (pure Rust, already in the repo, widely used) or OpenSSL 3.2+ through the openssl crate (a C library, needs OpenSSL installed on the server). Both are established; neither means writing our own. \[RustCrypto, since it is already in place.\]
+* [x] **Q44. Should video templates carry shoot needs,** so a new episode's shoot comes with its usual permit, call sheet and crew lunch? \[Not yet: there is no shoot template; add one if the same needs repeat.\]
+* [x] **Q45. Who owns a shoot need?** Should each need name a person, with a reminder before its next stage is due? \[Not yet: the Shoot needs screen, the calendar and the problems report cover it.\]
+* [x] **Q46. Vendors as a list?** Rental houses and caterers are free text for now. A vendors table with contacts would help if the same ones repeat. \[Free text, guess.\]. Vendors as a table, maybe fill in free text. Done: a company-wide vendors list with its own screen; typing a new name on a need adds it.
+* [x] **Q47. Costs?** Should shoot needs record a price, to total a shoot's budget? \[Not yet.\]
+* [x] **Q48. Should shoot needs follow workflows?** Answered: yes. Food, rentals and the rest have real stages (ordered, booked, picked up, returned), so each need runs a workflow whose stages carry T-minus deadlines counted from the shoot. Milestones and appointments stay dated facts.
+* [x] **Q49. Crate name and home.** `crates/workflow`, named `workflow`? \[Guess.\]
+* [x] **Q50. Markdown extras?** Images in notes (uploaded, or links only), and a length limit on long text? \[Links only for now, no limit beyond Postgres's own. Mermaid diagrams and SVG drawings are in.\]
+* [x] **Q51. Which Mermaid, and from where?** Keep Mermaid 11 in the repo and serve it from the app, rather than load it from a CDN? It is a few MB, loaded only on pages with a diagram. \[Kept in the repo, the latest 11.x when we build it, guess.\] use a versioned CDN link if possible. Done: Mermaid loads from a pinned jsDelivr URL with an integrity hash, like HTMX.
+* [x] **Q52. Who keeps shared views?** Answered: admins only.
+* [x] **Q53. Export limits?** Answered: an export stops at 50,000 rows, and exporting is part of view access, not a permission of its own.
+* [ ] **Q54. What does an auditor see outside their calendars?** Sign-ins and changes to access, gear, crews, vendors and workflows belong to no calendar. \[Auditors read those history rows too, but not the company-wide screens themselves, guess.\]
