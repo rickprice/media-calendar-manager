@@ -219,7 +219,7 @@ workflow = { path = "crates/workflow" }
 
 ## Proposed Postgres schema
 
-Sixty-seven tables: forty-three for content (eleven of them templates) with `calendars` at the top and `videos` at the centre, eight for access, fifteen small lookup and workflow tables, and one append-only audit log. No table names a company: each company has its own installation and database, and its name and home time zone are settings. The calendar is drawn from one stored plan date, `videos.finish_at`: milestones, asset needs and go-live times are offsets from it, worked out by the `calendar_entries` view.
+Sixty-nine tables: forty-three for content (eleven of them templates) with `calendars` at the top and `videos` at the centre, eight for access, fifteen small lookup and workflow tables, two for saved list views, and one append-only audit log. No table names a company: each company has its own installation and database, and its name and home time zone are settings. The calendar is drawn from one stored plan date, `videos.finish_at`: milestones, asset needs and go-live times are offsets from it, worked out by the `calendar_entries` view.
 
 **Design rule: the database must not be able to hold data that makes no sense.** Wherever possible the structure itself rules a bad state out: required links instead of optional ones, separate tables instead of a column that means "one of two things", composite foreign keys so related rows must share a calendar or company, and CHECK, UNIQUE and exclusion constraints for everything else. A trigger is used only when a rule truly cannot be written that way; today that is the audit log, the no-delete guard, the check that a state change follows its workflow, the freeze that stops a published workflow version from changing, and the check that only Ready gear is packed. App code and screens may get more complex to keep admins' lives easy, but they never replace a database rule. They only add friendly checks in front of it.
 
@@ -1260,7 +1260,7 @@ CREATE TABLE kit_bookings (
 
 ```
 
-The schema continues: shoot needs, templates, the no-delete guard, workflow triggers, views and indexes.
+The schema continues: shoot needs, saved list views, templates, the no-delete guard, workflow triggers, views and indexes.
 
 ```sql
 -- ===== Workflow crate: subtypes =====
@@ -1402,6 +1402,55 @@ CREATE TABLE rental_items (
     FOREIGN KEY (need_id, need_type) REFERENCES shoot_needs (pkid, workflow_subtype)
 );
 CREATE UNIQUE INDEX ON rental_items (item_id) WHERE archived_at IS NULL;  -- one hire per piece
+
+-- ===== Saved list views =====
+-- Each list screen has a fixed set of columns, defined once in its Rust CRUD trait. A person can
+-- save views of a list for themselves: which of those columns show and in what order (the rest
+-- are hidden), the sort, and the filters. Nobody can add a column. Column keys are checked against
+-- the trait's list in Rust, since the set lives in code; a key the code no longer has is skipped.
+-- A view is personal (owner_user_id set, seen only by its owner) or shared (NULL: the company's,
+-- offered to everyone who can open the screen, kept by admins). Neither ever widens access: a
+-- list shows only what the viewer's grants allow. Which view opens first: the person's own
+-- default, else the shared default, else the screen's built-in columns.
+CREATE FUNCTION is_distinct_array(a TEXT[]) RETURNS boolean LANGUAGE sql IMMUTABLE AS
+    $$ SELECT count(*) = count(DISTINCT x) FROM unnest(a) AS x $$;
+CREATE TABLE list_views (
+    pkid        UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_user_id UUID REFERENCES users(pkid),   -- NULL = shared with everyone
+    screen_code TEXT NOT NULL REFERENCES screens(code),
+    name        TEXT NOT NULL,               -- 'My shoots this month'
+    is_default  BOOLEAN NOT NULL DEFAULT FALSE,   -- opens first on that screen (for its owner, or all)
+    columns     TEXT[] NOT NULL,             -- shown columns, in order; any not listed are hidden
+    sort_keys   TEXT[] NOT NULL DEFAULT '{}',     -- sort by these, in order
+    sort_desc   BOOLEAN[] NOT NULL DEFAULT '{}',  -- one flag per sort key
+    archived_at TIMESTAMPTZ,
+    CHECK (cardinality(columns) BETWEEN 1 AND 60 AND is_distinct_array(columns)),
+    CHECK (cardinality(sort_keys) = cardinality(sort_desc) AND cardinality(sort_keys) <= 5
+           AND is_distinct_array(sort_keys))
+);
+CREATE UNIQUE INDEX ON list_views (owner_user_id, screen_code, lower(name)) WHERE archived_at IS NULL;
+CREATE UNIQUE INDEX ON list_views (screen_code, lower(name)) WHERE owner_user_id IS NULL AND archived_at IS NULL;
+CREATE UNIQUE INDEX ON list_views (owner_user_id, screen_code) WHERE is_default AND archived_at IS NULL;
+CREATE UNIQUE INDEX ON list_views (screen_code) WHERE is_default AND owner_user_id IS NULL AND archived_at IS NULL;
+
+-- One filter on a view; all of a view's live filters apply together. Values are kept as typed
+-- text and bound as parameters after Rust parses them for the column's type, never pasted into
+-- SQL. Times are stored in UTC; relative ones ('within the last 7 days') as intervals. Changing
+-- a filter archives the old row and adds a new one.
+CREATE TABLE list_view_filters (
+    pkid        UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    view_id     UUID NOT NULL REFERENCES list_views(pkid),
+    column_key  TEXT NOT NULL,
+    op          TEXT NOT NULL CHECK (op IN ('eq', 'ne', 'lt', 'le', 'gt', 'ge', 'contains',
+                    'starts_with', 'in', 'between', 'within_last', 'within_next',
+                    'is_empty', 'not_empty')),
+    vals        TEXT[] NOT NULL DEFAULT '{}',
+    archived_at TIMESTAMPTZ,
+    CHECK (CASE op WHEN 'is_empty' THEN cardinality(vals) = 0 WHEN 'not_empty' THEN cardinality(vals) = 0
+                   WHEN 'between' THEN cardinality(vals) = 2 WHEN 'in' THEN cardinality(vals) BETWEEN 1 AND 100
+                   ELSE cardinality(vals) = 1 END)
+);
+CREATE INDEX ON list_view_filters (view_id) WHERE archived_at IS NULL;
 
 -- ===== Templates =====
 -- A template is a starting point, not real work: it has no workflow state, no publications and
@@ -1561,6 +1610,7 @@ BEGIN
                              'equipment_kinds', 'equipment_models', 'equipment_items', 'equipment_issues',
                              'equipment_contents', 'package_supplies', 'storage_locations',
                              'workflow_subtypes', 'workflow_subtype_usage', 'shoot_needs', 'rental_items',
+                             'list_views', 'list_view_filters',
                              'package_templates', 'package_template_items', 'packages',
                              'package_needs', 'package_items', 'video_kits', 'video_template_kits',
                              'kits', 'kit_bookings',
@@ -2320,7 +2370,7 @@ Every change to content or access, and every sign-in event, writes one row to `a
 - The app's database login can only `INSERT` and `SELECT` on `audit_events`; a trigger also rejects `UPDATE` and `DELETE`. Migrations run under a separate owner login.
 - Each row stores a hash of the previous row (`prev_hash`), so any later tampering breaks the chain and shows up in a check (guess: optional, cheap to add now).
 - Admins and auditors read the log through an Activity page filtered by date, person or object. A calendar-scoped auditor sees only that calendar's content changes, not sign-ins.
-- Rows are kept for a set period, then archived (Q16).
+- Rows are kept for a set period, then archived (Q16). Exports are logged by the app too (\`export.csv\`, \`export.xlsx\`): the screen, the view's columns, filters and sort, and the row count.
 
 ```sql
 CREATE TABLE audit_events (
@@ -2370,6 +2420,9 @@ Most screens are the same idea again and again: a list, a form to add or change 
 
 - **Look for a crate first.** At a first look, the Rust admin crates for axum (such as `axum-admin`, `adminx` and `rustango`) are young or bring their own data layer, sign-in or JavaScript, and none of them would run our rules for us: the access check against `effective_access`, the audit transaction that sets `app.user_id`, `app.ip` and `app.request_id`, CSRF on every POST, and archive instead of delete. Worth a closer look before we write our own, but probably not a fit.
 - **Otherwise, one shared CRUD module.** A Rust trait describes a table once: its fields, labels, which lookup each foreign key picks from, its screen for access, and its `sqlx::query!` statements. Generic axum handlers then give list, view, new, edit and archive pages for any table that implements it, and shared Askama templates draw them with Pico.css, using HTMX for inline edits and for ticking checklist items. Every write goes through one helper that checks access, opens the audit transaction and handles CSRF, so no screen can skip those.
+- **Lists can be arranged, and saved as named views.** Each list screen's columns are fixed in its trait; people can't add one, but they can hide columns, reorder them, sort by up to five of them, and filter (equals, contains, before or after, between, one of, empty or not, within the last or next so many days). They save that as a named view in `list_views` and `list_view_filters`. A **personal** view is theirs alone; a **shared** view (no owner) is offered to everyone who can open the screen, and only admins keep those (Q52). A list opens on the person's own default view, else the shared default, else the screen's built-in columns.
+- **Filters and sorts can't inject SQL.** Every column in the trait carries its own fixed SQL expression and type. The list query is built with `sqlx::QueryBuilder` from those expressions only, after each saved key is checked against the trait's list; every filter value is parsed for the column's type and bound as a parameter. Unknown keys are skipped, not passed through. This is the one query that isn't a `sqlx::query!` macro, because its shape changes with the view; the access filter and `archived_at IS NULL` are added first and can't be removed by a view.
+- **Export to CSV or Excel.** Any list can be downloaded as `.csv` (the `csv` crate) or `.xlsx` (`rust_xlsxwriter`), with exactly the columns, order, filters and sort on screen, and only the rows the person may see. Times are in the viewer's time zone (real dates in Excel), and Markdown fields go out as their text. A cell that starts with `=`, `+`, `-` or `@` gets a leading apostrophe so a spreadsheet won't run it as a formula. Exports need view access to the screen, stop at a row cap (Q53), and are written to the audit log.
 - **Hand-written screens only where the work is special,** such as the calendar, the series wizard, the packing checklist and the problems report.
 - **Long text is Markdown.** Notes, descriptions, briefs and need details are stored exactly as typed and drawn as Markdown, with GitHub-style tables and checklists. One shared helper does it on the server: `pulldown-cmark` turns the text into HTML, with any raw HTML in the text shown as plain text, then `ammonia` strips anything unsafe (scripts, event attributes, `javascript:` links) as a second guard. Templates print that helper's output and nothing else unescaped. Ticking a checkbox on the page is a small HTMX form that posts the line number and the text's current version; the server flips `[ ]` to `[x]` on that line in the usual audit transaction, and refuses if someone changed the text meanwhile. Editing uses a plain `<textarea>` with a Preview button that posts to a preview page rendered through the same helper.
 - **Mermaid diagrams are drawn in the browser.** A fenced block whose language is `mermaid` (a flowchart, a timeline, a Gantt chart of the shoot day) leaves the helper as `<pre class="mermaid">` holding the diagram text, HTML-escaped. Mermaid itself is one version-pinned file kept in the repo and served by the app (`/static/vendor/mermaid-11.x.min.js`, with an integrity hash), and a page loads it only when its text has a diagram. Mermaid's defaults do the rest: it draws every `.mermaid` block when the page loads, at `securityLevel: 'strict'`, which escapes HTML in labels and turns off click handlers. So there is no init script and still no custom JavaScript. Preview is a normal page, so its diagrams draw on load too, and ticking a checkbox swaps only that list item. Mermaid puts a `<style>` inside each diagram, so pages with diagrams allow inline styles (never inline scripts) in their Content-Security-Policy. If the script is blocked, the diagram's text still shows.
@@ -2400,6 +2453,8 @@ Rule 4 in the repo's CLAUDE.md says every query must filter by `user_id`. Shared
    Markdown that the one shared `markdown()` helper has rendered and sanitized. That helper
    shows `svg` blocks only as an `<img>`, never inline, and the only script besides HTMX is
    the vendored, pinned Mermaid file that draws `mermaid` blocks.
+   List filters and sorts are built only from each CRUD trait's whitelisted column SQL, with
+   every value bound; exports keep the viewer's access and are audit-logged.
    New CDN scripts or styles need a pinned version and an integrity hash. Passwords,
    temporary ones included, are only stored as Argon2id hashes and never logged.
    There is no sign-up route; only admins create users.
@@ -2444,6 +2499,7 @@ These rules come from the data model and will surprise people unless the help pa
 * **Shoot needs.** Open a shoot and add what it needs: food, rented gear, a location, a permit, a guest, the call sheet. Pick the type (you are offered only the workflows for that type), write what is needed in the details (Markdown, checklists welcome), and say when it is due counted from the shoot's start, such as lunch 4 hours in. Step each need through its stages (for food: Needed, Ordered or shopping, Ready). Each stage's deadline shows on the calendar, and on the problems report if it slips. Moving the shoot moves them all.
 * **Rented gear.** Add a Rented gear need with the rental house and its order number. When the gear arrives, tag each piece, pack it like your own, and step the need to Picked up. Step it to Returned when it goes back; its tagged pieces are archived with it.
 * **Writing notes.** Every long text box (notes, descriptions, briefs, need details) takes Markdown: headings, bold, lists, links, tables and checklists (`- [ ] buy rice`). Tick a checklist item right on the page, or edit the text. For a diagram, write a fenced code block with the language `mermaid` (a flowchart, timeline or Gantt chart); for a drawing, paste SVG into a fenced block with the language `svg`. Both show as pictures, and Preview shows them before you save.
+* **Lists your way.** On any list, hide or reorder columns, sort, and filter, then save it as a named view; pick it from the list's menu next time, or make it your default. Admins can save shared views everyone sees. **Download** gives the same list as CSV or Excel.
 * **Ending someone with bookings ahead.** Archive or reassign their future bookings first; the database won't let a booking sit outside someone's employment.
 * **Packing for a shoot.** Pick a package template, adjust the list, then pack items by their asset tags, ticking each one off on screen as it goes in (or print the checklist for the crate). New gear gets its asset tag when it is added; print the label and stick it on, and give it a storage location unless it lives inside a bag or case. Gear already packed for an overlapping appointment is refused; log any wear or damage on the item.
 * **Check out, check in.** Scan each item's tag as the crate leaves for a shoot and again when it comes back. Anything not back shows on the problems report with the shoot it went to; mark it Missing until it turns up.
@@ -2520,3 +2576,5 @@ Added after your notes on shared access, auditing and the calendar:
 * [ ] **Q49. Crate name and home.** `crates/workflow`, named `workflow`? \[Guess.\]
 * [ ] **Q50. Markdown extras?** Images in notes (uploaded, or links only), and a length limit on long text? \[Links only for now, no limit beyond Postgres's own. Mermaid diagrams and SVG drawings are in.\]
 * [ ] **Q51. Which Mermaid, and from where?** Keep Mermaid 11 in the repo and serve it from the app, rather than load it from a CDN? It is a few MB, loaded only on pages with a diagram. \[Kept in the repo, the latest 11.x when we build it, guess.\]
+* [ ] **Q52. Who keeps shared views?** Admins only, or anyone with modify access to that screen? \[Admins only, guess.\]
+* [ ] **Q53. Export limits?** Cap an export at 50,000 rows, and should exporting be its own permission rather than part of view access? \[50,000 rows; part of view access, guess.\]
