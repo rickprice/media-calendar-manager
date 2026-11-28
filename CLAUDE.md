@@ -29,7 +29,8 @@
    `app.request_id`, so the audit triggers can record who did it. Auth events (login,
    failed login, logout, password change) and access-denied responses are logged by the
    app. Never update or delete `audit_events`.
-7. **Security:** Every POST carries and checks a CSRF token. Never disable Askama escaping.
+7. **Security:** Every POST carries and checks a CSRF token. Never disable Askama escaping, except to print
+   Markdown that the one shared `markdown()` helper has rendered and sanitized.
    New CDN scripts or styles need a pinned version and an integrity hash. Passwords,
    temporary ones included, are only stored as Argon2id hashes and never logged.
    There is no sign-up route; only admins create users.

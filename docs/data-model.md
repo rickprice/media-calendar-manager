@@ -35,7 +35,7 @@ These are the terms the app will use in its screens and its code. The last colum
 | Crew | A named team of users, such as Crew A. Booking a crew books each person on it, so people see their own appointments (a crew lead sees the whole crew's), and nobody can be in two overlapping time slots even if they are on two crews. | `crews, crew_members, appointment_people` |
 | Shoot prep | Work that must be done before a shoot, timed back from the shoot's start rather than the video's finish (T-minus shoot): book a location, get a permit, confirm the guest, arrange hair and makeup, send the call sheet. It moves when the shoot moves. | `shoot_prep_tasks, prep_kinds` |
 | Rental | Gear hired from a rental house for one shoot, with a pickup time and a return-by time that must cover the shoot. Each rented piece gets an asset tag and is packed, checked out and checked in like the company's own gear. | `gear_rentals, rental_items` |
-| Catering order | Food for a shoot (crew meals, craft services, a guest lunch): when it must be there, counted from the shoot's start, and how much notice the caterer needs, which gives the order-by time. | `catering_orders` |
+| Catering | Food a shoot needs, whether the team cooks it or a caterer brings it (crew meals, craft services, a guest lunch): a written menu of what is needed, when it must be there counted from the shoot's start, and how long it takes to arrange, which gives the arrange-by time. | `shoot_catering` |
 | Equipment model / item | A model is a kind of gear (Sony FX3). An item is one piece of it with its own asset tag number, printed on a label, and is tracked on its own so wear, damage and where it has been are known. Each item moves through a workflow: Ready, Out on a job, Needs cleaning, Needs restocking, Damaged, Out for repair, Missing. Every model has a kind (crate, case or bag, gear, accessory, consumable): pieces sit inside or attach to others (a battery on a camera, the camera in its bag, the bag in a crate), and consumables such as AA batteries are counted, not tagged. Each item can have a storage location, its home between jobs. | `equipment_kinds, equipment_models, equipment_items, equipment_contents, equipment_issues`, storage\_locations |
 | Package template | A kit list for a kind of job, such as Interview kit: models and how many, never serial numbers. Video templates can bring kits along. The same gear can be packed by many templates. | `package_templates, package_template_items` |
 | Package | One crate packed for one appointment: what it needs (copied from a template) and the tagged items and counted consumables actually in it. Ticked off on screen as it is packed, and prints as a checklist. An item can't be in two packages at overlapping times. | `packages, package_needs, package_items`, package\_supplies |
@@ -272,6 +272,8 @@ This is a sketch for review, not a migration. If you approve it, it would become
 --    their own dates, so moving finish_at moves everything and nothing can fall out of step.
 --  * States and kinds live in small lookup tables; rows store the lookup's pkid.
 --  * Who created, changed or archived a row is in the audit log, not repeated in the row.
+--  * Long free text (notes, description, brief, menu) is Markdown, stored exactly as typed and
+--    turned into safe HTML only when a page is drawn. Checklists ('- [ ] buy rice') work in it.
 --  * Duplicates are stopped by UNIQUE and no-overlap constraints, never by the key itself.
 
 CREATE EXTENSION IF NOT EXISTS btree_gist;   -- lets one constraint mix '=' with time-range overlap
@@ -1315,35 +1317,37 @@ CREATE TABLE rental_items (                     -- which equipment items came in
 );
 CREATE UNIQUE INDEX ON rental_items (item_id) WHERE archived_at IS NULL;  -- one hire per piece
 
--- Catering is shoot prep with two times instead of one, so it has its own table.
--- Food for a shoot: crew meals, a guest lunch, craft services (snacks and drinks all day). Each
--- order belongs to one appointment and is timed from its start, so it moves with the shoot.
--- ready_offset is when the food must be there ('-30 minutes' = before call time, '4 hours' =
--- lunch); order_lead is the T-minus for placing the order (how much notice the caterer needs).
--- Order by = starts_at + ready_offset - order_lead. Like bookings, each order copies its
--- appointment's time, so food can never be due after the shoot is over, and moving or
--- shortening the shoot past it is refused. Cancelling an order archives it.
-CREATE TABLE catering_orders (
+-- Catering: food a shoot needs, whether the team cooks it or a caterer brings it (crew lunch,
+-- craft services, a guest's meal). menu is Markdown: what is needed, recipes, a shopping list
+-- with checkboxes. vendor NULL = we cook it ourselves. Each row belongs to one appointment and
+-- is timed from its start, so it moves with the shoot: ready_offset is when the food must be
+-- there ('-30 minutes' = before call time, '4 hours' = lunch); lead_time is the T-minus for
+-- arranging it (the caterer's notice, or time to shop and cook). Arrange by = starts_at +
+-- ready_offset - lead_time. Like bookings, each row copies its appointment's time, so food can
+-- never be due after the shoot is over, and moving or shortening the shoot past it is refused.
+CREATE TABLE shoot_catering (
     pkid             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     appointment_id   UUID NOT NULL REFERENCES appointments(pkid),
     period           TSTZRANGE NOT NULL,    -- copy of the appointment's time
     appointment_live BOOLEAN NOT NULL,
     name             TEXT NOT NULL,         -- 'Crew lunch', 'Craft services'
-    vendor           TEXT,                  -- 'Corner Deli'; free text
     headcount        INT  NOT NULL CHECK (headcount > 0),
-    dietary_notes    TEXT,                  -- '2 vegetarian, 1 nut allergy'
-    ready_offset     INTERVAL NOT NULL DEFAULT INTERVAL '0',
-    order_lead       INTERVAL NOT NULL CHECK (order_lead >= INTERVAL '0'),
-    ordered_at       TIMESTAMPTZ,           -- when it was actually ordered; who is in the audit log
+    menu             TEXT NOT NULL,         -- Markdown: what is needed, checklists welcome
+    dietary_notes    TEXT,                  -- Markdown: '2 vegetarian, 1 nut allergy'
+    vendor           TEXT,                  -- 'Corner Deli'; NULL = cooked in-house
     order_ref        TEXT,                  -- the caterer's confirmation number
-    received_at      TIMESTAMPTZ,           -- when the food arrived
-    archived_at      TIMESTAMPTZ,
+    ready_offset     INTERVAL NOT NULL DEFAULT INTERVAL '0',
+    lead_time        INTERVAL NOT NULL CHECK (lead_time >= INTERVAL '0'),
+    arranged_at      TIMESTAMPTZ,           -- ordered, or shopping and cooking under way
+    ready_at         TIMESTAMPTZ,           -- when the food was actually there
+    archived_at      TIMESTAMPTZ,           -- cancelled
     FOREIGN KEY (appointment_id, period, appointment_live)
         REFERENCES appointments (pkid, period, is_live) ON UPDATE CASCADE,
     CHECK (lower(period) + ready_offset < upper(period)),        -- due before the shoot ends
-    CHECK (order_ref IS NULL OR ordered_at IS NOT NULL),          -- no confirmation before ordering
-    CHECK (received_at IS NULL OR (ordered_at IS NOT NULL AND received_at >= ordered_at))
+    CHECK (order_ref IS NULL OR (vendor IS NOT NULL AND arranged_at IS NOT NULL)),  -- caterers only
+    CHECK (ready_at IS NULL OR (arranged_at IS NOT NULL AND ready_at >= arranged_at))
 );
+CREATE UNIQUE INDEX ON shoot_catering (appointment_id, lower(name)) WHERE archived_at IS NULL;
 
 -- ===== Templates =====
 -- A template is a starting point, not real work: it has no workflow state, no publications and
@@ -1502,7 +1506,7 @@ BEGIN
                              'appointment_resources', 'crews', 'crew_members', 'appointment_people',
                              'equipment_kinds', 'equipment_models', 'equipment_items', 'equipment_issues',
                              'equipment_contents', 'package_supplies', 'storage_locations',
-                             'catering_orders', 'shoot_prep_tasks', 'gear_rentals', 'rental_items',
+                             'shoot_catering', 'shoot_prep_tasks', 'gear_rentals', 'rental_items',
                              'package_templates', 'package_template_items', 'packages',
                              'package_needs', 'package_items', 'video_kits', 'video_template_kits',
                              'kits', 'kit_bookings',
@@ -1669,7 +1673,7 @@ SELECT v.calendar_id, a.video_id, 'appointment', a.pkid, a.name, a.starts_at, a.
   FROM appointments a JOIN videos v ON v.pkid = a.video_id
  WHERE a.archived_at IS NULL AND v.archived_at IS NULL
 UNION ALL
--- Shoot prep, rentals and catering: timed from the shoot, done once done, collected or ordered.
+-- Shoot prep, rentals and catering: timed from the shoot, done once done, collected or arranged.
 SELECT v.calendar_id, a.video_id, 'rental_pickup', r.pkid, r.vendor || ' for ' || a.name,
        r.pickup_at, r.picked_up_at
   FROM gear_rentals r
@@ -1691,9 +1695,9 @@ SELECT v.calendar_id, a.video_id, 'shoot_prep', t.pkid, t.name || ' for ' || a.n
   JOIN videos v       ON v.pkid = a.video_id
  WHERE t.archived_at IS NULL AND a.archived_at IS NULL AND v.archived_at IS NULL
 UNION ALL
-SELECT v.calendar_id, a.video_id, 'catering_order', c.pkid, c.name || ' for ' || a.name,
-       a.starts_at + c.ready_offset - c.order_lead, c.ordered_at
-  FROM catering_orders c
+SELECT v.calendar_id, a.video_id, 'catering', c.pkid, c.name || ' for ' || a.name,
+       a.starts_at + c.ready_offset - c.lead_time, c.arranged_at
+  FROM shoot_catering c
   JOIN appointments a ON a.pkid = c.appointment_id
   JOIN videos v       ON v.pkid = a.video_id
  WHERE c.archived_at IS NULL AND a.archived_at IS NULL AND v.archived_at IS NULL;
@@ -1706,8 +1710,8 @@ SELECT v.calendar_id, a.video_id, 'catering_order', c.pkid, c.name || ' for ' ||
 -- packed gear with an open wear or damage report, and packed gear that is no longer Ready
 -- (damaged, out for repair, waiting to be cleaned or restocked). Once a shoot has started, gear
 -- not yet checked out; once it has ended, gear checked out but not checked back in. Shoot prep
--- not done by its T-minus, rented gear not collected or not returned on time, food not ordered
--- by its order-by time, and food not there by its ready time while the shoot is on. A person,
+-- not done by its T-minus, rented gear not collected or not returned on time, food not arranged
+-- by its arrange-by time, and food not there by its ready time while the shoot is on. A person,
 -- room or piece of gear booked twice cannot happen (see the exclusion constraints), so it
 -- never shows here.
 CREATE VIEW schedule_problems AS
@@ -1812,16 +1816,16 @@ SELECT v.calendar_id, v.pkid,
      OR (r.picked_up_at IS NOT NULL AND r.return_by < now()))
 UNION ALL
 SELECT v.calendar_id, v.pkid,
-       CASE WHEN c.ordered_at IS NULL THEN 'catering_not_ordered' ELSE 'catering_not_arrived' END,
+       CASE WHEN c.arranged_at IS NULL THEN 'catering_not_arranged' ELSE 'catering_not_ready' END,
        c.pkid, c.name || ' for ' || a.name,
-       CASE WHEN c.ordered_at IS NULL THEN a.starts_at + c.ready_offset - c.order_lead
+       CASE WHEN c.arranged_at IS NULL THEN a.starts_at + c.ready_offset - c.lead_time
             ELSE a.starts_at + c.ready_offset END
-  FROM catering_orders c
+  FROM shoot_catering c
   JOIN appointments a ON a.pkid = c.appointment_id AND a.archived_at IS NULL
   JOIN videos v       ON v.pkid = a.video_id AND v.archived_at IS NULL
- WHERE c.archived_at IS NULL AND c.received_at IS NULL AND a.done_at IS NULL AND a.ends_at > now()
-   AND ((c.ordered_at IS NULL AND a.starts_at + c.ready_offset - c.order_lead < now())
-     OR (c.ordered_at IS NOT NULL AND a.starts_at + c.ready_offset < now()));
+ WHERE c.archived_at IS NULL AND c.ready_at IS NULL AND a.done_at IS NULL AND a.ends_at > now()
+   AND ((c.arranged_at IS NULL AND a.starts_at + c.ready_offset - c.lead_time < now())
+     OR (c.arranged_at IS NOT NULL AND a.starts_at + c.ready_offset < now()));
 
 -- ===== Effective access, with the days each row is valid =====
 -- One row per screen a person can use, where, what they may do there, and when (valid = the
@@ -1899,7 +1903,6 @@ CREATE INDEX ON crew_members (user_id);
 CREATE INDEX ON package_items (item_id);
 CREATE INDEX ON equipment_contents (container_id);
 CREATE INDEX ON equipment_items (storage_location_id);
-CREATE INDEX ON catering_orders (appointment_id) WHERE archived_at IS NULL;
 CREATE INDEX ON shoot_prep_tasks (appointment_id) WHERE archived_at IS NULL;
 CREATE INDEX ON gear_rentals (appointment_id) WHERE archived_at IS NULL;
 CREATE INDEX ON rental_items (rental_id);
@@ -2006,7 +2009,7 @@ Some things happen at a fixed time and must not move with the finish date: a sho
 - **Studios and rooms are resources,** booked the same way and with the same rule. Locations don't clash: a crew can work at several locations in a day, and a location can host several shoots, even at once. Crews and resources are company-wide, because they can work for several calendars.
 - **Shoot prep counts back from the shoot, not the finish.** Some work is set by the shoot itself: book an outside location, get a permit, confirm the guest and talent, releases, transport and parking, hair, makeup and wardrobe, props, the call sheet. Each **shoot prep** task belongs to one appointment and says how long before the shoot starts it must be done (`due_before`), so it moves with the shoot. Kinds come from a small lookup, so a new one is a row. Rooms the company owns are still booked as resources; shoot prep is for outside places and people.
 - **Rented gear is tracked like our own.** A **rental** is one hire from a rental house for one shoot: vendor, order number, a pickup time and a return-by time. The hire must cover the shoot, and moving the shoot outside it is refused. Each rented piece is entered as an equipment item and gets an asset tag sticker, so it is packed, scanned out and scanned back in like company gear; returning the hire archives those items. Pickup and return show on the calendar.
-- **Food has two times.** A **catering order** says when the food must be there, counted from the shoot's start ('30 minutes before call', 'lunch 4 hours in'), and how much notice the caterer needs. Together they give the order-by time, which shows on the calendar. Headcount and dietary notes go on the order, and the food can't be due after the shoot ends.
+- **Food is something the shoot needs, cooked or catered.** A **catering** row says what food the shoot needs and for how many, with a Markdown menu (dishes, recipes, a shopping list with checkboxes) and dietary notes. Leave the caterer empty when the team cooks it. It says when the food must be there, counted from the shoot's start ('30 minutes before call', 'lunch 4 hours in'), and how long it takes to arrange (the caterer's notice, or time to shop and cook). Together they give the arrange-by time, which shows on the calendar. A confirmation number only fits food from a caterer, and the food can't be due after the shoot ends.
 - **The problems report** (`schedule_problems`) lists what needs a person's attention: an appointment that ends later than its T-minus allows (including one now after the finish), an overdue milestone, a video still in a stage whose deadline has passed, and an asset that isn't ready when a video needs it. Each row points to its video, so someone can move the appointment, the finish date, or both. It also lists shoot prep not done by its T-minus, rented gear not collected or not returned on time, and food not ordered in time or not there when it is due.
 
 ```sql
@@ -2342,6 +2345,7 @@ Most screens are the same idea again and again: a list, a form to add or change 
 - **Look for a crate first.** At a first look, the Rust admin crates for axum (such as `axum-admin`, `adminx` and `rustango`) are young or bring their own data layer, sign-in or JavaScript, and none of them would run our rules for us: the access check against `effective_access`, the audit transaction that sets `app.user_id`, `app.ip` and `app.request_id`, CSRF on every POST, and archive instead of delete. Worth a closer look before we write our own, but probably not a fit.
 - **Otherwise, one shared CRUD module.** A Rust trait describes a table once: its fields, labels, which lookup each foreign key picks from, its screen for access, and its `sqlx::query!` statements. Generic axum handlers then give list, view, new, edit and archive pages for any table that implements it, and shared Askama templates draw them with Pico.css, using HTMX for inline edits and for ticking checklist items. Every write goes through one helper that checks access, opens the audit transaction and handles CSRF, so no screen can skip those.
 - **Hand-written screens only where the work is special,** such as the calendar, the series wizard, the packing checklist and the problems report.
+- **Long text is Markdown.** Notes, descriptions, briefs and menus are stored exactly as typed and drawn as Markdown, with GitHub-style tables and checklists. One shared helper does it on the server: `pulldown-cmark` turns the text into HTML, with any raw HTML in the text shown as plain text, then `ammonia` strips anything unsafe (scripts, event attributes, `javascript:` links) as a second guard. Templates print that helper's output and nothing else unescaped. Ticking a checkbox on the page is a small HTMX form that posts the line number and the text's current version; the server flips `[ ]` to `[x]` on that line in the usual audit transaction, and refuses if someone changed the text meanwhile. Editing uses a plain `<textarea>` with a Preview button that renders through the same helper.
 
 ## Proposed CLAUDE.md changes
 
@@ -2364,7 +2368,8 @@ Rule 4 in the repo's CLAUDE.md says every query must filter by `user_id`. Shared
    `app.request_id`, so the audit triggers can record who did it. Auth events (login,
    failed login, logout, password change) and access-denied responses are logged by the
    app. Never update or delete `audit_events`.
-7. **Security:** Every POST carries and checks a CSRF token. Never disable Askama escaping.
+7. **Security:** Every POST carries and checks a CSRF token. Never disable Askama escaping, except to print
+   Markdown that the one shared `markdown()` helper has rendered and sanitized.
    New CDN scripts or styles need a pinned version and an integrity hash. Passwords,
    temporary ones included, are only stored as Argon2id hashes and never logged.
    There is no sign-up route; only admins create users.
@@ -2406,7 +2411,8 @@ These rules come from the data model and will surprise people unless the help pa
 * **My appointments.** Everyone sees their own bookings, with time and place, on one page. Crew leads also see every booking of their crew.
 * **Shoot prep.** Open a shoot and add what it needs before it starts: permits, location, guest confirmation, the call sheet. Give each one a T-minus from the shoot, such as 2 days before; it shows on the calendar and on the problems report if it isn't done in time.
 * **Rented gear.** Add a rental to the shoot with the rental house, pickup and return-by times. When the gear arrives, tag each piece and pack it like your own. Mark the hire returned when it goes back.
-* **Catering.** Add a food order to the shoot: what, for how many, dietary notes, when it must be there and how much notice the caterer needs. Mark it ordered (with the confirmation number) and received.
+* **Catering.** Add the food the shoot needs: a name, how many people, and a menu written in Markdown, such as a shopping list with checkboxes. Name the caterer if one is bringing it, or leave it empty if you are cooking. Set when it must be there and how long it takes to arrange. Mark it arranged (ordered, or shopping started) and ready.
+* **Writing notes.** Every long text box (notes, descriptions, briefs, menus) takes Markdown: headings, bold, lists, links, tables and checklists (`- [ ] buy rice`). Tick a checklist item right on the page, or edit the text.
 * **Ending someone with bookings ahead.** Archive or reassign their future bookings first; the database won't let a booking sit outside someone's employment.
 * **Packing for a shoot.** Pick a package template, adjust the list, then pack items by their asset tags, ticking each one off on screen as it goes in (or print the checklist for the crate). New gear gets its asset tag when it is added; print the label and stick it on, and give it a storage location unless it lives inside a bag or case. Gear already packed for an overlapping appointment is refused; log any wear or damage on the item.
 * **Check out, check in.** Scan each item's tag as the crate leaves for a shoot and again when it comes back. Anything not back shows on the problems report with the shoot it went to; mark it Missing until it turns up.
@@ -2481,3 +2487,4 @@ Added after your notes on shared access, auditing and the calendar:
 * [ ] **Q47. Costs?** Should rentals and catering record a price, to total a shoot's budget? \[Not yet.\]
 * [ ] **Q48. Should shoot prep, rentals and catering follow workflows too?** They could share the base layout, but they are simple done-or-not facts with times the database checks, so a workflow adds steps nobody needs. \[No, for now; any of them can be attached later if it grows real stages.\]
 * [ ] **Q49. Crate name and home.** `crates/workflow`, named `workflow`? \[Guess.\]
+* [ ] **Q50. Markdown extras?** Images in notes (uploaded, or links only), and a length limit on long text? \[Links only for now, no limit beyond Postgres's own.\]
