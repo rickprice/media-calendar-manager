@@ -142,7 +142,7 @@ Videos, segments, assets and publications all follow the same plan, make, check,
 | Not needed | Dropped | Cut | Not needed | Skipped |
 | Removed |  |  |  | Removed |
 
-Kinds and options that are not states use the same tiny-table pattern: `platforms`, `video_formats`, `segment_kinds`, `asset_kinds` and `visibilities` (public, unlisted, private), each with a code, a label, an order and `is_active`. Only `object_type` `stays a built-in enum, because the workflow code is written against it. Screens are a lookup table like the rest`.
+Kinds and options that are not states use the same tiny-table pattern: `platforms`, `video_formats`, `segment_kinds`, `asset_kinds`, `visibilities` (public, unlisted, private) and `prep_kinds`, each with a code, a label, an order and `is_active`. The kinds of thing that follow a workflow are a lookup too (`workflow_kinds`, owned by the workflow crate), so the schema has no Postgres enums. Screens are a lookup table like the rest.
 
 ### Steps between states
 
@@ -155,9 +155,66 @@ The workflow is data, and there can be several. A **workflow** is a named, versi
 
 A pitch that is turned down moves to **Dropped**, so it stays on record and out of the way.
 
+### The workflow crate
+
+Workflows live in their own crate, `crates/workflow`, in a Cargo workspace with the app. The crate knows nothing about videos or gear: it knows kinds, states, versions and steps, so the same code and the same rules run every workflow.
+
+- **The crate owns** `workflow_kinds`, `workflow_states`, `workflows`, `workflow_state_usage` and `workflow_transitions`, the step trigger, the frozen-version trigger and `workflow_attach`. Their SQL still sits in the app's `migrations/` folder (one numbered file, such as `0002_workflow.sql`), so there is one migration history, and the crate's tests run against that same folder.
+- **The app owns** its kinds (one row each in `workflow_kinds`: video, segment, asset, publication, gear), the workflows it starts with, and its own tables.
+- **Each kind keeps its own table, on a shared base.** Videos, segments, assets, publications and gear stay separate tables with their own columns. Every one of them starts with the same base columns and keys: `pkid`, `workflow_id`, `workflow_kind` (fixed to its kind), `state_id` and `archived_at`, plus the two composite keys that tie the workflow to its kind and the state to its workflow. `workflow_attach('videos', 'video')` checks that base, refuses a table that lacks any of it, and adds the step trigger. The app's migration attaches each tracked table with one line, so none can drift from the base or skip the checks.
+
+```sql
+-- Example: a new kind of tracked thing. It keeps its own table and its own columns on top of the base.
+INSERT INTO workflow_kinds (code, label, sort_order) VALUES ('thumbnail', 'Thumbnail', 60);
+CREATE TABLE thumbnails (
+    pkid          UUID PRIMARY KEY DEFAULT gen_random_uuid(),       -- base
+    workflow_id   UUID NOT NULL REFERENCES workflows(pkid),         -- base
+    workflow_kind TEXT NOT NULL DEFAULT 'thumbnail' CHECK (workflow_kind = 'thumbnail'),  -- base
+    state_id      UUID NOT NULL REFERENCES workflow_states(pkid),   -- base
+    archived_at   TIMESTAMPTZ,                                      -- base
+    video_id      UUID NOT NULL REFERENCES videos(pkid),            -- its own
+    image_url     TEXT,                                             -- its own
+    FOREIGN KEY (workflow_id, workflow_kind) REFERENCES workflows (pkid, kind),                 -- base
+    FOREIGN KEY (workflow_id, state_id) REFERENCES workflow_state_usage (workflow_id, state_id)  -- base
+);
+SELECT workflow_attach('thumbnails', 'thumbnail');
+```
+
+- **One API for every kind.** The app calls the same functions whatever it is moving. Every function takes the app's open transaction, so access checks and the audit settings stay in the app.
+
+```rust
+// crates/workflow/src/lib.rs (sketch)
+pub struct Kind(pub &'static str);                 // Kind("video"), Kind("equipment")
+pub struct At { pub workflow_id: Uuid, pub state_id: Uuid }   // where an item is now
+pub struct Step { pub to_state_id: Uuid, pub code: String, pub label: String }  // one button
+
+pub async fn offered(db: &mut PgConnection, kind: &Kind) -> Result<Vec<WorkflowVersion>, Error>; // default first
+pub async fn start(db: &mut PgConnection, kind: &Kind, workflow_id: Option<Uuid>) -> Result<At, Error>;
+pub async fn steps_from(db: &mut PgConnection, at: &At) -> Result<Vec<Step>, Error>;
+pub async fn check_step(db: &mut PgConnection, at: &At, to_state_id: Uuid) -> Result<(), Error>;
+pub async fn stages(db: &mut PgConnection, workflow_id: Uuid) -> Result<Vec<Stage>, Error>;     // with deadlines
+pub async fn new_version(db: &mut PgConnection, from: Uuid) -> Result<Uuid, Error>;             // copy to a draft
+pub async fn publish(db: &mut PgConnection, workflow_id: Uuid) -> Result<(), Error>;
+
+// The app's side: each tracked row type names its kind once.
+pub trait Tracked { const KIND: Kind; }
+```
+
+- **The app still writes its own rows.** The crate never names an app table, so every query stays a checked `sqlx::query!`. To move a video, the app asks `steps_from` for the buttons, calls `check_step` for a friendly error, then runs its own UPDATE on `videos` in the same transaction; the trigger has the last word. `workflow::Error` converts into `AppError`. The admin pages for building, copying and publishing versions sit behind the company-wide Workflows screen.
+- **Dated tasks stay dated.** Shoot prep, rentals, catering, milestones and appointments are done (or not) at a moment, with times the database checks against each other, so they keep their timestamps rather than a workflow (Q48).
+
+```toml
+# Cargo.toml at the repo root
+[workspace]
+members = [".", "crates/workflow"]
+
+[dependencies]
+workflow = { path = "crates/workflow" }
+```
+
 ## Proposed Postgres schema
 
-Sixty-seven tables: forty-five for content (eleven of them templates) with `calendars` at the top and `videos` at the centre, eight for access, thirteen small lookup and workflow tables, and one append-only audit log. No table names a company: each company has its own installation and database, and its name and home time zone are settings. The calendar is drawn from one stored plan date, `videos.finish_at`: milestones, asset needs and go-live times are offsets from it, worked out by the `calendar_entries` view.
+Sixty-eight tables: forty-five for content (eleven of them templates) with `calendars` at the top and `videos` at the centre, eight for access, fourteen small lookup and workflow tables, and one append-only audit log. No table names a company: each company has its own installation and database, and its name and home time zone are settings. The calendar is drawn from one stored plan date, `videos.finish_at`: milestones, asset needs and go-live times are offsets from it, worked out by the `calendar_entries` view.
 
 **Design rule: the database must not be able to hold data that makes no sense.** Wherever possible the structure itself rules a bad state out: required links instead of optional ones, separate tables instead of a column that means "one of two things", composite foreign keys so related rows must share a calendar or company, and CHECK, UNIQUE and exclusion constraints for everything else. A trigger is used only when a rule truly cannot be written that way; today that is the audit log, the no-delete guard, the check that a state change follows its workflow, the freeze that stops a published workflow version from changing, and the check that only Ready gear is packed. App code and screens may get more complex to keep admins' lives easy, but they never replace a database rule. They only add friendly checks in front of it.
 
@@ -180,7 +237,7 @@ A publication joins a video to a channel, so one video can go out on YouTube and
 - When a person holds several roles, through one group or several, their permissions add up; there is no explicit deny (guess, Q11).
 - Admins `can do everything on every screen, and they alone manage users, calendars, channels, groups, roles and grants. Auditors can view every screen, including the full history, and change nothing. A role with the History screen makes a calendar-only auditor (Q19). Building and publishing the company's workflows needs insert or modify on the Workflows screen, through a company-wide role`.
 - Postgres 15 or later is needed; the cloud test setup has 16. `btree_gist` provides the no-overlap constraints.
-- States and kinds are lookup tables; the Rust code refers to them by their stable code (loaded once at startup), never by a pkid. Only object\_type is a Postgres enum, mapped with `#[derive(sqlx::Type)]` (guess). Every primary key is a column named pkid holding a meaningless id generated by the database (a UUID from gen\_random\_uuid(), or an identity number for the audit log), never built from table data. Duplicate records are stopped by UNIQUE and no-overlap constraints instead. This matches the existing `users` table.
+- States and kinds are lookup tables; the Rust code refers to them by their stable code (loaded once at startup), never by a pkid. There are no Postgres enums. Every primary key is a column named pkid holding a meaningless id generated by the database (a UUID from `gen_random_uuid()`, or an identity number for the audit log), never built from table data. Duplicate records are stopped by UNIQUE and no-overlap constraints instead. This matches the existing `users` table.
 
 &#91;embedded content: how access is granted · user, group, role, channel\]
 
@@ -219,15 +276,27 @@ This is a sketch for review, not a migration. If you approve it, it would become
 
 CREATE EXTENSION IF NOT EXISTS btree_gist;   -- lets one constraint mix '=' with time-range overlap
 
--- ===== System enum =====
--- Only this one stays an enum: the kinds of thing that follow a workflow, which the workflow
--- code is written against. Access is per screen instead (see screens below).
-CREATE TYPE object_type AS ENUM ('video', 'segment', 'asset', 'publication', 'equipment');
+-- ===== Workflow crate =====
+-- Everything from here to the app's workflow seeds, plus the workflow-step and frozen-version
+-- triggers, belongs to the workflow crate (crates/workflow). It knows nothing about videos or
+-- gear: the app registers each kind of tracked thing as a row in workflow_kinds, and every
+-- tracked table starts from the same base columns and keys (see workflow_attach below).
+-- Lookup tables: each holds a stable code the app refers to, the label people see, an order,
+-- and is_active. An inactive value stays valid on rows that already use it but is no longer
+-- offered for new choices; the app enforces that, since a foreign key cannot look at is_active.
 
--- ===== Lookup tables =====
--- Each holds a stable code the app refers to, the label people see, an order, and is_active.
--- An inactive value stays valid on rows that already use it but is no longer offered for new
--- choices; the app enforces that, since a foreign key cannot look at is_active.
+-- The kinds of thing that follow a workflow. Tracked rows and workflows point at the code, not
+-- the pkid, so a table can fix its kind with a plain CHECK (workflow_kind = 'video').
+CREATE TABLE workflow_kinds (
+    pkid       UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    code       TEXT NOT NULL UNIQUE,       -- 'video', 'segment', 'asset', 'publication', 'equipment'
+    label      TEXT NOT NULL,
+    sort_order INT  NOT NULL,
+    is_active  BOOLEAN NOT NULL DEFAULT TRUE
+);
+INSERT INTO workflow_kinds (code, label, sort_order) VALUES
+    ('video', 'Video', 10), ('segment', 'Segment', 20), ('asset', 'Asset', 30),
+    ('publication', 'Publication', 40), ('equipment', 'Gear', 50);
 
 -- One shared set of workflow states, reused by videos, segments, assets and publications.
 CREATE TABLE workflow_states (
@@ -243,7 +312,7 @@ CREATE TABLE workflow_states (
 -- published it is frozen, and a change means a new version. Items keep the version they use.
 CREATE TABLE workflows (
     pkid         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    object_type  object_type NOT NULL,
+    kind         TEXT NOT NULL REFERENCES workflow_kinds(code),
     name         TEXT NOT NULL,             -- 'Standard', 'Short', 'Live stream'
     version      INT  NOT NULL CHECK (version > 0),
     description  TEXT,
@@ -251,11 +320,11 @@ CREATE TABLE workflows (
     is_default   BOOLEAN NOT NULL DEFAULT FALSE,   -- offered first for its type
     created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     archived_at  TIMESTAMPTZ,               -- no longer offered; items already on it keep it
-    UNIQUE (object_type, name, version),
-    UNIQUE (pkid, object_type),             -- lets a video insist on a video workflow
+    UNIQUE (kind, name, version),
+    UNIQUE (pkid, kind),                    -- lets a video insist on a video workflow
     CHECK (NOT is_default OR published_at IS NOT NULL)
 );
-CREATE UNIQUE INDEX ON workflows (object_type) WHERE is_default AND archived_at IS NULL;
+CREATE UNIQUE INDEX ON workflows (kind) WHERE is_default AND archived_at IS NULL;
 
 -- The states one workflow version uses, in what order, under what name, and by when.
 CREATE TABLE workflow_state_usage (
@@ -288,26 +357,9 @@ CREATE TABLE workflow_transitions (
     FOREIGN KEY (workflow_id, to_state_id)   REFERENCES workflow_state_usage (workflow_id, state_id)
 );
 
-CREATE TABLE platforms (
-    pkid UUID PRIMARY KEY DEFAULT gen_random_uuid(), code TEXT NOT NULL UNIQUE,
-    label TEXT NOT NULL, sort_order INT NOT NULL, is_active BOOLEAN NOT NULL DEFAULT TRUE);
-CREATE TABLE video_formats (
-    pkid UUID PRIMARY KEY DEFAULT gen_random_uuid(), code TEXT NOT NULL UNIQUE,
-    label TEXT NOT NULL, sort_order INT NOT NULL, is_active BOOLEAN NOT NULL DEFAULT TRUE);
-CREATE TABLE segment_kinds (
-    pkid UUID PRIMARY KEY DEFAULT gen_random_uuid(), code TEXT NOT NULL UNIQUE,
-    label TEXT NOT NULL, sort_order INT NOT NULL, is_active BOOLEAN NOT NULL DEFAULT TRUE);
-CREATE TABLE asset_kinds (
-    pkid UUID PRIMARY KEY DEFAULT gen_random_uuid(), code TEXT NOT NULL UNIQUE,
-    label TEXT NOT NULL, sort_order INT NOT NULL, is_active BOOLEAN NOT NULL DEFAULT TRUE);
-CREATE TABLE visibilities (
-    pkid UUID PRIMARY KEY DEFAULT gen_random_uuid(), code TEXT NOT NULL UNIQUE,
-    label TEXT NOT NULL, sort_order INT NOT NULL, is_active BOOLEAN NOT NULL DEFAULT TRUE);
-CREATE TABLE prep_kinds (
-    pkid UUID PRIMARY KEY DEFAULT gen_random_uuid(), code TEXT NOT NULL UNIQUE,
-    label TEXT NOT NULL, sort_order INT NOT NULL, is_active BOOLEAN NOT NULL DEFAULT TRUE);
-
--- Seed values
+-- ===== The app's workflows =====
+-- Seeded by the app's migration, not the crate: the states, workflows and steps videos,
+-- segments, assets, publications and gear start with.
 INSERT INTO workflow_states (code, label, sort_order) VALUES
     ('pitch', 'Pitch', 10),               ('planned', 'Planned', 20),
     ('pre_production', 'Pre-production', 30), ('production', 'Production', 40),
@@ -322,7 +374,7 @@ INSERT INTO workflow_states (code, label, sort_order) VALUES
 
 -- Version 1 of a 'Standard' workflow for each type, and a 'Short' one for videos with tighter
 -- deadlines. Created as drafts, filled in, then published.
-INSERT INTO workflows (object_type, name, version) VALUES
+INSERT INTO workflows (kind, name, version) VALUES
     ('video', 'Standard', 1), ('video', 'Short', 1), ('segment', 'Standard', 1),
     ('asset', 'Standard', 1), ('publication', 'Standard', 1), ('equipment', 'Standard', 1);
 
@@ -360,9 +412,9 @@ SELECT w.pkid, s.pkid, u.label, u.sort_order, u.is_initial
     ('damaged',         'equipment',   NULL,        50, FALSE),
     ('in_repair',       'equipment',   NULL,        60, FALSE),
     ('missing',         'equipment',   NULL,        70, FALSE)
-  ) AS u(code, object_type, label, sort_order, is_initial)
+  ) AS u(code, kind, label, sort_order, is_initial)
   JOIN workflow_states s ON s.code = u.code
-  JOIN workflows w ON w.object_type = u.object_type::object_type AND w.name = 'Standard';
+  JOIN workflows w ON w.kind = u.kind AND w.name = 'Standard';
 
 -- First guess at the allowed steps; admins change them by publishing a new version.
 INSERT INTO workflow_transitions (workflow_id, from_state_id, to_state_id, label, sort_order)
@@ -416,22 +468,22 @@ SELECT w.pkid, f.pkid, d.pkid, t.label, t.sort_order
     ('equipment', 'in_use', 'missing', 'Not returned', 150),
     ('equipment', 'missing', 'ready', 'Found', 160),
     ('equipment', 'missing', 'damaged', 'Found damaged', 170)
-  ) AS t(object_type, from_code, to_code, label, sort_order)
+  ) AS t(kind, from_code, to_code, label, sort_order)
   JOIN workflow_states f ON f.code = t.from_code
   JOIN workflow_states d ON d.code = t.to_code
-  JOIN workflows w ON w.object_type = t.object_type::object_type AND w.name = 'Standard';
+  JOIN workflows w ON w.kind = t.kind AND w.name = 'Standard';
 
 -- 'Short' starts as a copy of the standard video workflow.
 INSERT INTO workflow_state_usage (workflow_id, state_id, label, sort_order, is_initial)
 SELECT sh.pkid, u.state_id, u.label, u.sort_order, u.is_initial
   FROM workflow_state_usage u
-  JOIN workflows st ON st.pkid = u.workflow_id AND st.object_type = 'video' AND st.name = 'Standard'
-  JOIN workflows sh ON sh.object_type = 'video' AND sh.name = 'Short';
+  JOIN workflows st ON st.pkid = u.workflow_id AND st.kind = 'video' AND st.name = 'Standard'
+  JOIN workflows sh ON sh.kind = 'video' AND sh.name = 'Short';
 INSERT INTO workflow_transitions (workflow_id, from_state_id, to_state_id, label, sort_order)
 SELECT sh.pkid, t.from_state_id, t.to_state_id, t.label, t.sort_order
   FROM workflow_transitions t
-  JOIN workflows st ON st.pkid = t.workflow_id AND st.object_type = 'video' AND st.name = 'Standard'
-  JOIN workflows sh ON sh.object_type = 'video' AND sh.name = 'Short';
+  JOIN workflows st ON st.pkid = t.workflow_id AND st.kind = 'video' AND st.name = 'Standard'
+  JOIN workflows sh ON sh.kind = 'video' AND sh.name = 'Short';
 
 -- First guess at each video stage's deadline, counted back from the finish (all guesses).
 UPDATE workflow_state_usage u SET done_before_finish = d.before::interval
@@ -443,10 +495,30 @@ UPDATE workflow_state_usage u SET done_before_finish = d.before::interval
                ('Short', 'in_review', '12 hours'), ('Short', 'ready', '0')
        ) AS d(workflow, code, before)
   JOIN workflow_states s ON s.code = d.code
-  JOIN workflows w ON w.object_type = 'video' AND w.name = d.workflow
+  JOIN workflows w ON w.kind = 'video' AND w.name = d.workflow
  WHERE u.state_id = s.pkid AND u.workflow_id = w.pkid;
 
 UPDATE workflows SET published_at = NOW(), is_default = (name = 'Standard');
+
+-- ===== App lookup tables =====
+CREATE TABLE platforms (
+    pkid UUID PRIMARY KEY DEFAULT gen_random_uuid(), code TEXT NOT NULL UNIQUE,
+    label TEXT NOT NULL, sort_order INT NOT NULL, is_active BOOLEAN NOT NULL DEFAULT TRUE);
+CREATE TABLE video_formats (
+    pkid UUID PRIMARY KEY DEFAULT gen_random_uuid(), code TEXT NOT NULL UNIQUE,
+    label TEXT NOT NULL, sort_order INT NOT NULL, is_active BOOLEAN NOT NULL DEFAULT TRUE);
+CREATE TABLE segment_kinds (
+    pkid UUID PRIMARY KEY DEFAULT gen_random_uuid(), code TEXT NOT NULL UNIQUE,
+    label TEXT NOT NULL, sort_order INT NOT NULL, is_active BOOLEAN NOT NULL DEFAULT TRUE);
+CREATE TABLE asset_kinds (
+    pkid UUID PRIMARY KEY DEFAULT gen_random_uuid(), code TEXT NOT NULL UNIQUE,
+    label TEXT NOT NULL, sort_order INT NOT NULL, is_active BOOLEAN NOT NULL DEFAULT TRUE);
+CREATE TABLE visibilities (
+    pkid UUID PRIMARY KEY DEFAULT gen_random_uuid(), code TEXT NOT NULL UNIQUE,
+    label TEXT NOT NULL, sort_order INT NOT NULL, is_active BOOLEAN NOT NULL DEFAULT TRUE);
+CREATE TABLE prep_kinds (
+    pkid UUID PRIMARY KEY DEFAULT gen_random_uuid(), code TEXT NOT NULL UNIQUE,
+    label TEXT NOT NULL, sort_order INT NOT NULL, is_active BOOLEAN NOT NULL DEFAULT TRUE);
 
 INSERT INTO platforms (code, label, sort_order) VALUES
     ('youtube', 'YouTube', 10), ('facebook', 'Facebook', 20), ('other', 'Other', 90);
@@ -625,8 +697,10 @@ CREATE TABLE company_grants (                 -- dated: a group holds a role eve
 );
 
 -- ===== Content: calendar at the top =====
--- Rows with a workflow state carry workflow_id, a fixed workflow_type and state_id. One composite
--- key means a video can only follow a video workflow; another, only hold a state its workflow uses.
+-- Rows with a workflow state all start from the workflow crate's base layout (pkid, workflow_id,
+-- a fixed workflow_kind, state_id, archived_at) and add their own columns. One composite key
+-- means a video can only follow a video workflow; another, only hold a state its workflow uses.
+-- workflow_attach checks the base.
 -- archived_at hides a row from normal pages. It never cascades: archiving a video leaves its
 -- segments, milestones and publications as they are, just unreachable from normal pages.
 CREATE TABLE calendars (
@@ -726,7 +800,7 @@ CREATE TABLE videos (
     working_title     TEXT NOT NULL,
     format_id         UUID NOT NULL REFERENCES video_formats(pkid),
     workflow_id       UUID NOT NULL REFERENCES workflows(pkid),  -- picked from the list
-    workflow_type     object_type NOT NULL DEFAULT 'video' CHECK (workflow_type = 'video'),
+    workflow_kind     TEXT NOT NULL DEFAULT 'video' CHECK (workflow_kind = 'video'),
     state_id          UUID NOT NULL REFERENCES workflow_states(pkid),
     brief             TEXT,                -- the pitch; a pitch is a video in the 'Pitch' state
     script            TEXT,
@@ -737,7 +811,7 @@ CREATE TABLE videos (
     archived_at       TIMESTAMPTZ,
     UNIQUE (pkid, calendar_id),
     FOREIGN KEY (series_id, calendar_id) REFERENCES series (pkid, calendar_id),  -- series on same calendar
-    FOREIGN KEY (workflow_id, workflow_type) REFERENCES workflows (pkid, object_type),
+    FOREIGN KEY (workflow_id, workflow_kind) REFERENCES workflows (pkid, kind),
     FOREIGN KEY (workflow_id, state_id)      REFERENCES workflow_state_usage (workflow_id, state_id)
 );
 CREATE UNIQUE INDEX ON videos (series_id, episode_number)
@@ -753,12 +827,12 @@ CREATE TABLE segments (
     script          TEXT,
     planned_seconds INT CHECK (planned_seconds >= 0),
     workflow_id     UUID NOT NULL REFERENCES workflows(pkid),  -- picked from the list
-    workflow_type   object_type NOT NULL DEFAULT 'segment' CHECK (workflow_type = 'segment'),
+    workflow_kind   TEXT NOT NULL DEFAULT 'segment' CHECK (workflow_kind = 'segment'),
     state_id        UUID NOT NULL REFERENCES workflow_states(pkid),
     archived_at     TIMESTAMPTZ,
     UNIQUE (pkid, calendar_id),
     FOREIGN KEY (video_id, calendar_id) REFERENCES videos (pkid, calendar_id),
-    FOREIGN KEY (workflow_id, workflow_type) REFERENCES workflows (pkid, object_type),
+    FOREIGN KEY (workflow_id, workflow_kind) REFERENCES workflows (pkid, kind),
     FOREIGN KEY (workflow_id, state_id)      REFERENCES workflow_state_usage (workflow_id, state_id),
     -- positions are unique among live segments only; deferred so a reorder can swap rows
     EXCLUDE (video_id WITH =, position WITH =) WHERE (archived_at IS NULL)
@@ -773,7 +847,7 @@ CREATE TABLE assets (
     kind_id            UUID NOT NULL REFERENCES asset_kinds(pkid),
     name               TEXT NOT NULL,
     workflow_id        UUID NOT NULL REFERENCES workflows(pkid),  -- picked from the list
-    workflow_type      object_type NOT NULL DEFAULT 'asset' CHECK (workflow_type = 'asset'),
+    workflow_kind      TEXT NOT NULL DEFAULT 'asset' CHECK (workflow_kind = 'asset'),
     state_id           UUID NOT NULL REFERENCES workflow_states(pkid),
     location           TEXT,               -- URL or file path; the app stores no files (Q6)
                                            -- no due date here: each use says when it is needed
@@ -784,7 +858,7 @@ CREATE TABLE assets (
     created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     archived_at        TIMESTAMPTZ,
     UNIQUE (pkid, calendar_id),
-    FOREIGN KEY (workflow_id, workflow_type) REFERENCES workflows (pkid, object_type),
+    FOREIGN KEY (workflow_id, workflow_kind) REFERENCES workflows (pkid, kind),
     FOREIGN KEY (workflow_id, state_id)      REFERENCES workflow_state_usage (workflow_id, state_id)
 );
 
@@ -826,7 +900,7 @@ CREATE TABLE publications (
     video_id      UUID NOT NULL REFERENCES videos(pkid),
     channel_id    UUID NOT NULL REFERENCES channels(pkid),
     workflow_id   UUID NOT NULL REFERENCES workflows(pkid),  -- picked from the list
-    workflow_type object_type NOT NULL DEFAULT 'publication' CHECK (workflow_type = 'publication'),
+    workflow_kind TEXT NOT NULL DEFAULT 'publication' CHECK (workflow_kind = 'publication'),
     state_id      UUID NOT NULL REFERENCES workflow_states(pkid),
     skip_reason   TEXT,                    -- optional note when skipped
     visibility_id UUID NOT NULL REFERENCES visibilities(pkid),
@@ -843,7 +917,7 @@ CREATE TABLE publications (
     UNIQUE (video_id, channel_id),          -- one publication per video per channel
     FOREIGN KEY (video_id, calendar_id)   REFERENCES videos   (pkid, calendar_id),   -- channel and video
     FOREIGN KEY (channel_id, calendar_id) REFERENCES channels (pkid, calendar_id),   -- share a calendar
-    FOREIGN KEY (workflow_id, workflow_type) REFERENCES workflows (pkid, object_type),
+    FOREIGN KEY (workflow_id, workflow_kind) REFERENCES workflows (pkid, kind),
     FOREIGN KEY (workflow_id, state_id)      REFERENCES workflow_state_usage (workflow_id, state_id)
 );
 
@@ -1014,7 +1088,7 @@ CREATE TABLE equipment_items (
     serial_number TEXT,                     -- the maker's serial, if known
     nickname      TEXT,                     -- 'Camera B'
     workflow_id   UUID NOT NULL REFERENCES workflows(pkid),
-    workflow_type object_type NOT NULL DEFAULT 'equipment' CHECK (workflow_type = 'equipment'),
+    workflow_kind TEXT NOT NULL DEFAULT 'equipment' CHECK (workflow_kind = 'equipment'),
     state_id      UUID NOT NULL REFERENCES workflow_states(pkid),  -- Ready, Out on a job,
                                             -- Needs cleaning, Needs restocking, Damaged, Out for repair
     storage_location_id UUID REFERENCES storage_locations(pkid),  -- its home between jobs;
@@ -1022,7 +1096,7 @@ CREATE TABLE equipment_items (
                                             -- camera bag), so it is kept where that is kept
     acquired_at   TIMESTAMPTZ,
     archived_at   TIMESTAMPTZ,              -- retired, sold or written off
-    FOREIGN KEY (workflow_id, workflow_type) REFERENCES workflows (pkid, object_type),
+    FOREIGN KEY (workflow_id, workflow_kind) REFERENCES workflows (pkid, kind),
     FOREIGN KEY (workflow_id, state_id)      REFERENCES workflow_state_usage (workflow_id, state_id),
     FOREIGN KEY (model_id, nest_rank, is_tagged)
         REFERENCES equipment_models (pkid, nest_rank, is_tagged) ON UPDATE CASCADE,
@@ -1283,13 +1357,13 @@ CREATE TABLE video_templates (
     name         TEXT NOT NULL,              -- 'Weekly episode', 'Product review short'
     format_id    UUID NOT NULL REFERENCES video_formats(pkid),
     workflow_id  UUID NOT NULL REFERENCES workflows(pkid),   -- e.g. 'Short' for a Shorts template
-    workflow_type object_type NOT NULL DEFAULT 'video' CHECK (workflow_type = 'video'),
+    workflow_kind TEXT NOT NULL DEFAULT 'video' CHECK (workflow_kind = 'video'),
     brief        TEXT,
     script       TEXT,
     created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     archived_at  TIMESTAMPTZ,
     UNIQUE (pkid, calendar_id),
-    FOREIGN KEY (workflow_id, workflow_type) REFERENCES workflows (pkid, object_type)
+    FOREIGN KEY (workflow_id, workflow_kind) REFERENCES workflows (pkid, kind)
 );
 CREATE UNIQUE INDEX ON video_templates (calendar_id, lower(name)) WHERE archived_at IS NULL;
 
@@ -1417,7 +1491,8 @@ DECLARE t TEXT;
 BEGIN
     FOREACH t IN ARRAY ARRAY['users', 'system_roles', 'screens', 'groups', 'group_members',
                              'roles', 'role_permissions', 'company_grants',
-                             'workflow_states', 'workflow_state_usage', 'platforms',
+                             'workflow_kinds', 'workflow_states', 'workflow_state_usage',
+                             'platforms',
                              'video_formats', 'segment_kinds', 'asset_kinds', 'visibilities',
                              'prep_kinds', 'time_zones',
                              'calendars', 'channels', 'calendar_grants', 'channel_grants',
@@ -1473,14 +1548,46 @@ BEGIN
     RETURN NEW;
 END $$;
 
-DO $$
-DECLARE t TEXT;
+-- Putting a table under workflow control. Each kind keeps its own table with its own extra
+-- columns, but every one starts from the same base layout:
+--     pkid          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+--     workflow_id   UUID NOT NULL REFERENCES workflows(pkid),
+--     workflow_kind TEXT NOT NULL DEFAULT '<kind>' CHECK (workflow_kind = '<kind>'),
+--     state_id      UUID NOT NULL REFERENCES workflow_states(pkid),
+--     archived_at   TIMESTAMPTZ,
+--     FOREIGN KEY (workflow_id, workflow_kind) REFERENCES workflows (pkid, kind),
+--     FOREIGN KEY (workflow_id, state_id) REFERENCES workflow_state_usage (workflow_id, state_id)
+-- workflow_attach refuses a table that lacks any of it, then adds the step trigger, so every
+-- tracked table shares the same base and none can skip the checks.
+CREATE FUNCTION workflow_attach(tbl regclass, kind TEXT) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE defs TEXT[];
 BEGIN
-    FOREACH t IN ARRAY ARRAY['videos', 'segments', 'assets', 'publications', 'equipment_items'] LOOP
-        EXECUTE format('CREATE TRIGGER workflow_step BEFORE INSERT OR UPDATE OF workflow_id, state_id ON %I
-                        FOR EACH ROW EXECUTE FUNCTION check_workflow_step()', t);
-    END LOOP;
+    SELECT array_agg(pg_get_constraintdef(oid)) INTO defs FROM pg_constraint WHERE conrelid = tbl;
+    IF (SELECT count(*) FROM pg_attribute
+         WHERE attrelid = tbl AND NOT attisdropped
+           AND (attname, atttypid, attnotnull) IN (('pkid', 'uuid'::regtype, TRUE),
+                                                   ('workflow_id', 'uuid'::regtype, TRUE),
+                                                   ('workflow_kind', 'text'::regtype, TRUE),
+                                                   ('state_id', 'uuid'::regtype, TRUE),
+                                                   ('archived_at', 'timestamptz'::regtype, FALSE))) <> 5
+       OR NOT 'PRIMARY KEY (pkid)' = ANY (defs)
+       OR NOT EXISTS (SELECT 1 FROM workflow_kinds WHERE code = kind)
+       OR NOT format('CHECK ((workflow_kind = %L::text))', kind) = ANY (defs)
+       OR NOT 'FOREIGN KEY (workflow_id, workflow_kind) REFERENCES workflows(pkid, kind)' = ANY (defs)
+       OR NOT 'FOREIGN KEY (workflow_id, state_id) REFERENCES workflow_state_usage(workflow_id, state_id)'
+              = ANY (defs) THEN
+        RAISE EXCEPTION '% lacks the base workflow columns and keys for kind %', tbl, kind;
+    END IF;
+    EXECUTE format('CREATE TRIGGER workflow_step BEFORE INSERT OR UPDATE OF workflow_id, state_id ON %s
+                    FOR EACH ROW EXECUTE FUNCTION check_workflow_step()', tbl);
 END $$;
+
+-- The app's own migration attaches its tracked tables, one line each.
+SELECT workflow_attach('videos', 'video');
+SELECT workflow_attach('segments', 'segment');
+SELECT workflow_attach('assets', 'asset');
+SELECT workflow_attach('publications', 'publication');
+SELECT workflow_attach('equipment_items', 'equipment');
 
 -- ===== Published workflow versions are frozen =====
 -- The fourth trigger: no constraint can say 'this row may change only while its parent is a draft'.
@@ -1490,8 +1597,8 @@ CREATE FUNCTION freeze_published_workflow() RETURNS trigger LANGUAGE plpgsql AS 
 BEGIN
     IF TG_TABLE_NAME = 'workflows' THEN
         IF OLD.published_at IS NOT NULL
-           AND (NEW.object_type, NEW.name, NEW.version, NEW.published_at)
-               IS DISTINCT FROM (OLD.object_type, OLD.name, OLD.version, OLD.published_at) THEN
+           AND (NEW.kind, NEW.name, NEW.version, NEW.published_at)
+               IS DISTINCT FROM (OLD.kind, OLD.name, OLD.version, OLD.published_at) THEN
             RAISE EXCEPTION 'workflow % version % is published; make a new version instead',
                 OLD.name, OLD.version;
         END IF;
@@ -2266,9 +2373,14 @@ Rule 4 in the repo's CLAUDE.md says every query must filter by `user_id`. Shared
    tables instead of optional parents, composite foreign keys), then CHECK, UNIQUE and
    EXCLUDE constraints. Use a trigger only when none of those can express it. Rust code may
    add friendlier checks in front, but never replaces a database rule.
+9. **Workflows:** Workflow tables and rules live in the `workflow` crate (`crates/workflow`),
+   which never names an app table. Every table with a workflow state starts from the base
+   columns (pkid, workflow_id, workflow_kind, state_id, archived_at) and keys, adds its own
+   columns, and is attached in its migration with `SELECT workflow_attach('<table>', '<kind>')`.
+   Change states only through the crate's API plus the app's own `sqlx::query!` UPDATE.
 ```
 
-I would put the access check in one helper (for example `require_access(&auth, ObjectType::Video, AccessLevel::Edit, channel_id)` returning `AppError::Forbidden`), so handlers cannot each re-invent it.
+I would put the access check in one helper (for example `require_access(&auth, Screen::Videos, Permission::Modify, calendar_id)` returning `AppError::Forbidden`), so handlers cannot each re-invent it.
 
 ## Notes for the user guide
 
@@ -2367,3 +2479,5 @@ Added after your notes on shared access, auditing and the calendar:
 * [ ] **Q45. Who owns a prep task?** Should each task name a person, with a reminder before it is due? \[Not yet: the Shoot prep screen and the problems report cover it.\]
 * [ ] **Q46. Vendors as a list?** Rental houses and caterers are free text for now. A vendors table with contacts would help if the same ones repeat. \[Free text, guess.\]
 * [ ] **Q47. Costs?** Should rentals and catering record a price, to total a shoot's budget? \[Not yet.\]
+* [ ] **Q48. Should shoot prep, rentals and catering follow workflows too?** They could share the base layout, but they are simple done-or-not facts with times the database checks, so a workflow adds steps nobody needs. \[No, for now; any of them can be attached later if it grows real stages.\]
+* [ ] **Q49. Crate name and home.** `crates/workflow`, named `workflow`? \[Guess.\]

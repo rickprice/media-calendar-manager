@@ -38,3 +38,8 @@
    tables instead of optional parents, composite foreign keys), then CHECK, UNIQUE and
    EXCLUDE constraints. Use a trigger only when none of those can express it. Rust code may
    add friendlier checks in front, but never replaces a database rule.
+9. **Workflows:** Workflow tables and rules live in the `workflow` crate (`crates/workflow`),
+   which never names an app table. Every table with a workflow state starts from the base
+   columns (pkid, workflow_id, workflow_kind, state_id, archived_at) and keys, adds its own
+   columns, and is attached in its migration with `SELECT workflow_attach('<table>', '<kind>')`.
+   Change states only through the crate's API plus the app's own `sqlx::query!` UPDATE.
