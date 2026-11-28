@@ -324,6 +324,7 @@ CREATE TABLE workflows (
     archived_at  TIMESTAMPTZ,               -- no longer offered; items already on it keep it
     UNIQUE (kind, name, version),
     UNIQUE (pkid, kind),                    -- lets a video insist on a video workflow
+    UNIQUE (pkid, kind, name),              -- lets a shoot need insist on its kind's workflow
     CHECK (NOT is_default OR published_at IS NOT NULL)
 );
 CREATE UNIQUE INDEX ON workflows (kind) WHERE is_default AND archived_at IS NULL;
@@ -1268,11 +1269,11 @@ The schema continues: shoot needs, templates, the no-delete guard, workflow trig
 -- what the permit covers. Like bookings, each need copies its appointment's time, so a need can
 -- never be due after the shoot is over. Rooms the company owns are still booked as resources.
 
--- The app's shoot-need workflows: Standard for most things (a permit, a location, a guest), plus
--- Food and Rental. Deadlines count back from when the need is due (the shoot's start plus its offset).
+-- The app's shoot-need workflows: Standard for most things (a location, a guest), plus Food,
+-- Rental and Permit. Deadlines count back from when the need is due (the shoot's start plus its offset).
 INSERT INTO workflows (kind, name, version, published_at, is_default) VALUES
     ('shoot_need', 'Standard', 1, NOW(), TRUE), ('shoot_need', 'Food', 1, NOW(), FALSE),
-    ('shoot_need', 'Rental', 1, NOW(), FALSE);
+    ('shoot_need', 'Rental', 1, NOW(), FALSE), ('shoot_need', 'Permit', 1, NOW(), FALSE);
 INSERT INTO workflow_state_usage (workflow_id, state_id, label, sort_order, is_initial, due_before)
 SELECT w.pkid, s.pkid, u.label, u.sort_order, u.is_initial, u.before::interval
   FROM (VALUES
@@ -1288,7 +1289,12 @@ SELECT w.pkid, s.pkid, u.label, u.sort_order, u.is_initial, u.before::interval
     ('Rental',   'arranged',   'Booked',         20, FALSE, '1 day'),
     ('Rental',   'in_use',     'Picked up',      30, FALSE, '-1 day'),
     ('Rental',   'returned',   'Returned',       40, FALSE, NULL),
-    ('Rental',   'not_needed', 'Cancelled',      50, FALSE, NULL)
+    ('Rental',   'not_needed', 'Cancelled',      50, FALSE, NULL),
+    ('Permit',   'planned',    'Needed',         10, TRUE,  '21 days'),
+    ('Permit',   'arranged',   'Applied',        20, FALSE, '7 days'),
+    ('Permit',   'approved',   'Approved',       30, FALSE, '1 day'),
+    ('Permit',   'ready',      'In hand',        40, FALSE, NULL),
+    ('Permit',   'not_needed', 'Cancelled',      50, FALSE, NULL)
   ) AS u(workflow, code, label, sort_order, is_initial, before)
   JOIN workflow_states s ON s.code = u.code
   JOIN workflows w ON w.kind = 'shoot_need' AND w.name = u.workflow;
@@ -1302,7 +1308,11 @@ SELECT w.pkid, f.pkid, d.pkid, t.label, t.sort_order
     ('Food', 'planned', 'not_needed', 'Cancel', 30),      ('Food', 'arranged', 'not_needed', 'Cancel', 40),
     ('Rental', 'planned', 'arranged', 'Booked', 10),      ('Rental', 'arranged', 'in_use', 'Picked up', 20),
     ('Rental', 'in_use', 'returned', 'Returned', 30),     ('Rental', 'planned', 'not_needed', 'Cancel', 40),
-    ('Rental', 'arranged', 'not_needed', 'Cancel', 50)
+    ('Rental', 'arranged', 'not_needed', 'Cancel', 50),
+    ('Permit', 'planned', 'arranged', 'Applied', 10),     ('Permit', 'arranged', 'approved', 'Approved', 20),
+    ('Permit', 'approved', 'ready', 'In hand', 30),       ('Permit', 'planned', 'not_needed', 'Cancel', 40),
+    ('Permit', 'arranged', 'not_needed', 'Refused or withdrawn', 50),
+    ('Permit', 'approved', 'not_needed', 'Cancel', 60)
   ) AS t(workflow, from_code, to_code, label, sort_order)
   JOIN workflow_states f ON f.code = t.from_code
   JOIN workflow_states d ON d.code = t.to_code
@@ -1314,21 +1324,18 @@ CREATE TABLE need_kinds (
     label               TEXT NOT NULL,
     sort_order          INT  NOT NULL,
     is_active           BOOLEAN NOT NULL DEFAULT TRUE,
-    default_workflow_id UUID NOT NULL,       -- offered first for a new need of this kind
-    workflow_kind       TEXT NOT NULL DEFAULT 'shoot_need' CHECK (workflow_kind = 'shoot_need'),
-    FOREIGN KEY (default_workflow_id, workflow_kind) REFERENCES workflows (pkid, kind)
+    workflow_name       TEXT NOT NULL,       -- its own workflow: needs of this kind run only on
+                                             -- versions of the shoot-need workflow with this name
+    UNIQUE (code, workflow_name)             -- target for shoot_needs' foreign key
 );
-INSERT INTO need_kinds (code, label, sort_order, default_workflow_id)
-SELECT k.code, k.label, k.sort_order, w.pkid
-  FROM (VALUES ('food', 'Food', 10, 'Food'),          ('rental', 'Rented gear', 20, 'Rental'),
-               ('location', 'Location', 30, 'Standard'), ('permit', 'Permit', 40, 'Standard'),
+INSERT INTO need_kinds (code, label, sort_order, workflow_name)
+  VALUES ('food', 'Food', 10, 'Food'),          ('rental', 'Rented gear', 20, 'Rental'),
+               ('location', 'Location', 30, 'Standard'), ('permit', 'Permit', 40, 'Permit'),
                ('talent', 'Talent and guests', 50, 'Standard'), ('releases', 'Releases', 60, 'Standard'),
                ('transport', 'Transport and parking', 70, 'Standard'),
                ('hmu', 'Hair, makeup and wardrobe', 80, 'Standard'),
                ('props', 'Props and set dressing', 90, 'Standard'),
-               ('call_sheet', 'Call sheet', 100, 'Standard'), ('other', 'Other', 900, 'Standard')
-       ) AS k(code, label, sort_order, workflow)
-  JOIN workflows w ON w.kind = 'shoot_need' AND w.name = k.workflow AND w.version = 1;
+               ('call_sheet', 'Call sheet', 100, 'Standard'), ('other', 'Other', 900, 'Standard');
 
 CREATE TABLE shoot_needs (
     pkid             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1339,7 +1346,8 @@ CREATE TABLE shoot_needs (
     appointment_id   UUID NOT NULL REFERENCES appointments(pkid),
     period           TSTZRANGE NOT NULL,    -- copy of the appointment's time
     appointment_live BOOLEAN NOT NULL,
-    need_kind        TEXT NOT NULL REFERENCES need_kinds(code),
+    need_kind        TEXT NOT NULL,
+    workflow_name    TEXT NOT NULL,         -- copy of the kind's workflow name
     name             TEXT NOT NULL,         -- 'Crew lunch for 8', 'City film permit', 'Two more lights'
     details          TEXT,                  -- Markdown: what is needed; checklists welcome
     vendor           TEXT,                  -- caterer, rental house, city office; NULL = in-house
@@ -1347,6 +1355,9 @@ CREATE TABLE shoot_needs (
     needed_offset    INTERVAL NOT NULL DEFAULT INTERVAL '0',  -- due at the shoot's start plus this
     FOREIGN KEY (workflow_id, workflow_kind) REFERENCES workflows (pkid, kind),
     FOREIGN KEY (workflow_id, state_id) REFERENCES workflow_state_usage (workflow_id, state_id),
+    FOREIGN KEY (need_kind, workflow_name) REFERENCES need_kinds (code, workflow_name),
+    FOREIGN KEY (workflow_id, workflow_kind, workflow_name)        -- food only on the Food workflow
+        REFERENCES workflows (pkid, kind, name),
     FOREIGN KEY (appointment_id, period, appointment_live)
         REFERENCES appointments (pkid, period, is_live) ON UPDATE CASCADE,
     CHECK (lower(period) + needed_offset < upper(period)),       -- due before the shoot ends
@@ -1987,7 +1998,7 @@ Some things happen at a fixed time and must not move with the finish date: a sho
 - **Nobody can be in two time slots at once.** The database refuses any booking of a person whose time overlaps another of their bookings, even when they are on two crews. That covers moving an appointment into a clash and bringing back an archived one. A person also can't be booked outside their employment, so ending someone with bookings still ahead is refused until those bookings are archived.
 - **Studios and rooms are resources,** booked the same way and with the same rule. Locations don't clash: a crew can work at several locations in a day, and a location can host several shoots, even at once. Crews and resources are company-wide, because they can work for several calendars.
 - **Shoot needs count back from the shoot, not the finish.** Everything a shoot needs that someone has to arrange is one **shoot need** under its appointment: food, rented gear, an outside location, a permit, talent and guests, releases, transport and parking, hair and makeup, props, the call sheet. Each has a kind (a small lookup, so a new one is a row), a name, Markdown details, the vendor if there is one, and an order, booking or permit number. It is due at the shoot's start plus an offset (`'4 hours'` for lunch, `'0'` for call time), and it can never be due after the shoot ends. Rooms the company owns are still booked as resources.
-- **Each need runs a workflow with T-minus stages.** Standard (Needed, Requested, Confirmed) fits most needs, Food runs Needed, Ordered or shopping, Ready, and Rental runs Needed, Booked, Picked up, Returned; any of them can be Cancelled. Every stage has its own deadline counted back from when the need is due: order food 2 days ahead and have it ready 30 minutes before, book a rental 7 days ahead, pick it up the day before, and return it a day after (a negative T-minus). Each kind starts on its own default workflow, and an admin changes the deadlines by publishing a new version. Every remaining deadline shows on the calendar and moves with the shoot.
+- **Each need runs a workflow with T-minus stages.** Standard (Needed, Requested, Confirmed) fits most needs, Food runs Needed, Ordered or shopping, Ready, Rental runs Needed, Booked, Picked up, Returned, and Permit runs Needed, Applied, Approved, In hand; any of them can be Cancelled. Every stage has its own deadline counted back from when the need is due: order food 2 days ahead and have it ready 30 minutes before, book a rental 7 days ahead, apply for a permit 3 weeks ahead and have it approved a week before, pick it up the day before, and return it a day after (a negative T-minus). Each kind has its own workflow and the database refuses any other, so a food need can only run on a version of Food; an admin changes the deadlines by publishing a new version. Every remaining deadline shows on the calendar and moves with the shoot.
 - **Rented gear is tracked like our own, and food is just another need.** Each rented piece is entered as an equipment item and gets an asset tag sticker, so it is packed, scanned out and scanned back in like company gear. A rented item can only hang off a need of the Rented gear kind, and returning the hire archives those items. Food is a need of the Food kind, cooked in-house (no vendor) or catered, with the menu, dietary notes and a shopping list with checkboxes in its details.
 - **The problems report** (`schedule_problems`) lists what needs a person's attention: an appointment that ends later than its T-minus allows (including one now after the finish), an overdue milestone, a video still in a stage whose deadline has passed, and an asset that isn't ready when a video needs it. Each row points to its video, so someone can move the appointment, the finish date, or both. It also lists any shoot need still in a stage whose T-minus has passed, such as food not yet ordered or a rental not yet returned.
 
