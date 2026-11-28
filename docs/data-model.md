@@ -2509,6 +2509,21 @@ These rules come from the data model and will surprise people unless the help pa
 
 - **Workflows have versions.** Pick a workflow from the list when you create a video; a template usually picks it for you. Changing a workflow makes a new version. Videos already under way stay on the version they started with unless an admin moves them, and a move never changes their current stage.
 
+## Build plan
+
+This design goes in as PR 1, with no code. The build then comes in eight stages, one pull request each, so every step is small enough to review and test on its own. Each stage brings its tables (one numbered migration), its screens and its tests, and leaves the app working. The order follows what depends on what: nothing in a stage needs a later one.
+
+1. **Core: people, access and the audit log.** The changes to `users`, time zones, `system_roles`, groups, roles, screens and grants, the `effective_access` view, the audit triggers and `audit_events`, the no-delete guard, sign-in events and the admin lockout guard. The request transaction that sets `app.user_id`, `app.ip` and `app.request_id`, and the access check every handler calls. No admin screens yet: the first admin is created from the command line, and tests prove every rule.
+2. **The CRUD toolkit, proven on admin screens.** The shared trait and handlers, the one write helper (access, audit transaction, CSRF), list screens with saved views, safe filters and sorting, CSV and Excel export, and the `markdown()` helper with checklists, Mermaid and SVG. It is proven by building the admin screens on it: users, groups, roles, grants, and the Activity page for the audit log.
+3. **The workflow crate.** `crates/workflow` with its tables, subtypes, the step and frozen-version triggers, `workflow_attach`, the Rust API and the Workflows screen for building, copying and publishing versions. Tested on its own with a test kind, before any app table uses it.
+4. **Calendars and videos.** Calendars, channels, series, videos, segments and milestones, with the video and segment workflows and their stage deadlines, the `calendar_entries` view and the calendar screen. The problems report starts here with the video rows (late stages, overdue milestones); later stages add their own rows to it.
+5. **Assets and publishing.** Assets and their links to videos and segments, publications per channel with skip and go-live times, and their workflows.
+6. **Shoots.** Appointments, rooms and studios, crews and people with no double booking, My appointments, and shoot needs with their subtypes and T-minus stages (food, rentals, permits and the rest).
+7. **Gear.** Equipment kinds, models and items with asset tags, storage locations, kits and packing, check-out and check-in, damage and repair, and rented items on a rental need. Adds the gear rows to the problems report.
+8. **Templates.** Video, segment, series and package templates, and the series wizard that creates a run of episodes from them.
+
+Why this order: every screen needs the access check and the audit log, so they come first; every screen after stage 2 is built with the toolkit, so it comes next and is proven on screens that are simple but security-heavy. The workflow crate comes before any table that is attached to it. Templates come last because they copy from almost everything else.
+
 ## Open questions
 
 Your answers decide the first migration. Where I had to pick, the draft uses the choice in brackets.
