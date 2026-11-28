@@ -24,17 +24,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let app = build_router(pool, tls_paths.is_some()).await?;
 
+    // PORT lets multiple instances (e.g. a prod and a dev deployment) share a
+    // host without colliding; it defaults to the conventional port for
+    // whichever mode is active so a bare `cargo run` still just works.
+    let default_port: u16 = if tls_paths.is_some() { 443 } else { 3000 };
+    let port: u16 = std::env::var("PORT")
+        .ok()
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(default_port);
+
     match tls_paths {
         Some((cert_path, key_path)) => {
             let config = RustlsConfig::from_pem_file(cert_path, key_path).await?;
-            let addr = SocketAddr::from(([0, 0, 0, 0], 443));
+            let addr = SocketAddr::from(([0, 0, 0, 0], port));
             tracing::info!("listening on {addr} (TLS)");
             axum_server::bind_rustls(addr, config)
                 .serve(app.into_make_service())
                 .await?;
         }
         None => {
-            let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await?;
+            let addr = SocketAddr::from(([0, 0, 0, 0], port));
+            let listener = tokio::net::TcpListener::bind(addr).await?;
             tracing::info!("listening on {}", listener.local_addr()?);
             axum::serve(listener, app).await?;
         }
