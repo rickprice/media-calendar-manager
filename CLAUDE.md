@@ -6,7 +6,7 @@
 - **Database:** PostgreSQL via `sqlx` (0.9) — NO heavy ORMs. Use `sqlx::query!` or `sqlx::query_as!`.
 - **Auth & Sessions:** `axum-login` (0.19) + `tower-sessions` (0.15) with `tower-sessions-sqlx-store` (Postgres) + `password-auth` (Argon2).
 - **Templating:** `askama` (0.16) — Server-side rendered HTML only. Do NOT build a JSON REST API.
-- **Frontend:** Plain semantic HTML5 + Pico.css (CDN) + HTMX (CDN) for partial swaps where helpful. Zero custom JavaScript files.
+- **Frontend:** Plain semantic HTML5 + Pico.css (CDN) + HTMX (CDN) for partial swaps where helpful. Zero custom JavaScript files; the one vendored library is Mermaid, which draws diagrams in Markdown.
 
 ## Coding & Workflow Guardrails
 1. **Fast Verification:** Always run `cargo check` while iterating on code. Only run `cargo build` or `cargo run` when testing the running server.
@@ -30,7 +30,9 @@
    failed login, logout, password change) and access-denied responses are logged by the
    app. Never update or delete `audit_events`.
 7. **Security:** Every POST carries and checks a CSRF token. Never disable Askama escaping, except to print
-   Markdown that the one shared `markdown()` helper has rendered and sanitized.
+   Markdown that the one shared `markdown()` helper has rendered and sanitized. That helper
+   shows `svg` blocks only as an `<img>`, never inline, and the only script besides HTMX is
+   the vendored, pinned Mermaid file that draws `mermaid` blocks.
    New CDN scripts or styles need a pinned version and an integrity hash. Passwords,
    temporary ones included, are only stored as Argon2id hashes and never logged.
    There is no sign-up route; only admins create users.
