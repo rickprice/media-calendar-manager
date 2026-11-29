@@ -4,13 +4,13 @@ Nov 27, 2026 · @Frederick Price
 
 ## Summary
 
-The app runs one company's video production. Each company gets its own installation and database, so nothing can leak between companies. The company has one or more **content calendars**; each calendar holds **channels** and series; every video belongs to a **series**, breaks into **segments**, and tracks its **assets** until it is **published** on one or more platforms. People sit in **groups**, and each group gets a **role** on a whole calendar or on one channel, which sets edit, read or none for each type of object from there down. Every change and sign-in is written to an **audit log**. Each video is planned around its release on its series' primary channel, and backwards from when it must be uploaded, so moving the release moves everything tied to it. Times are stored in UTC and shown in each person's own time zone, except a video's release: it is kept as a clock time on its primary channel, so a daylight saving change can't move it. That is 39 content tables (11 of them for templates), 7 access tables, 10 small lookup and workflow tables and 1 audit table beside the existing `users` table.
+The app runs one company's video production. Each company gets its own installation and database, so nothing can leak between companies. The company has one or more **content calendars**; each calendar holds **channels** and series; every video belongs to a **series**, breaks into **segments**, and tracks its **assets** until it is **published** on one or more platforms. People sit in **groups**, and each group gets roles across the company, on a whole calendar or on one channel, and a role says what may be viewed, added, changed or archived on each screen. Every change and sign-in is written to an **audit log**. Each video is planned around its release on its series' primary channel, and backwards from when it must be uploaded, so moving the release moves everything tied to it. Times are stored in UTC and shown in each person's own time zone, except a video's release: it is kept as a clock time on its primary channel, so a daylight saving change can't move it. That is 77 tables (counted under Proposed Postgres schema) beside the existing `users` table.
 
 How to read this draft:
 
 - **(guess)** marks a choice I made without your input. Change it freely.
 - **Q1, Q2, ...** point to the Open questions at the end.
-- Nothing in the repo has changed. Migrations come only after you approve this model.
+- Only this doc and CLAUDE.md change in PR 1. Migrations come only after you approve this model, in the stages of the Build plan.
 
 ## Glossary
 
@@ -34,9 +34,12 @@ These are the terms the app will use in its screens and its code. The last colum
 | Resource | A studio or room that can only be in one time slot at a time. Appointments book resources, and a resource can never be booked into overlapping times. Locations don't clash. | `resources, appointment_resources` |
 | Crew | A named team of users, such as Crew A. Booking a crew books each person on it, so people see their own appointments (a crew lead sees the whole crew's), and nobody can be in two overlapping time slots even if they are on two crews. | `crews, crew_members, appointment_people` |
 | Shoot need | Anything a shoot needs that someone has to arrange: food (cooked in-house or catered), rented gear, an outside location, a permit, a guest, transport, hair and makeup, the call sheet. Each one follows a small workflow whose stages have T-minus deadlines counted back from when the need is due (the shoot's start plus an offset, such as lunch 4 hours in), so it moves when the shoot moves. | `shoot_needs, workflow_subtypes` |
-| Rental | Gear hired for a shoot: a shoot need of the Rented gear kind, following the Rental workflow (Needed, Booked, Picked up, Returned). Each rented piece is entered as an equipment item with an asset tag, and packed, checked out and checked in like the company's own gear. | `shoot_needs, rental_items` |
-| Catering | Food a shoot needs, whether the team cooks it or a caterer brings it (crew meals, craft services, a guest lunch): a shoot need of the Food kind, with what is needed written in Markdown (a menu, dietary notes, a shopping checklist) and the Food workflow (Needed, Ordered or shopping, Ready). | `shoot_needs` |
+| Rental | Gear hired for a shoot: a shoot need of the rental type, following the Rental workflow (Needed, Booked, Picked up, Returned). Each rented piece is entered as an equipment item with an asset tag, and packed, checked out and checked in like the company's own gear. | `shoot_needs, rental_items` |
+| Catering | Food a shoot needs, whether the team cooks it or a caterer brings it (crew meals, craft services, a guest lunch): a shoot need of the food type, with what is needed written in Markdown (a menu, dietary notes, a shopping checklist) and the Food workflow (Needed, Ordered or shopping, Ready). | `shoot_needs` |
 | Vendor | An outside supplier a shoot need comes from: a caterer, a rental house, a city office. Kept once for the whole company, with contact details in Markdown; typing a new name on a need adds it. | `vendors` |
+| Talent | An outside person who appears on camera: an actor, model, guest or extra. Not a user and not an employee; kept once for the whole company with contact details in Markdown, behind its own Talent screen because contact details are personal data. Each shoot lists the talent booked on it. | `talent, appointment_talent` |
+| Talent release | The form a person on camera signs to let the company use their image and voice (a model release). One per person per shoot, with what it covers, the signed file, when it was signed and any expiry. | `talent_releases` |
+| Clearance | Signed permission a video needs for what it shows or uses: a location release from a property owner, or a content clearance from a rights holder, such as a publisher for a passage read from a book. Listed on the video as a deliverable and met once the signed copy is filed. | `clearance_needs, clearances` |
 | Equipment model / item | A model is a kind of gear (Sony FX3). An item is one piece of it with its own asset tag number, printed on a label, and is tracked on its own so wear, damage and where it has been are known. Each item moves through a workflow: Ready, Out on a job, Needs cleaning, Needs restocking, Damaged, Out for repair, Missing. Every model has a kind (crate, case or bag, gear, accessory, consumable): pieces sit inside or attach to others (a battery on a camera, the camera in its bag, the bag in a crate), and consumables such as AA batteries are counted, not tagged. Each item can have a storage location, its home between jobs. | `equipment_kinds, equipment_models, equipment_items, equipment_contents, equipment_issues`, storage\_locations |
 | Package template | A kit list for a kind of job, such as Interview kit: models and how many, never serial numbers. Video templates can bring kits along. The same gear can be packed by many templates. | `package_templates, package_template_items` |
 | Package | One crate packed for one appointment: what it needs (copied from a template) and the tagged items and counted consumables actually in it. Ticked off on screen as it is packed, and prints as a checklist. An item can't be in two packages at overlapping times. | `packages, package_needs, package_items`, package\_supplies |
@@ -81,14 +84,14 @@ These are the terms the app will use in its screens and its code. The last colum
 
 | Term | Meaning | In the app |
 | --- | --- | --- |
-| Pre-production | Everything before recording: brief, research, script, booking guests, gathering assets. | `videos.stage` |
-| Production | Recording the A-roll, B-roll and VO. | `videos.stage` |
-| Post-production | Editing, graphics, sound mix, captions. | `videos.stage` |
+| Pre-production | Everything before recording: brief, research, script, booking guests, gathering assets. | A video stage |
+| Production | Recording the A-roll, B-roll and VO. | A video stage |
+| Post-production | Editing, graphics, sound mix, captions. | A video stage |
 | Rough cut | The first assembled edit, in order, unpolished. | A milestone |
 | Fine cut | The edit after review notes, close to final. | A milestone |
 | Picture lock | The point where the edit's timing is frozen; only sound, colour and graphics change after it. | A milestone |
-| QC | Quality control: a final check of picture, sound, captions and metadata before release. | `videos.stage = review` |
-| Approval | The sign-off that a video may publish. | `videos.stage = ready` |
+| QC | Quality control: a final check of picture, sound, captions and metadata before release. | The Review stage |
+| Approval | The sign-off that a video may publish. | The Ready stage |
 
 ### Publishing
 
@@ -97,7 +100,7 @@ These are the terms the app will use in its screens and its code. The last colum
 | Publication | One release of a video to one channel, with its own title, description and date. A new video gets one per channel on its calendar; channels it will not go to are marked skipped. | `publications` |
 | Metadata | The text that ships with a video: title, description, tags, category. | Columns on `publications` |
 | Visibility | Who can see it: public, unlisted (link only) or private. | `publications.visibility` |
-| Scheduled | Set to go live at a future time. | `publications.status = scheduled` |
+| Scheduled | Set to go live at a future time. | The publication's Scheduled state |
 | Premiere | A YouTube release that plays at a set time with live chat. | `publications.is_premiere` |
 | Go-live / publish date | The moment a publication becomes visible. Planned as a time after the video's release, so it moves with it; published\_at records when it really went live. | `publication_times.go_live_at`, `published_at` |
 
@@ -110,7 +113,7 @@ These are the terms the app will use in its screens and its code. The last colum
 | Admin | A user who creates calendars, channels, groups and roles and hands out access. Admins can do everything on every screen; nobody is an admin and an auditor at the same time. | `system_roles` |
 | Auditor | A user who checks the work: views every screen and the history of the calendars listed for them, and changes nothing. Never an admin at the same time. | `system_roles, auditor_calendars` |
 | Group | A named set of people, such as Editors or Freelance designers. | `groups`, `group_members` |
-| Screen | One area of the app, such as Videos, Assets, Publishing, History or Equipment. Access is set per screen. Most screens show one calendar's work; company-wide screens (Equipment, Kits, Crews, Rooms and studios, Vendors, Workflows) belong to no calendar. | `screens` |
+| Screen | One area of the app, such as Videos, Assets, Publishing, History or Equipment. Access is set per screen. Most screens show one calendar's work; company-wide screens (Equipment, Kits, Crews, Rooms and studios, Vendors, Talent, Workflows) belong to no calendar. | `screens` |
 | Permissions | View, insert, modify and delete, set for each screen in a role. The row itself is view, so a role can never change what it can't see. Delete means archive: nothing is ever deleted. | `role_permissions` |
 | Role | A reusable list of the screens it can use, each with what it may do there. Example: Thumbnail designer = Assets (view, insert, modify), Videos and Rundown (view). A group can hold several roles, and a person can be in several groups. | `roles`, `role_permissions` |
 | Grant | Gives one group one role across the whole company, on a whole calendar, or on one channel inside it, covering everything underneath. A group can hold several grants at once. | `company_grants`, `calendar_grants`, `channel_grants` |
@@ -150,8 +153,8 @@ Kinds and options that are not states use the same tiny-table pattern: `platform
 
 The workflow is data, and there can be several. A **workflow** is a named, versioned set of stages and allowed steps for one type of item, such as "Standard" or "Short" for videos. You pick one from a list when you create an item; the type's default is offered first, and a video template names the workflow its videos use. Each version lists its stages (`workflow_state_usage`, with each stage's deadline) and its allowed steps (`workflow_transitions`, with the button text people see, such as "Green-light", "Send back to edit" or "Skip").
 
-- **Draft, then published.** An admin builds or edits a version as a draft. Publishing it freezes it for good, so a video always follows exactly the rules it was planned under. To change a workflow, copy it into the next version, edit the draft and publish that.
-- **Items stay on their version.** Videos already under way keep the version they started on. An admin can move them to a newer version, one at a time or in bulk, as long as their current stage exists there; the stage never jumps during a move.
+- **Draft, then published.** Someone with the Workflows screen builds or edits a version as a draft. Publishing it freezes it for good, so a video always follows exactly the rules it was planned under. To change a workflow, copy it into the next version, edit the draft and publish that.
+- **Items stay on their version.** Videos already under way keep the version they started on. Someone with the Workflows screen can move them to a newer version, one at a time or in bulk, as long as their current stage exists there; the stage never jumps during a move.
 - **Old versions stay.** An old version can be archived so nobody picks it for new work, but it is never deleted, and the audit log shows which version every item followed.
 - **The database holds the line.** The screen shows only the steps allowed from where an item is now, and triggers refuse anything else: a new item must start in the first stage of a published workflow, each change must be a step listed in its version, and a published version cannot be edited.
 
@@ -161,8 +164,8 @@ A pitch that is turned down moves to **Dropped**, so it stays on record and out 
 
 Workflows live in their own crate, `crates/workflow`, in a Cargo workspace with the app. The crate knows nothing about videos or gear: it knows kinds, states, versions and steps, so the same code and the same rules run every workflow.
 
-- **The crate owns** `workflow_kinds`, `workflow_states`, `workflows`, `workflow_state_usage` and `workflow_transitions`, the step trigger, the frozen-version trigger and `workflow_attach`. Their SQL still sits in the app's `migrations/` folder (one numbered file, such as `0002_workflow.sql`), so there is one migration history, and the crate's tests run against that same folder.
-- **The app owns** its kinds (one row each in `workflow_kinds`: video, segment, asset, publication, gear), the workflows it starts with, and its own tables.
+- **The crate owns** `workflow_kinds`, `workflow_states`, `workflows`, `workflow_state_usage` and `workflow_transitions`, the subtype tables (workflow\_subtypes, workflow\_subtype\_usage), the step trigger, the frozen-version trigger and `workflow_attach`. Their SQL still sits in the app's `migrations/` folder (one numbered file, such as `0002_workflow.sql`), so there is one migration history, and the crate's tests run against that same folder.
+- **The app owns** its kinds (one row each in `workflow_kinds`: video, segment, asset, publication, equipment, shoot\_need), the workflows it starts with, and its own tables.
 - **Each kind keeps its own table, on a shared base.** Videos, segments, assets, publications and gear stay separate tables with their own columns. Every one of them starts with the same base columns and keys: `pkid`, `workflow_id`, `workflow_kind` (fixed to its kind), `state_id` and `archived_at`, plus the two composite keys that tie the workflow to its kind and the state to its workflow. `workflow_attach('videos', 'video')` checks that base, refuses a table that lacks any of it, and adds the step trigger. The app's migration attaches each tracked table with one line, so none can drift from the base or skip the checks.
 - **One table per overall type, filtered by subtype.** Workflows stay grouped by overall type: every shoot-need workflow (Standard, Food, Rental, Permit, and any added later, such as Catered) lives in the one shared `workflows` table under the kind `shoot_need`, and every need lives in the one `shoot_needs` table. The crate's `workflow_subtypes` lists a kind's subtypes (the need types), and `workflow_subtype_usage` tags each workflow version with the subtypes it serves. A tracked table whose kind has subtypes adds a `workflow_subtype` column and one composite key to `workflow_subtype_usage`, which `workflow_attach` insists on, so a food need on a workflow not tagged for food is refused. `offered(kind, Some("food"))` lists only the workflows for food. Videos, gear and the other kinds have no subtypes and are unchanged; no subtype ever gets a table of its own. Tags freeze with the version, like its states.
 
@@ -221,9 +224,9 @@ workflow = { path = "crates/workflow" }
 
 ## Proposed Postgres schema
 
-Seventy-one tables: forty-four for content (eleven of them templates) with `calendars` at the top and `videos` at the centre, nine for access, fifteen small lookup and workflow tables, two for saved list views, and one append-only audit log. No table names a company: each company has its own installation and database, and its name and home time zone are settings. The calendar is drawn from one stored plan date, `videos.release_local`: go-live times count forward from it, the finish is worked out from it in `planned_videos`, and milestones, asset needs and stage deadlines count back from the finish, all worked out by the `calendar_entries` view.
+Seventy-seven tables: forty-nine for content (eleven of them templates) with `calendars` at the top and `videos` at the centre, nine for access, sixteen small lookup and workflow tables, two for saved list views, and one append-only audit log. No table names a company: each company has its own installation and database, and its name and home time zone are settings. The calendar is drawn from one stored plan date, `videos.release_local`: go-live times count forward from it, the finish is worked out from it in `planned_videos`, and milestones, asset needs and stage deadlines count back from the finish, all worked out by the `calendar_entries` view.
 
-**Design rule: the database must not be able to hold data that makes no sense.** Wherever possible the structure itself rules a bad state out: required links instead of optional ones, separate tables instead of a column that means "one of two things", composite foreign keys so related rows must share a calendar or company, and CHECK, UNIQUE and exclusion constraints for everything else. A trigger is used only when a rule truly cannot be written that way; today that is the audit log, the no-delete guard, the check that a state change follows its workflow, the freeze that stops a published workflow version from changing, and the check that only Ready gear is packed. App code and screens may get more complex to keep admins' lives easy, but they never replace a database rule. They only add friendly checks in front of it.
+**Design rule: the database must not be able to hold data that makes no sense.** Wherever possible the structure itself rules a bad state out: required links instead of optional ones, separate tables instead of a column that means "one of two things", composite foreign keys so related rows must share a calendar or company, and CHECK, UNIQUE and exclusion constraints for everything else. A trigger is used only when a rule truly cannot be written that way; today that is the audit log, the no-delete guard, the check that a state change follows its workflow, the freeze that stops a published workflow version from changing, the check that only Ready gear is packed, and the check that a video's releases are in hand before it is uploaded or published. App code and screens may get more complex to keep admins' lives easy, but they never replace a database rule. They only add friendly checks in front of it.
 
 &#91;embedded content: tables and links · 7 tables\]
 
@@ -232,15 +235,15 @@ A publication joins a video to a channel, so one video can go out on YouTube and
 ### Ownership, access and safety rules
 
 - **Nothing with history is deleted.** Every table blocks `DELETE` twice: the app's database login lacks the right, and a trigger refuses it anyway. Only a database owner who deliberately switches the trigger off can remove a row. Because creating a row is itself logged, every row has audit history from its first moment, so "no deletes at all" is the same rule as "no deletes once audited", and simpler to build.
-- **Archive instead.** People-facing tables have `one archived_at column; who archived a row, like who created or changed it, is only in the audit log`. Archiving is one click for anyone with `delete on that screen`, is logged, and can be undone. Archived rows vanish from normal pages; the audit view still shows them. Archiving never cascades: an archived video's segments and milestones stay as they were, simply unreachable from normal pages, and the assets it used stay in the calendar's asset library for other videos.
+- **Archive instead.** People-facing tables have one `archived_at` column; who archived a row, like who created or changed it, is only in the audit log. Archiving is one click for anyone with delete on that screen, is logged, and can be undone. Archived rows vanish from normal pages; the audit view still shows them. Archiving never cascades: an archived video's segments and milestones stay as they were, simply unreachable from normal pages, and the assets it used stay in the calendar's asset library for other videos.
 - **A user is one stretch of employment.** Users have `started_at` and an optional `ended_at`, both full timestamps. Someone who leaves and comes back gets a new user; the same login name may be reused because the two periods cannot overlap.
 - **Roles are dated too.** Admin and auditor assignments, group memberships and grants each have `starts_at` and an optional `ends_at`. Dates can be edited, every edit is logged, and exclusion constraints refuse any change that would make two periods for the same thing overlap. No assignment or membership can start before the user's start date or end after their end date, and the database itself refuses it, so a coding mistake cannot open that hole. Each dated row carries a copy of the user's employment range; a composite foreign key with ON UPDATE CASCADE keeps the copy equal to the user's real dates, and a CHECK keeps the row's period inside it. Shortening a user's end date is refused while any of their roles still runs later, so the app ends those roles first in the same transaction. As a second guard, access is still intersected with the employment dates.
-- **Native constraints, not triggers.** Every foreign key references its parent's `pkid`. Where two parents must agree, such as a publication's video and channel being on the same calendar, the child also carries the shared column and a composite foreign key enforces it against a `UNIQUE (pkid, calendar_id)` on the parent. Triggers are kept only for the audit log, the no-delete guard, the workflow-step check and the workflow-version freeze, which constraints cannot express.
+- **Native constraints, not triggers.** Every foreign key references its parent's `pkid`. Where two parents must agree, such as a publication's video and channel being on the same calendar, the child also carries the shared column and a composite foreign key enforces it against a `UNIQUE (pkid, calendar_id)` on the parent. Triggers are kept only for the six rules named in the design rule above, which constraints cannot express.
 - The access tree is: calendar, then series, then videos (every video is in a series), then segments, assets and milestones. Channels also sit under the calendar, and a publication joins a video to one of them. Each channel sits in exactly one calendar (guess, Q18).
 - A video publishes to every channel on its calendar by default: creating it adds a draft publication for each channel. Leaving a channel out is normal and is recorded by setting that publication to `skipped`, with an optional reason.
 - A grant gives a group a role across the whole company (`company_grants`), on a whole calendar (`calendar_grants`) or on one channel (`channel_grants`). They are separate tables, so no grant can be unclear about what it covers, and who manages a channel can change without touching the calendar's grants. A channel-only grant covers that channel and its publications (guess, Q12).
 - `effective_access` lists, for each screen a user can use, where they can use it, what they may do there, and the period it is valid (`valid`). The question asked is always: may this user do this, on this screen, here, right now?
-- **What and where are separate.** A role says *what*: which screens, and on each one view, insert, modify or delete. A grant says *where* and *when*: it gives a group a role across the whole company, on one calendar, or on one channel, from a start date to an optional end date. So a Thumbnail designer granted on the Main brand calendar can add and change assets there, and sees nothing on other calendars. Company-wide screens (Equipment, Kits, Crews, Rooms and studios, Vendors, Workflows) belong to no calendar, so only a company-wide grant reaches them; the same role granted on a calendar simply doesn't open them. Managing users, calendars, channels, groups, roles and grants is not a screen: only admins do it.
+- **What and where are separate.** A role says *what*: which screens, and on each one view, insert, modify or delete. A grant says *where* and *when*: it gives a group a role across the whole company, on one calendar, or on one channel, from a start date to an optional end date. So a Thumbnail designer granted on the Main brand calendar can add and change assets there, and sees nothing on other calendars. Company-wide screens (Equipment, Kits, Crews, Rooms and studios, Vendors, Talent, Workflows) belong to no calendar, so only a company-wide grant reaches them; the same role granted on a calendar simply doesn't open them. Managing users, calendars, channels, groups, roles and grants is not a screen: only admins do it.
 - When a person holds several roles, through one group or several, their permissions add up; there is no explicit deny (guess, Q11).
 - Admins can do everything on every screen, and they alone manage users, calendars, channels, groups, roles and grants. **Auditors** are a separate job, and nobody holds both at once: an auditor views every calendar screen and its history on the calendars listed for them (`auditor_calendars`), and changes nothing. A role with the History screen also lets someone see one calendar's history. Building and publishing workflows needs insert or modify on the Workflows screen, and looking after gear, kits, crews, rooms and vendors needs those screens, each through a company-wide role such as Gear manager (Q19, Q34, Q36).
 - Postgres 15 or later is needed; the cloud test setup has 16. `btree_gist` provides the no-overlap constraints.
@@ -668,7 +671,9 @@ INSERT INTO screens (code, label, sort_order, is_company_wide) VALUES
     ('templates', 'Templates', 90, FALSE),      ('audit_log', 'History', 100, FALSE),
     ('equipment', 'Equipment', 110, TRUE),      ('kits', 'Kits', 120, TRUE),
     ('crews', 'Crews', 130, TRUE),              ('resources', 'Rooms and studios', 140, TRUE),
-    ('vendors', 'Vendors', 145, TRUE),         ('workflows', 'Workflows', 150, TRUE);
+    ('releases', 'Releases', 95, FALSE),
+    ('vendors', 'Vendors', 145, TRUE),         ('talent', 'Talent', 147, TRUE),
+    ('workflows', 'Workflows', 150, TRUE);
 
 CREATE TABLE roles (
     pkid         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1408,7 +1413,6 @@ SELECT w.pkid, f.pkid, d.pkid, t.label, t.sort_order
 INSERT INTO workflow_subtypes (kind, code, label, sort_order) VALUES
     ('shoot_need', 'food', 'Food', 10),          ('shoot_need', 'rental', 'Rented gear', 20),
     ('shoot_need', 'location', 'Location', 30),  ('shoot_need', 'permit', 'Permit', 40),
-    ('shoot_need', 'talent', 'Talent and guests', 50), ('shoot_need', 'releases', 'Releases', 60),
     ('shoot_need', 'transport', 'Transport and parking', 70),
     ('shoot_need', 'hmu', 'Hair, makeup and wardrobe', 80),
     ('shoot_need', 'props', 'Props and set dressing', 90),
@@ -1416,7 +1420,7 @@ INSERT INTO workflow_subtypes (kind, code, label, sort_order) VALUES
 INSERT INTO workflow_subtype_usage (workflow_id, workflow_kind, subtype)
 SELECT w.pkid, w.kind, t.subtype
   FROM (VALUES ('Food', 'food'), ('Rental', 'rental'), ('Permit', 'permit'),
-               ('Standard', 'location'), ('Standard', 'talent'), ('Standard', 'releases'),
+               ('Standard', 'location'),
                ('Standard', 'transport'), ('Standard', 'hmu'), ('Standard', 'props'),
                ('Standard', 'call_sheet'), ('Standard', 'other')) AS t(workflow, subtype)
   JOIN workflows w ON w.kind = 'shoot_need' AND w.name = t.workflow;
@@ -1469,6 +1473,72 @@ CREATE TABLE rental_items (
     FOREIGN KEY (need_id, need_type) REFERENCES shoot_needs (pkid, workflow_subtype)
 );
 CREATE UNIQUE INDEX ON rental_items (item_id) WHERE archived_at IS NULL;  -- one hire per piece
+
+-- ===== Talent and releases =====
+-- Talent are the outside people who appear on camera: actors, models, guests, extras. They are
+-- not users and sign in to nothing. Their contact details are personal data, so the list has
+-- its own company-wide Talent screen and only roles given that screen see it.
+CREATE TABLE talent (
+    pkid        UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name        TEXT NOT NULL,              -- two people can share a name, so no UNIQUE
+    contact     TEXT,                       -- Markdown: phone, email, agent, address
+    notes       TEXT,
+    archived_at TIMESTAMPTZ
+);
+
+-- Who is booked on a shoot, and in what part ('Host', 'Guest', 'Extra').
+CREATE TABLE appointment_talent (
+    pkid           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    appointment_id UUID NOT NULL REFERENCES appointments(pkid),
+    talent_id      UUID NOT NULL REFERENCES talent(pkid),
+    part           TEXT,
+    archived_at    TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX ON appointment_talent (appointment_id, talent_id) WHERE archived_at IS NULL;
+
+-- The release a booked person signed for that shoot. A row exists only once it is signed, so
+-- it always has the signed file and date; a booking with no row has no release yet.
+CREATE TABLE talent_releases (
+    pkid        UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    booking_id  UUID NOT NULL REFERENCES appointment_talent(pkid),
+    covers      TEXT NOT NULL,              -- Markdown: what was agreed (media, territory, term)
+    file_url    TEXT NOT NULL,              -- the signed release
+    signed_at   TIMESTAMPTZ NOT NULL,
+    expires_at  TIMESTAMPTZ,                -- NULL = never
+    archived_at TIMESTAMPTZ,
+    CHECK (expires_at IS NULL OR expires_at > signed_at)
+);
+CREATE UNIQUE INDEX ON talent_releases (booking_id) WHERE archived_at IS NULL;
+
+-- Clearances a video needs for what it shows or uses: a location release from a property
+-- owner, or permission from a rights holder for content (a passage read from a book, a clip).
+-- Each need is a deliverable of the video, met once its signed clearance is filed.
+CREATE TABLE clearance_kinds (
+    pkid UUID PRIMARY KEY DEFAULT gen_random_uuid(), code TEXT NOT NULL UNIQUE,
+    label TEXT NOT NULL, sort_order INT NOT NULL, is_active BOOLEAN NOT NULL DEFAULT TRUE);
+INSERT INTO clearance_kinds (code, label, sort_order) VALUES
+    ('location', 'Location release', 10), ('content', 'Content clearance', 20);
+CREATE TABLE clearance_needs (
+    pkid        UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    calendar_id UUID NOT NULL REFERENCES calendars(pkid),
+    video_id    UUID NOT NULL,
+    kind_id     UUID NOT NULL REFERENCES clearance_kinds(pkid),
+    name        TEXT NOT NULL,              -- 'Reading from chapter 1 of the book', 'Cafe on King St'
+    archived_at TIMESTAMPTZ,
+    FOREIGN KEY (video_id, calendar_id) REFERENCES videos (pkid, calendar_id)
+);
+CREATE TABLE clearances (                   -- the signed clearance for one need
+    pkid        UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    need_id     UUID NOT NULL REFERENCES clearance_needs(pkid),
+    holder      TEXT NOT NULL,              -- who granted it: owner, publisher, estate
+    covers      TEXT NOT NULL,              -- Markdown: what may be used, where and how long
+    file_url    TEXT NOT NULL,
+    signed_at   TIMESTAMPTZ NOT NULL,
+    expires_at  TIMESTAMPTZ,
+    archived_at TIMESTAMPTZ,
+    CHECK (expires_at IS NULL OR expires_at > signed_at)
+);
+CREATE UNIQUE INDEX ON clearances (need_id) WHERE archived_at IS NULL;
 
 -- ===== Saved list views =====
 -- Each list screen has a fixed set of columns, defined once in its Rust CRUD trait. A person can
@@ -1678,6 +1748,8 @@ BEGIN
                              'equipment_contents', 'package_supplies', 'storage_locations',
                              'workflow_subtypes', 'workflow_subtype_usage', 'shoot_needs', 'rental_items',
                              'list_views', 'list_view_filters', 'auditor_calendars', 'vendors',
+                             'talent', 'appointment_talent', 'talent_releases',
+                             'clearance_kinds', 'clearance_needs', 'clearances',
                              'package_templates', 'package_template_items', 'packages',
                              'package_needs', 'package_items', 'video_kits', 'video_template_kits',
                              'kits', 'kit_bookings',
@@ -1911,6 +1983,47 @@ SELECT v.calendar_id, a.video_id, 'shoot_need', n.pkid,
   JOIN workflow_states ws ON ws.pkid = nxt.state_id
  WHERE n.archived_at IS NULL AND a.archived_at IS NULL AND v.archived_at IS NULL;
 
+-- ===== Releases a video needs, and whether each is in hand =====
+-- A video needs a talent release from everyone booked on its shoots (due when the shoot
+-- starts) and every clearance listed for it (due at its finish). status: 'missing' (nothing
+-- signed), 'expired' or 'ok'.
+CREATE VIEW video_releases AS
+SELECT v.calendar_id, v.pkid AS video_id, 'talent'::text AS kind, b.pkid AS need_id,
+       t.name AS label, a.starts_at AS due_at, r.pkid AS release_id, r.expires_at,
+       CASE WHEN r.pkid IS NULL THEN 'missing'
+            WHEN r.expires_at <= now() THEN 'expired' ELSE 'ok' END AS status
+  FROM appointment_talent b
+  JOIN appointments a ON a.pkid = b.appointment_id AND a.archived_at IS NULL
+  JOIN planned_videos v ON v.pkid = a.video_id AND v.archived_at IS NULL
+  JOIN talent t ON t.pkid = b.talent_id
+  LEFT JOIN talent_releases r ON r.booking_id = b.pkid AND r.archived_at IS NULL
+ WHERE b.archived_at IS NULL
+UNION ALL
+SELECT n.calendar_id, n.video_id, k.code, n.pkid, n.name, v.finish_at, c.pkid, c.expires_at,
+       CASE WHEN c.pkid IS NULL THEN 'missing'
+            WHEN c.expires_at <= now() THEN 'expired' ELSE 'ok' END
+  FROM clearance_needs n
+  JOIN clearance_kinds k ON k.pkid = n.kind_id
+  JOIN planned_videos v ON v.pkid = n.video_id AND v.archived_at IS NULL
+  LEFT JOIN clearances c ON c.need_id = n.pkid AND c.archived_at IS NULL
+ WHERE n.archived_at IS NULL;
+
+-- A video cannot be uploaded (Scheduled) or published while a release it needs is missing or
+-- expired. The rule spans several tables, so only a trigger can hold it.
+CREATE FUNCTION check_releases() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF (TG_OP = 'INSERT' OR OLD.state_id IS DISTINCT FROM NEW.state_id)
+       AND EXISTS (SELECT 1 FROM workflow_states ws
+                    WHERE ws.pkid = NEW.state_id AND ws.code IN ('scheduled', 'published'))
+       AND EXISTS (SELECT 1 FROM video_releases r
+                    WHERE r.video_id = NEW.video_id AND r.status <> 'ok') THEN
+        RAISE EXCEPTION 'a release this video needs is missing or expired';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER releases_in_hand BEFORE INSERT OR UPDATE OF state_id ON publications
+    FOR EACH ROW EXECUTE FUNCTION check_releases();
+
 -- ===== Schedule problems: the conflicts report =====
 -- Things a person should look at: a pinned appointment that ends later than its T-minus allows
 -- (needed_before, so it also catches one left after the finish), an overdue milestone, a video
@@ -2027,6 +2140,16 @@ SELECT v.calendar_id, v.pkid, 'need_due', n.pkid, n.name || ': ' || COALESCE(cur
   JOIN workflow_states ws ON ws.pkid = cur.state_id
  WHERE n.archived_at IS NULL
    AND a.starts_at + n.needed_offset - cur.due_before < now() + INTERVAL '3 days'
+UNION ALL
+SELECT r.calendar_id, r.video_id, 'release_missing', r.need_id, r.label || ': no signed release',
+       r.due_at
+  FROM video_releases r
+ WHERE r.status = 'missing' AND r.due_at < now() + INTERVAL '3 days'
+UNION ALL
+SELECT r.calendar_id, r.video_id, 'release_expiring', r.need_id, r.label || ': release expires',
+       r.expires_at
+  FROM video_releases r
+ WHERE r.expires_at < now() + INTERVAL '30 days'
 ) x;
 
 -- ===== Effective access, with the days each row is valid =====
@@ -2118,6 +2241,8 @@ CREATE INDEX ON rental_items (need_id);
 CREATE INDEX ON auditor_calendars (system_role_id);
 CREATE INDEX ON channels (follows_channel_id) WHERE follows_channel_id IS NOT NULL;
 CREATE INDEX ON shoot_needs (vendor_id) WHERE vendor_id IS NOT NULL;
+CREATE INDEX ON appointment_talent (talent_id);
+CREATE INDEX ON clearance_needs (video_id);
 ```
 
 A typical read, listing the videos the logged-in user may see on the calendar:
@@ -2137,7 +2262,7 @@ SELECT v.pkid, v.working_title, v.state_id, v.finish_at
 
 ### Report: what uses this asset?
 
-Because videos share assets, the asset page will have a **Where used** report (planned, not v1 unless you want it). It lists every video, and the segment if one is named, that uses the asset, with the video's stage and when the asset is needed for it. Archived uses are hidden unless the viewer ticks "include archived", which is how someone can check whether a logo or a licensed track is still in use before replacing it or letting the licence lapse. The index on `video_assets (asset_id)` makes this a quick lookup, and the same calendar access check as every other page applies.
+Because videos share assets, the asset page has a **Where used** report. It lists every video, and the segment if one is named, that uses the asset, with the video's stage and when the asset is needed for it. Archived uses are hidden unless the viewer ticks "include archived", which is how someone can check whether a logo or a licensed track is still in use before replacing it or letting the licence lapse. The index on `video_assets (asset_id)` makes this a quick lookup, and the same calendar access check as every other page applies.
 
 ```sql
 SELECT v.pkid AS video_id, v.working_title, NULL AS segment, va.notes,
@@ -2222,10 +2347,10 @@ Some things happen at a fixed time and must not move with the release: a shoot b
 - **Crews are made of people, and people are users.** A **crew** (Crew A) is a named team; membership is dated and stays inside each person's employment, like group membership. Booking a crew onto an appointment books each person on it at that moment, so everyone can see and report on their own appointments. A member marked as crew lead also sees every booking of the people on that crew.
 - **Nobody can be in two time slots at once.** The database refuses any booking of a person whose time overlaps another of their bookings, even when they are on two crews. That covers moving an appointment into a clash and bringing back an archived one. A person also can't be booked outside their employment, so ending someone with bookings still ahead is refused until those bookings are archived.
 - **Studios and rooms are resources,** booked the same way and with the same rule. Locations don't clash: a crew can work at several locations in a day, and a location can host several shoots, even at once. Crews and resources are company-wide, because they can work for several calendars.
-- **Shoot needs count back from the shoot, not the finish.** Everything a shoot needs that someone has to arrange is one **shoot need** under its appointment: food, rented gear, an outside location, a permit, talent and guests, releases, transport and parking, hair and makeup, props, the call sheet. Each has a kind (a small lookup, so a new one is a row), a name, Markdown details, the vendor if there is one (picked from the company's vendor list; typing a new name adds it), and an order, booking or permit number. It is due at the shoot's start plus an offset (`'4 hours'` for lunch, `'0'` for call time), and it can never be due after the shoot ends. Rooms the company owns are still booked as resources.
-- **Each need runs a workflow with T-minus stages.** Standard (Needed, Requested, Confirmed) fits most needs, Food runs Needed, Ordered or shopping, Ready, Rental runs Needed, Booked, Picked up, Returned, and Permit runs Needed, Applied, Approved, In hand; any of them can be Cancelled. Every stage has its own deadline counted back from when the need is due: order food 2 days ahead and have it ready 30 minutes before, book a rental 7 days ahead, apply for a permit 3 weeks ahead and have it approved a week before, pick it up the day before, and return it a day after (a negative T-minus). Each need type is offered only the workflows tagged for it, and the database refuses any other, so a food need can only run on a workflow tagged for food. A type can have several workflows (catered or cooked food), and one workflow can serve several types; an admin changes the deadlines by publishing a new version. Every remaining deadline shows on the calendar and moves with the shoot.
-- **Rented gear is tracked like our own, and food is just another need.** Each rented piece is entered as an equipment item and gets an asset tag sticker, so it is packed, scanned out and scanned back in like company gear. A rented item can only hang off a need of the Rented gear kind, and returning the hire archives those items. Food is a need of the Food kind, cooked in-house (no vendor) or catered, with the menu, dietary notes and a shopping list with checkboxes in its details.
-- **The problems report** (`schedule_problems`) lists what needs a person's attention: an appointment that ends later than its T-minus allows (including one now after the finish), an overdue milestone, a video still in a stage whose deadline has passed, and an asset that isn't ready when a video needs it. Each row points to its video, so someone can move the appointment, the finish date, or both. It also lists any shoot need still in a stage whose T-minus has passed, such as food not yet ordered or a rental not yet returned. It also lists a publication still in Draft by its channel's upload deadline. Each row is a warning while its moment is up to 3 days ahead (guess) and a problem once it has passed; an appointment that ends too late is a problem as soon as it is booked. The report lists problems first, then warnings, each in time order, coloured by severity (Q37).
+- **Shoot needs count back from the shoot, not the finish.** Everything a shoot needs that someone has to arrange is one **shoot need** under its appointment: food, rented gear, an outside location, a permit, transport and parking, hair and makeup, props, the call sheet. Each has a need type (a workflow subtype, so a new one is a row), a name, Markdown details, the vendor if there is one (picked from the company's vendor list; typing a new name adds it), and an order, booking or permit number. It is due at the shoot's start plus an offset (`'4 hours'` for lunch, `'0'` for call time), and it can never be due after the shoot ends. Rooms the company owns are still booked as resources.
+- **Each need runs a workflow with T-minus stages.** Standard (Needed, Requested, Confirmed) fits most needs, Food runs Needed, Ordered or shopping, Ready, Rental runs Needed, Booked, Picked up, Returned, and Permit runs Needed, Applied, Approved, In hand; any of them can be Cancelled. Every stage has its own deadline counted back from when the need is due: order food 2 days ahead and have it ready 30 minutes before, book a rental 7 days ahead, apply for a permit 3 weeks ahead and have it approved a week before, pick it up the day before, and return it a day after (a negative T-minus). Each need type is offered only the workflows tagged for it, and the database refuses any other, so a food need can only run on a workflow tagged for food. A type can have several workflows (catered or cooked food), and one workflow can serve several types; deadlines change by publishing a new version. Every remaining deadline shows on the calendar and moves with the shoot.
+- **Rented gear is tracked like our own, and food is just another need.** Each rented piece is entered as an equipment item and gets an asset tag sticker, so it is packed, scanned out and scanned back in like company gear. A rented item can only hang off a need of the rental type, and returning the hire archives those items. Food is a need of the food type, cooked in-house (no vendor) or catered, with the menu, dietary notes and a shopping list with checkboxes in its details.
+- **The problems report** (`schedule_problems`) lists what needs a person's attention: an appointment that ends later than its T-minus allows (including one now after the finish), an overdue milestone, a video still in a stage whose deadline has passed, and an asset that isn't ready when a video needs it. Each row points to its video, so someone can move the appointment, the finish date, or both. It also lists any shoot need still in a stage whose T-minus has passed, such as food not yet ordered or a rental not yet returned. It also lists a publication still in Draft by its channel's upload deadline, a release a video needs that is still missing (due when the shoot starts for talent, at the finish for a clearance), and a signed release that expires within 30 days (guess). Each row is a warning while its moment is up to 3 days ahead (guess) and a problem once it has passed; an appointment that ends too late is a problem as soon as it is booked. The report lists problems first, then warnings, each in time order, coloured by severity (Q37).
 
 ```sql
 -- Book crew $2 onto appointment $1: everyone on the crew when the appointment starts.
@@ -2267,6 +2392,17 @@ SELECT DISTINCT u.display_name, a.pkid, a.name, a.starts_at, a.ends_at, a.locati
    AND a.ends_at >= $2
  ORDER BY a.starts_at, u.display_name;
 ```
+
+### Talent and releases
+
+A video may only show people, places and work it has permission to show, so its releases are deliverables like its assets: it cannot go out until they are in hand.
+
+- **Talent are not users.** Actors, models, guests and extras are kept once for the whole company in `talent`, with contact details in Markdown. Contact details are personal data, so the list sits behind its own company-wide Talent screen, and only roles given that screen see it.
+- **Each shoot lists its talent.** Booking a person on an appointment (`appointment_talent`, with the part they play) means they need a signed talent release for that shoot. A release row exists only once it is signed, so it always has the signed file and date, and an expiry, if any, must come after signing. A booking has at most one live release.
+- **Clearances are listed on the video.** A location release or a content clearance (such as a passage read from a book) is a need on the video (`clearance_needs`), met by one signed clearance (`clearances`) with its holder, what it covers, the file, the date signed and any expiry.
+- **One list of what a video needs.** The `video_releases` view puts both together: every booked person on the video's shoots (due when the shoot starts) and every clearance need (due at the finish), each missing, expired or ok. It is what the Releases screen shows.
+- **No release, no upload.** The database refuses to set a publication to Scheduled or Published while any of the video's releases is missing or expired. No constraint can look across those tables, so this is a trigger, the sixth named in the design rule.
+- **The problems report warns ahead.** A missing release shows as a warning from 3 days before it is due (a shoot tomorrow with someone unsigned) and as a problem once due; a signed release shows as a warning from 30 days before it expires and a problem once expired (both guesses).
 
 ### Equipment and packages
 
@@ -2420,7 +2556,7 @@ Work is often made to the same pattern, so a calendar keeps **templates** for th
 - **New video from template.** You give the new video a release date, and the app copies everything in, with every date counted from it.
 - **No link afterwards.** Editing a template never changes videos already made from it. The audit log records which template a video started from.
 - **Can't be published by mistake.** Templates live in their own tables with no workflow state or publications, so the database cannot schedule one.
-- **Access.** Templates belong to a calendar and `have their own Templates screen`, so a role can let someone use templates without letting them edit them.
+- **Access.** Templates belong to a calendar and have their own Templates screen, so a role can let someone use templates without letting them edit them.
 
 **Editor project files.** A segment, and a segment template, can carry a link to its editing project (`project_url`), such as a Kdenlive project (a .kdenlive file) kept next to the footage, and a new video made from a template copies the link. The file itself stays with the footage (Q28).
 
@@ -2436,7 +2572,7 @@ Every request answers one question before it acts: may the signed-in user do thi
 
 Performance: my estimate is one extra indexed query of well under a millisecond per request at company scale (hundreds of users, dozens of calendars and groups). That is a guess to confirm with a load test. If it ever shows up in profiles, the next step is a per-user cache cleared whenever grants, memberships or roles change.
 
-Composite foreign keys close the cross-parent gaps natively: a video or segment can only use an asset from its own calendar, a segment only belongs to a video on its calendar, a video only at a series on its calendar, a publication only at a channel on its video's calendar, and grants and group memberships only within one company.
+Composite foreign keys close the cross-parent gaps natively: a video or segment can only use an asset from its own calendar, a segment only belongs to a video on its calendar, a video only at a series on its calendar, a publication only at a channel on its video's calendar, and every dated role, membership and booking only inside the person's employment.
 
 ## Accounts and sign-in
 
@@ -2452,7 +2588,7 @@ Only admins create users; there is no sign-up page. People sign in with a login 
 | Password | `password_hash` | One per user: an Argon2id one-way hash in PHC format, carrying its own random 16-byte salt, new each time the password is set. The database accepts only that format. Empty until a password is set. |
 | Login account | `can_login` | Off for people tracked in the app who never sign in, such as an outside voice-over artist. They can have no password. |
 | Must change password | `must_change_password` | Forces a new password at next sign-in. On for every new user and after every admin reset. |
-| Locked | `locked_at`, `locked_by`, `locked_reason` | Set by an admin. Blocks sign-in until an admin clears it. |
+| Locked | `locked_at`, `locked_reason` | Set by an admin. Blocks sign-in until an admin clears it. |
 | Temporary lockout | `failed_logins`, `locked_until` | After 5 wrong passwords in a row, sign-in is refused for 15 minutes; it clears itself, and an admin can clear it sooner (Q25). |
 | Password changed | `password_changed_at` | When the password was last set. Passwords do not expire; they change only when the person chooses or an admin resets them. |
 | Last sign-in | `last_login_at` | A convenience copy; the audit log is the real record. |
@@ -2507,7 +2643,7 @@ Every change to content or access, and every sign-in event, writes one row to `a
 - Each request runs in a transaction that first sets `app.user_id`, `app.ip` and `app.request_id` with `set_config(..., true)`. The triggers read these, so every row names the person who made the change.
 - The app's database login can only `INSERT` and `SELECT` on `audit_events`; a trigger also rejects `UPDATE` and `DELETE`. Migrations run under a separate owner login.
 - Each row stores a hash of the previous row (`prev_hash`), so any later tampering breaks the chain and shows up in a check (guess: optional, cheap to add now).
-- Admins read the whole log through an Activity page filtered by date, person or object. An auditor reads it for the calendars listed for them, plus the rows that belong to no calendar, such as sign-ins and changes to access, gear and workflows (guess, Q54). A role with the History screen shows one calendar's changes.
+- Admins read the whole log through an Activity page filtered by date, person or object. An auditor reads it for the calendars listed for them, plus the rows that belong to no calendar, such as sign-ins and changes to access, gear and workflows (Q54), but not the company-wide screens themselves. A role with the History screen shows one calendar's changes.
 - Rows are kept for a set period, then archived (Q16). Exports are logged by the app too (\`export.csv\`, \`export.xlsx\`): the screen, the view's columns, filters and sort, and the row count.
 
 ```sql
@@ -2577,8 +2713,8 @@ Rule 4 in the repo's CLAUDE.md says every query must filter by `user_id`. Shared
    view to see it, insert to create, modify to change, delete to archive. Never take a user, calendar or channel
    id from the request as proof of access. Admin-only actions (calendars, channels, groups,
    roles, grants) need a current admin assignment. Reading the audit log needs admin,
-   an auditor listed for that calendar, or the `audit_log` (History) screen there.
-   Auditors only ever view, and are never admins at the same time.
+   an auditor listed for that calendar, or the `audit_log` (History) screen there; a current
+   auditor also reads the rows that belong to no calendar. Auditors only ever view, and are never admins at the same time.
    "Current" always means valid at now(). Store every date and time as TIMESTAMPTZ
    (UTC), never DATE, and show it in the viewer's own time zone. The one exception is
    `videos.release_local`: a TIMESTAMP clock time on the series' primary channel, turned into UTC
@@ -2622,7 +2758,7 @@ I would put the access check in one helper (for example `require_access(&auth, S
 These rules come from the data model and will surprise people unless the help pages and the screens explain them. Each line is written the way it should read in the user guide.
 
 - **Every video lives in a series.** For a one-off video, put it in your calendar's "One-offs" series (or any catch-all series you create). Each new calendar starts with a "One-offs" series so there is always somewhere to put it. (guess: the app creates it automatically)
-- **Nothing is deleted, only archived.** Archiving hides an item from normal pages. Auditors can still see it, and an admin can bring it back.
+- **Nothing is deleted, only archived.** Archiving hides an item from normal pages. The History screen still shows it, and anyone who may archive on that screen can bring it back.
 - **Archiving a video doesn't archive what's inside it.** Its segments, publications and milestones stay as they were, and they come back when the video is un-archived. The assets it used stay in the asset library for other videos.
 - **Assets are shared.** An asset belongs to the calendar, not to one video. Before changing or replacing one, open its **Where used** report to see which videos use it.
 - **Access dates sit inside employment.** A person's roles and group memberships can't start before their start date or run past their end date. To end someone's employment earlier, end their roles first. The screen will offer to do this for you.
@@ -2631,7 +2767,7 @@ These rules come from the data model and will surprise people unless the help pa
 
 * **A pitch is just a video at its first stage.** Write the brief, give it a rough release date, and green-light it when it is approved; it keeps all its history. A turned-down pitch moves to Dropped.
 * **Dates follow the release.** Set the release on the series' primary channel, in its local time; each follower channel goes live its own set delay later, set once on the channel. The finish is when the video must be uploaded for every channel (each channel's upload lead counts back from its go-live), and milestones, asset needs and stage deadlines count back from it. Change a video's release and all of them move with it. Done and published times never move.
-* **Only allowed steps are offered.** The buttons on an item show the steps your company's workflow allows from where it is now. An admin can change the workflow.
+* **Only allowed steps are offered.** The buttons on an item show the steps your company's workflow allows from where it is now. Whoever has the Workflows screen can change it.
 
 - **Slots are real episodes.** Creating a series with 20 slots creates 20 videos with dates from the cadence. Move any of them when life happens; moving one doesn't move the others unless you choose "this and every later episode".
 - **Every stage has a due time.** Each stage of a video is due a set time before its finish date, so the calendar can warn you early when a video is falling behind. The problems report shows a warning for anything due in the next 3 days and a problem for anything already late, problems first.
@@ -2640,7 +2776,8 @@ These rules come from the data model and will surprise people unless the help pa
 * **A crew can't be in two time slots at once.** Booking a person (directly or through a crew), a studio or a piece of gear that is already booked at an overlapping time is refused, even when the person is on two crews. Archive the other booking first, or pick another time. Two shoots at the same location are fine.
 * **My appointments.** Everyone sees their own bookings, with time and place, on one page. Crew leads also see every booking of their crew.
 * **Shoot needs.** Open a shoot and add what it needs: food, rented gear, a location, a permit, a guest, the call sheet. Pick the type (you are offered only the workflows for that type), write what is needed in the details (Markdown, checklists welcome), and say when it is due counted from the shoot's start, such as lunch 4 hours in. Step each need through its stages (for food: Needed, Ordered or shopping, Ready). Each stage's deadline shows on the calendar, and on the problems report if it slips. Moving the shoot moves them all.
-* **Rented gear.** Add a Rented gear need with the rental house and its order number. When the gear arrives, tag each piece, pack it like your own, and step the need to Picked up. Step it to Returned when it goes back; its tagged pieces are archived with it.
+* **Talent and releases.** Add the people who appear on camera to the Talent list once, with their contact details, and book them onto each shoot. File each person's signed release on their booking, and list on the video any location release or content clearance it needs, filing the signed copy when it arrives. The Releases screen shows what each video still lacks; a video cannot be scheduled or published until every release is in hand and none has expired.
+* **Rented gear.** Add a rental need with the rental house and its order number. When the gear arrives, tag each piece, pack it like your own, and step the need to Picked up. Step it to Returned when it goes back; its tagged pieces are archived with it.
 * **Writing notes.** Every long text box (notes, descriptions, briefs, need details) takes Markdown: headings, bold, lists, links, tables and checklists (`- [ ] buy rice`). Tick a checklist item right on the page, or edit the text. For a diagram, write a fenced code block with the language `mermaid` (a flowchart, timeline or Gantt chart); for a drawing, paste SVG into a fenced block with the language `svg`. Both show as pictures, and Preview shows them before you save.
 * **Lists your way.** On any list, hide or reorder columns, sort, and filter, then save it as a named view; pick it from the list's menu next time, or make it your default. Admins can save shared views everyone sees. **Download** gives the same list as CSV or Excel.
 * **Ending someone with bookings ahead.** Archive or reassign their future bookings first; the database won't let a booking sit outside someone's employment.
@@ -2650,7 +2787,7 @@ These rules come from the data model and will surprise people unless the help pa
 * **Kits stay packed.** Book a whole kit to a shoot in one step, cases and all. If anything in it isn't Ready, swap it for a Ready item (a repack) or fix it first.
 * **Cases, accessories, consumables.** Put batteries and lenses on their camera, the camera in its bag and the bag in its crate; then packing or scanning the outer one brings everything inside along. Tick consumables with how many went in, and restock the crate when it comes back.
 
-- **Workflows have versions.** Pick a workflow from the list when you create a video; a template usually picks it for you. Changing a workflow makes a new version. Videos already under way stay on the version they started with unless an admin moves them, and a move never changes their current stage.
+- **Workflows have versions.** Pick a workflow from the list when you create a video; a template usually picks it for you. Changing a workflow makes a new version. Videos already under way stay on the version they started with unless someone with the Workflows screen moves them, and a move never changes their current stage.
 
 ## Build plan
 
@@ -2660,8 +2797,8 @@ This design goes in as PR 1, with no code. The build then comes in eight stages,
 2. **The CRUD toolkit, proven on admin screens.** The shared trait and handlers, the one write helper (access, audit transaction, CSRF), list screens with saved views, safe filters and sorting, CSV and Excel export, and the `markdown()` helper with checklists, Mermaid and SVG. It is proven by building the admin screens on it: users, groups, roles, grants, and the Activity page for the audit log.
 3. **The workflow crate.** `crates/workflow` with its tables, subtypes, the step and frozen-version triggers, `workflow_attach`, the Rust API and the Workflows screen for building, copying and publishing versions. Tested on its own with a test kind, before any app table uses it.
 4. **Calendars and videos.** Calendars, channels, series, videos, segments and milestones, with the video and segment workflows and their stage deadlines, the `calendar_entries` view and the calendar screen. The problems report starts here with the video rows (late stages, overdue milestones); later stages add their own rows to it.
-5. **Assets and publishing.** Assets and their links to videos and segments, publications per channel with skip, go-live times and upload deadlines (until this stage a video's finish is its release), and their workflows. Before the stage is done, the release-time code has unit tests, run against a real Postgres with sqlx::test, for: a release on each side of a daylight saving change; a local time that does not exist (spring forward) and one that happens twice (fall back); follower delays, including a zero delay and a one-day delay across a clock change (23 or 25 hours); upload leads on the primary and its followers, and the finish when channels are skipped; a channel's time zone or delay changing, and a zone whose clock rules change; and the refusals (a follower of a follower, a series on a follower, a publication outside its primary's group).
-6. **Shoots.** Appointments, rooms and studios, crews and people with no double booking, My appointments, and shoot needs with their subtypes and T-minus stages (food, rentals, permits and the rest), with the vendor list.
+5. **Assets and publishing.** Assets and their links to videos and segments, publications per channel with skip, go-live times and upload deadlines (until this stage a video's finish is its release), and their workflows. Clearances (location releases and content clearances) as deliverables of each video, the Releases screen, and the check that stops a publication being Scheduled or Published while a release the video needs is missing or expired. Before the stage is done, the release-time code has unit tests, run against a real Postgres with sqlx::test, for: a release on each side of a daylight saving change; a local time that does not exist (spring forward) and one that happens twice (fall back); follower delays, including a zero delay and a one-day delay across a clock change (23 or 25 hours); upload leads on the primary and its followers, and the finish when channels are skipped; a channel's time zone or delay changing, and a zone whose clock rules change; and the refusals (a follower of a follower, a series on a follower, a publication outside its primary's group).
+6. **Shoots.** Appointments, rooms and studios, crews and people with no double booking, My appointments, and shoot needs with their subtypes and T-minus stages (food, rentals, permits and the rest), with the vendor list. The Talent list (behind its own screen), talent booked on each shoot and their signed talent releases, which join the clearances in each video's releases and in the publish check.
 7. **Gear.** Equipment kinds, models and items with asset tags, storage locations, kits and packing, check-out and check-in, damage and repair, and rented items on a rental need. Adds the gear rows to the problems report.
 8. **Templates.** Video, segment, series and package templates, and the series wizard that creates a run of episodes from them. Its unit tests lay out slots across a daylight saving change and check each keeps its clock time.
 
@@ -2736,4 +2873,5 @@ Added after your notes on shared access, auditing and the calendar:
 * [x] **Q51. Which Mermaid, and from where?** Keep Mermaid 11 in the repo and serve it from the app, rather than load it from a CDN? It is a few MB, loaded only on pages with a diagram. \[Kept in the repo, the latest 11.x when we build it, guess.\] use a versioned CDN link if possible. Done: Mermaid loads from a pinned jsDelivr URL with an integrity hash, like HTMX.
 * [x] **Q52. Who keeps shared views?** Answered: admins only.
 * [x] **Q53. Export limits?** Answered: an export stops at 50,000 rows, and exporting is part of view access, not a permission of its own.
-* [ ] **Q54. What does an auditor see outside their calendars?** Sign-ins and changes to access, gear, crews, vendors and workflows belong to no calendar. \[Auditors read those history rows too, but not the company-wide screens themselves, guess.\]
+* [x] **Q54. What does an auditor see outside their calendars?** Sign-ins and changes to access, gear, crews, vendors and workflows belong to no calendar. \[Answered: auditors read those history rows too, but not the company-wide screens themselves.\]
+* [x] **Q55. Releases and clearances (critical, design before stage 5).** Every video needs proof it may show what is in it: model and location releases for the people and places on camera, and permission for content it uses, such as passages read from a book. The draft had only a Releases shoot need, which tracked getting a release signed for a shoot. \[Answered: approved by Frederick (2026-11-29), from his notes: (1) Talent: a company-wide list of the outside people who appear on camera (actors, models, guests, extras), not users and not employees, with contact details. Contact details are personal data, so they sit behind their own Talent screen, and only roles given that screen can see them. (2) Each shoot lists its talent: who is booked on that appointment, and for each one whether a release is signed yet. (3) A release is a signed record: a talent release from a person, a location release from a property owner, or a clearance from a rights holder (such as a book's publisher for a passage read aloud), with what it covers, the signed file, the date signed and any expiry. (4) Releases are deliverables of a video: the video lists the releases it needs, and these are generated from the talent on its shoots plus any clearance for content it uses. A video cannot be published while a release it needs is missing or expired, and the problems report warns before a shoot when someone booked has no release, and before an expiry. The Talent and Releases shoot needs are gone, replaced by this. Clearances and the publish check come in stage 5, with publishing; talent bookings and talent releases in stage 6, with shoots.\]
