@@ -18,8 +18,8 @@
    view to see it, insert to create, modify to change, delete to archive. Never take a user, calendar or channel
    id from the request as proof of access. Admin-only actions (calendars, channels, groups,
    roles, grants) need a current admin assignment. Reading the audit log needs admin,
-   an auditor listed for that calendar, or the `audit_log` (History) screen there.
-   Auditors only ever view, and are never admins at the same time.
+   an auditor listed for that calendar, or the `audit_log` (History) screen there; a current
+   auditor also reads the rows that belong to no calendar. Auditors only ever view, and are never admins at the same time.
    "Current" always means valid at now(). Store every date and time as TIMESTAMPTZ
    (UTC), never DATE, and show it in the viewer's own time zone. The one exception is
    `videos.release_local`: a TIMESTAMP clock time on the series' primary channel, turned into UTC
