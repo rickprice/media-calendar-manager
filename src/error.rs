@@ -15,6 +15,14 @@ pub enum AppError {
     #[error("template error: {0}")]
     Template(#[from] askama::Error),
 
+    #[error("session error: {0}")]
+    Session(#[from] tower_sessions::session::Error),
+
+    /// The signed-in user may not do this here, or the form's CSRF token didn't match.
+    /// Refusals are not written to the audit log (Q20).
+    #[error("forbidden")]
+    Forbidden,
+
     #[error("internal server error")]
     Internal,
 }
@@ -23,18 +31,20 @@ impl From<axum_login::Error<Backend>> for AppError {
     fn from(err: axum_login::Error<Backend>) -> Self {
         match err {
             axum_login::Error::Backend(err) => AppError::Database(err),
-            axum_login::Error::Session(_) => AppError::Internal,
+            axum_login::Error::Session(err) => AppError::Session(err),
         }
     }
 }
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
-        let status = StatusCode::INTERNAL_SERVER_ERROR;
+        if let AppError::Forbidden = self {
+            return (StatusCode::FORBIDDEN, "forbidden").into_response();
+        }
 
+        // Details go to the server log only; the page never shows database or session errors.
         tracing::error!(error = %self, "request failed");
-
-        (status, self.to_string()).into_response()
+        (StatusCode::INTERNAL_SERVER_ERROR, "internal server error").into_response()
     }
 }
 
@@ -70,6 +80,19 @@ mod tests {
     fn internal_error_into_response_is_500() {
         let response = AppError::Internal.into_response();
         assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    #[tokio::test]
+    async fn forbidden_into_response_is_403() {
+        let response = AppError::Forbidden.into_response();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert_eq!(body_string(response).await, "forbidden");
+    }
+
+    #[tokio::test]
+    async fn database_error_details_are_not_shown_to_the_browser() {
+        let response = AppError::Database(sqlx::Error::RowNotFound).into_response();
+        assert_eq!(body_string(response).await, "internal server error");
     }
 
     #[tokio::test]

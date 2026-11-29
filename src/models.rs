@@ -2,35 +2,59 @@ use axum_login::AuthUser;
 use serde::Deserialize;
 use uuid::Uuid;
 
+use crate::audit::RequestMeta;
+
+/// A signed-in user: one person's current period with the company.
 #[derive(Debug, Clone)]
 pub struct User {
-    pub id: Uuid,
-    pub email: String,
-    pub password_hash: String,
+    pub pkid: Uuid,
+    pub login_name: String,
+    pub display_name: String,
+    pub password_hash: Option<String>,
+    pub must_change_password: bool,
 }
 
 impl AuthUser for User {
     type Id = Uuid;
 
     fn id(&self) -> Self::Id {
-        self.id
+        self.pkid
     }
 
+    /// Sessions are tied to the password hash, so changing or resetting a password ends every
+    /// other session of that user.
     fn session_auth_hash(&self) -> &[u8] {
-        self.password_hash.as_bytes()
+        self.password_hash.as_deref().unwrap_or_default().as_bytes()
     }
 }
 
+/// The sign-in form as posted.
 #[derive(Debug, Clone, Deserialize)]
-pub struct Credentials {
-    pub email: String,
+pub struct LoginForm {
+    pub login_name: String,
     pub password: String,
+    pub csrf_token: String,
+}
+
+/// What sign-in checks, plus who is asking, for the audit log.
+#[derive(Debug, Clone)]
+pub struct Credentials {
+    pub login_name: String,
+    pub password: String,
+    pub meta: RequestMeta,
 }
 
 #[derive(Debug, Deserialize)]
-pub struct RegisterForm {
-    pub email: String,
-    pub password: String,
+pub struct PasswordForm {
+    pub current_password: String,
+    pub new_password: String,
+    pub confirm_password: String,
+    pub csrf_token: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CsrfForm {
+    pub csrf_token: String,
 }
 
 #[cfg(test)]
@@ -39,49 +63,47 @@ mod tests {
 
     fn test_user() -> User {
         User {
-            id: Uuid::nil(),
-            email: "person@example.com".to_string(),
-            password_hash: "$argon2id$v=19$dummy-hash".to_string(),
+            pkid: Uuid::nil(),
+            login_name: "sam".to_string(),
+            display_name: "Sam".to_string(),
+            password_hash: Some("$argon2id$v=19$dummy-hash".to_string()),
+            must_change_password: false,
         }
     }
 
     #[test]
-    fn id_returns_the_users_uuid() {
+    fn id_returns_the_users_pkid() {
         let user = test_user();
-        assert_eq!(user.id(), user.id);
+        assert_eq!(user.id(), user.pkid);
     }
 
     #[test]
     fn session_auth_hash_is_the_password_hash_bytes() {
         let user = test_user();
-        assert_eq!(user.session_auth_hash(), user.password_hash.as_bytes());
+        assert_eq!(user.session_auth_hash(), b"$argon2id$v=19$dummy-hash");
     }
 
     #[test]
     fn session_auth_hash_changes_when_password_hash_changes() {
         let mut user = test_user();
         let original_hash = user.session_auth_hash().to_vec();
-
-        user.password_hash = "$argon2id$v=19$a-different-hash".to_string();
-
+        user.password_hash = Some("$argon2id$v=19$a-different-hash".to_string());
         assert_ne!(user.session_auth_hash(), original_hash.as_slice());
     }
 
     #[test]
-    fn credentials_deserialize_from_form_encoded_pairs() {
-        let creds: Credentials =
-            serde_urlencoded::from_str("email=a%40example.com&password=secret").unwrap();
-
-        assert_eq!(creds.email, "a@example.com");
-        assert_eq!(creds.password, "secret");
+    fn session_auth_hash_is_empty_without_a_password() {
+        let mut user = test_user();
+        user.password_hash = None;
+        assert!(user.session_auth_hash().is_empty());
     }
 
     #[test]
-    fn register_form_deserializes_from_form_encoded_pairs() {
-        let form: RegisterForm =
-            serde_urlencoded::from_str("email=new%40example.com&password=hunter2").unwrap();
-
-        assert_eq!(form.email, "new@example.com");
-        assert_eq!(form.password, "hunter2");
+    fn login_form_deserializes_from_form_encoded_pairs() {
+        let form: LoginForm =
+            serde_urlencoded::from_str("login_name=sam&password=secret&csrf_token=t").unwrap();
+        assert_eq!(form.login_name, "sam");
+        assert_eq!(form.password, "secret");
+        assert_eq!(form.csrf_token, "t");
     }
 }

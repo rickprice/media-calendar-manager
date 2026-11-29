@@ -20,7 +20,9 @@ sqlx = { version = "0.9", features = [
     "macros",
     "migrate",
     "chrono",
-    "uuid"
+    "uuid",
+    "json",
+    "sqlx-toml"
 ] }
 
 # Auth & Sessions
@@ -28,12 +30,15 @@ axum-login = "0.19"
 tower-sessions = "0.15"
 tower-sessions-sqlx-store = { version = "0.16", features = ["postgres"] }
 password-auth = "2.0"
+zxcvbn = "3"
+rand = "0.9"
 
 # HTML Templating
 askama = "0.16"
 
 # Utilities
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 dotenvy = "0.15"
