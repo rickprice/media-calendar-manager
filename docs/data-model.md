@@ -4,7 +4,7 @@ Nov 27, 2026 · @Frederick Price
 
 ## Summary
 
-The app runs one company's video production. Each company gets its own installation and database, so nothing can leak between companies. The company has one or more **content calendars**; each calendar holds **channels** and series; every video belongs to a **series**, breaks into **segments**, and tracks its **assets** until it is **published** on one or more platforms. People sit in **groups**, and each group gets a **role** on a whole calendar or on one channel, which sets edit, read or none for each type of object from there down. Every change and sign-in is written to an **audit log**. Each video is planned backwards from its finish date, so moving that date moves everything tied to it. Times are stored in UTC and shown in each person's own time zone. That is 39 content tables (11 of them for templates), 7 access tables, 10 small lookup and workflow tables and 1 audit table beside the existing `users` table.
+The app runs one company's video production. Each company gets its own installation and database, so nothing can leak between companies. The company has one or more **content calendars**; each calendar holds **channels** and series; every video belongs to a **series**, breaks into **segments**, and tracks its **assets** until it is **published** on one or more platforms. People sit in **groups**, and each group gets a **role** on a whole calendar or on one channel, which sets edit, read or none for each type of object from there down. Every change and sign-in is written to an **audit log**. Each video is planned around its release on its series' lead channel, and backwards from when it must be uploaded, so moving the release moves everything tied to it. Times are stored in UTC and shown in each person's own time zone, except a video's release: it is kept as a clock time on its lead channel, so a daylight saving change can't move it. That is 39 content tables (11 of them for templates), 7 access tables, 10 small lookup and workflow tables and 1 audit table beside the existing `users` table.
 
 How to read this draft:
 
@@ -21,16 +21,16 @@ These are the terms the app will use in its screens and its code. The last colum
 | Term | Meaning | In the app |
 | --- | --- | --- |
 | Content calendar | The dated plan of what gets made and published, and when. Also called an editorial calendar. | calendars: the top of the access tree, shown as a month/week view of publish dates and milestones |
-| Channel | One destination account on one platform, such as a YouTube channel or a Facebook Page. | `channels` |
+| Channel | One destination account on one platform, such as a YouTube channel or a Facebook Page. Each has a time zone, in which its release times are set, and an upload lead: how long before going live a video must be uploaded there. | `channels` |
 | Platform | The service a channel lives on: YouTube, Facebook, and later others. | `channels.platform` |
-| Series | A named, recurring run of videos with a shared format, such as a weekly show. | `series` |
+| Series | A named, recurring run of videos with a shared format, such as a weekly show. Its lead channel is where releases are planned, in that channel's time zone; each other channel follows on its own fixed delay. | `series` |
 | Cadence | When a series releases: a cycle (a week, two weeks, a month) with one or more release times in it, such as Tuesdays and Thursdays at 10:00. Used to lay out slots. | `series_cadences, cadence_times` |
-| Slot | A planned episode created ahead of time from the cadence, holding its place on the calendar until its idea is filled in. A slot is an ordinary video in the Pitch stage, with a finish date that can be moved. | `videos` |
+| Slot | A planned episode created ahead of time from the cadence, holding its place on the calendar until its idea is filled in. A slot is an ordinary video in the Pitch stage, with a release date that can be moved; one slot is always one video. | `videos` |
 | Video | One finished piece of content. An *episode* is a video in a series. Every video belongs to a series; loose one-off videos go in a catch-all series such as "One-offs". | `videos` |
 | Format | The shape of a video: long-form, Short/Reel, or live stream. | `videos.format` |
 | Pitch / brief | A short statement of the idea, audience and angle, written before any work starts. A pitch is not a separate kind of thing: it is a video in its first state, Pitch, and green-lighting it moves the same video on. | `videos.brief` |
-| Milestone | A checkpoint on the way to finishing, set as a time before the video's finish date (T-minus), such as script done 10 days before, shoot day, picture lock. It moves when the finish date moves. | `milestones` |
-| Appointment | Something booked at a fixed time, such as a shoot with a guest or a studio slot. Unlike a milestone it stays put when the finish date moves, but it has a T-minus: how long before the finish it must be over. | `appointments` |
+| Milestone | A checkpoint on the way to finishing, set as a time before the video's finish date (T-minus), such as script done 10 days before, shoot day, picture lock. It moves when the release moves. | `milestones` |
+| Appointment | Something booked at a fixed time, such as a shoot with a guest or a studio slot. Unlike a milestone it stays put when the release moves, but it has a T-minus: how long before the finish it must be over. | `appointments` |
 | Resource | A studio or room that can only be in one time slot at a time. Appointments book resources, and a resource can never be booked into overlapping times. Locations don't clash. | `resources, appointment_resources` |
 | Crew | A named team of users, such as Crew A. Booking a crew books each person on it, so people see their own appointments (a crew lead sees the whole crew's), and nobody can be in two overlapping time slots even if they are on two crews. | `crews, crew_members, appointment_people` |
 | Shoot need | Anything a shoot needs that someone has to arrange: food (cooked in-house or catered), rented gear, an outside location, a permit, a guest, transport, hair and makeup, the call sheet. Each one follows a small workflow whose stages have T-minus deadlines counted back from when the need is due (the shoot's start plus an offset, such as lunch 4 hours in), so it moves when the shoot moves. | `shoot_needs, workflow_subtypes` |
@@ -41,7 +41,7 @@ These are the terms the app will use in its screens and its code. The last colum
 | Package template | A kit list for a kind of job, such as Interview kit: models and how many, never serial numbers. Video templates can bring kits along. The same gear can be packed by many templates. | `package_templates, package_template_items` |
 | Package | One crate packed for one appointment: what it needs (copied from a template) and the tagged items and counted consumables actually in it. Ticked off on screen as it is packed, and prints as a checklist. An item can't be in two packages at overlapping times. | `packages, package_needs, package_items`, package\_supplies |
 | Kit | A real, persistent crate (Interview kit A) that keeps its gear between jobs and names the kit list it should hold. The crate is itself a tagged item, and the kit is whatever is inside it now. Booking a kit packs the crate and everything in it for an appointment. | `kits, kit_bookings` |
-| Finish date (T-0) | The moment a video must be finished and ready to publish. Every video has one, even a pitch. Milestones and asset needs count back from it (T-minus) and go-live times count forward (T-plus), so moving it moves the whole plan. | `videos.finish_at` |
+| Release (T-0) and finish | The release is the moment a video goes live on its series' lead channel: the date the whole plan aims at. It is stored as that channel's local date and clock time, such as 10:00 in Toronto, so it stays at 10:00 when the clocks change. Every video has one, even a pitch, and other channels go live a set time after it (T-plus). The finish is when the video must be done: uploaded in time for every channel it goes to (each channel's go-live minus its upload lead). It is worked out, not stored, and milestones, asset needs and stage deadlines count back from it (T-minus), so moving the release moves the whole plan. | `videos.release_local`, `planned_videos.finish_at` |
 | Template | A reusable starting point. A video template holds format, brief, script, a rundown of library segments, the assets it always uses, milestones timed before finish and publishing defaults per channel. Segment templates (a standard intro, a sponsor read) and series templates work the same way. Saved from an existing item or built by hand; a template can never be published itself. | `video_templates` and its child tables |
 | Workflow | A named, versioned set of stages, deadlines and allowed steps for one type of item, such as Standard or Short. Picked from a list when an item is created. A published version never changes; a change is a new version. | `workflows` |
 
@@ -99,7 +99,7 @@ These are the terms the app will use in its screens and its code. The last colum
 | Visibility | Who can see it: public, unlisted (link only) or private. | `publications.visibility` |
 | Scheduled | Set to go live at a future time. | `publications.status = scheduled` |
 | Premiere | A YouTube release that plays at a set time with live chat. | `publications.is_premiere` |
-| Go-live / publish date | The moment a publication becomes visible. Planned as a time after the video's finish, so it moves with it; published\_at records when it really went live. | `videos.finish_at + publications.go_live_after`, `published_at` |
+| Go-live / publish date | The moment a publication becomes visible. Planned as a time after the video's release, so it moves with it; published\_at records when it really went live. | `publication_times.go_live_at`, `published_at` |
 
 ### Access and sharing
 
@@ -221,7 +221,7 @@ workflow = { path = "crates/workflow" }
 
 ## Proposed Postgres schema
 
-Seventy-one tables: forty-four for content (eleven of them templates) with `calendars` at the top and `videos` at the centre, nine for access, fifteen small lookup and workflow tables, two for saved list views, and one append-only audit log. No table names a company: each company has its own installation and database, and its name and home time zone are settings. The calendar is drawn from one stored plan date, `videos.finish_at`: milestones, asset needs and go-live times are offsets from it, worked out by the `calendar_entries` view.
+Seventy-two tables: forty-five for content (eleven of them templates) with `calendars` at the top and `videos` at the centre, nine for access, fifteen small lookup and workflow tables, two for saved list views, and one append-only audit log. No table names a company: each company has its own installation and database, and its name and home time zone are settings. The calendar is drawn from one stored plan date, `videos.release_local`: go-live times count forward from it, the finish is worked out from it in `planned_videos`, and milestones, asset needs and stage deadlines count back from the finish, all worked out by the `calendar_entries` view.
 
 **Design rule: the database must not be able to hold data that makes no sense.** Wherever possible the structure itself rules a bad state out: required links instead of optional ones, separate tables instead of a column that means "one of two things", composite foreign keys so related rows must share a calendar or company, and CHECK, UNIQUE and exclusion constraints for everything else. A trigger is used only when a rule truly cannot be written that way; today that is the audit log, the no-delete guard, the check that a state change follows its workflow, the freeze that stops a published workflow version from changing, and the check that only Ready gear is packed. App code and screens may get more complex to keep admins' lives easy, but they never replace a database rule. They only add friendly checks in front of it.
 
@@ -272,11 +272,13 @@ This is a sketch for review, not a migration. If you approve it, it would become
 --    works for the same one, and a second company gets its own instance and database.
 --    The company's name and home time zone are instance settings, not rows.
 --  * Every date and time is TIMESTAMPTZ (stored as UTC) and shown in the viewer's own time
---    zone; there are no DATE columns. Periods are half-open [start, end): end is the first
+--    zone; there are no DATE columns. The one exception is a video's release: a clock time on
+--    its lead channel (TIMESTAMP), turned into UTC with the channel's zone. Periods are half-open [start, end): end is the first
 --    moment the thing no longer applies, and NULL means open-ended.
---  * Work is planned backwards from each video's finish moment (videos.finish_at, T-0).
---    Milestones, asset needs and go-live times are stored as offsets from it, never as
---    their own dates, so moving finish_at moves everything and nothing can fall out of step.
+--  * Each video stores one plan date: its release on its series' lead channel (release_local,
+--    T-0). Other channels go live a set time after it; the finish (when it must be done,
+--    uploaded ahead of each channel's release) and every T-minus are worked out from it in
+--    planned_videos, so moving release_local moves everything and nothing falls out of step.
 --  * States and kinds live in small lookup tables; rows store the lookup's pkid.
 --  * Who created, changed or archived a row is in the audit log, not repeated in the row.
 --  * Long free text (notes, description, brief, menu) is Markdown, stored exactly as typed and
@@ -456,7 +458,7 @@ SELECT w.pkid, f.pkid, d.pkid, t.label, t.sort_order
     ('asset', 'ready', 'in_progress', 'Needs changes', 50),
     ('asset', 'planned', 'not_needed', NULL, 60),
     ('asset', 'in_progress', 'not_needed', NULL, 70),
-    ('publication', 'planned', 'scheduled', NULL, 10),
+    ('publication', 'planned', 'scheduled', 'Uploaded', 10),   -- uploaded and set to go live
     ('publication', 'scheduled', 'planned', 'Unschedule', 20),
     ('publication', 'scheduled', 'published', 'Went live', 30),
     ('publication', 'published', 'removed', 'Taken down', 40),
@@ -725,6 +727,9 @@ CREATE TABLE channels (
     name         TEXT NOT NULL,
     platform_id  UUID NOT NULL REFERENCES platforms(pkid),
     url          TEXT,
+    time_zone_id UUID NOT NULL REFERENCES time_zones(pkid),  -- its go-live clock times are here
+    upload_lead  INTERVAL NOT NULL DEFAULT INTERVAL '0'      -- must be uploaded this long before
+                 CHECK (upload_lead >= INTERVAL '0'),        -- it goes live here ('2 days')
     created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     archived_at  TIMESTAMPTZ,
     UNIQUE (pkid, calendar_id)
@@ -765,9 +770,13 @@ CREATE TABLE series (
     calendar_id  UUID NOT NULL REFERENCES calendars(pkid),
     title        TEXT NOT NULL,
     description  TEXT,
+    lead_channel_id UUID NOT NULL,          -- releases are planned here, in its time zone;
+                                            -- other channels follow on a delay
     created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     archived_at  TIMESTAMPTZ,
-    UNIQUE (pkid, calendar_id)
+    UNIQUE (pkid, calendar_id),
+    UNIQUE (pkid, calendar_id, lead_channel_id),     -- target for series_channel_delays
+    FOREIGN KEY (lead_channel_id, calendar_id) REFERENCES channels (pkid, calendar_id)
 );
 CREATE UNIQUE INDEX ON series (calendar_id, lower(title)) WHERE archived_at IS NULL;   -- no twin series
 
@@ -779,9 +788,9 @@ CREATE TABLE series_cadences (
     pkid         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     series_id    UUID NOT NULL UNIQUE REFERENCES series(pkid),   -- at most one per series
     cycle        INTERVAL NOT NULL CHECK (cycle > INTERVAL '0'), -- '7 days', '14 days', '1 month'
-    starts_at    TIMESTAMPTZ NOT NULL,     -- start of the first cycle, e.g. a Monday 00:00
-    time_zone_id UUID NOT NULL REFERENCES time_zones(pkid),  -- cycles follow this zone's clock, so
-                                           -- 10:00 stays 10:00 across daylight saving
+    starts_at    TIMESTAMPTZ NOT NULL,     -- start of the first cycle, e.g. a Monday 00:00;
+                                           -- cycles follow the lead channel's clock, so 10:00
+                                           -- stays 10:00 across daylight saving
     UNIQUE (pkid, cycle)
 );
 
@@ -811,8 +820,9 @@ CREATE TABLE videos (
     state_id          UUID NOT NULL REFERENCES workflow_states(pkid),
     brief             TEXT,                -- the pitch; a pitch is a video in the 'Pitch' state
     script            TEXT,
-    finish_at         TIMESTAMPTZ NOT NULL,  -- T-0: when it must be finished, ready to publish.
-                                         -- For a pitch, when it would need to be finished.
+    release_local     TIMESTAMP NOT NULL,  -- T-0: the clock time it goes live on the series' lead
+                                         -- channel, in that channel's zone, so 10:00 stays 10:00
+                                         -- across daylight saving. For a pitch, when it would.
     created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     archived_at       TIMESTAMPTZ,
@@ -916,9 +926,6 @@ CREATE TABLE publications (
     title         TEXT,                    -- NULL = use the video's title
     description   TEXT,
     tags          TEXT[] NOT NULL DEFAULT '{}',
-    go_live_after INTERVAL NOT NULL DEFAULT INTERVAL '0' CHECK (go_live_after >= INTERVAL '0'),
-                                           -- T-plus: each channel goes live this long after the
-                                           -- video's finish, so it moves when finish_at moves
     published_at  TIMESTAMPTZ,             -- what actually happened; fixed once set
     platform_url  TEXT,
     archived_at   TIMESTAMPTZ,
@@ -934,15 +941,15 @@ CREATE TABLE milestones (
     video_id     UUID NOT NULL REFERENCES videos(pkid),
     name         TEXT NOT NULL,            -- 'Shoot day', 'Picture lock', ...
     before_finish INTERVAL NOT NULL CHECK (before_finish >= INTERVAL '0'),  -- T-minus; due moment
-                                           -- = videos.finish_at - before_finish (see calendar_entries)
+                                           -- = the video's finish - before_finish (see planned_videos)
     done_at      TIMESTAMPTZ,              -- what actually happened; fixed once set
     archived_at  TIMESTAMPTZ
 );
 CREATE UNIQUE INDEX ON milestones (video_id, lower(name)) WHERE archived_at IS NULL;
 
 -- Appointments are pinned to real times (a shoot booked with a guest, a studio slot) and do not
--- move when the finish date does. A separate table from milestones, so neither has a column that
--- only sometimes applies. Each still has a T-minus: it must be over by finish_at - needed_before
+-- move when the release does. A separate table from milestones, so neither has a column that
+-- only sometimes applies. Each still has a T-minus: it must be over by the finish - needed_before
 -- (a shoot needed 10 days before finish, so editing has time). schedule_problems flags any that
 -- end later than that, for example after the finish date moves earlier.
 CREATE TABLE appointments (
@@ -953,7 +960,7 @@ CREATE TABLE appointments (
     ends_at     TIMESTAMPTZ NOT NULL,
     location    TEXT,                      -- free text; a location can host several shoots at once
     needed_before INTERVAL NOT NULL DEFAULT INTERVAL '0' CHECK (needed_before >= INTERVAL '0'),
-                                           -- T-minus: must end by videos.finish_at - needed_before
+                                           -- T-minus: must end by the video's finish - needed_before
     done_at     TIMESTAMPTZ,
     archived_at TIMESTAMPTZ,
     period      TSTZRANGE GENERATED ALWAYS AS (tstzrange(starts_at, ends_at, '[)')) STORED,
@@ -1271,6 +1278,26 @@ CREATE TABLE kit_bookings (
 The schema continues: shoot needs, saved list views, templates, the no-delete guard, workflow triggers, views and indexes.
 
 ```sql
+-- ===== Follower channels: one delay per channel per series =====
+-- A series releases on its lead channel at each video's release_local (T-0). Every other
+-- channel goes live a fixed delay after it, counted on the lead channel's clock, the same for
+-- every episode, so no channel holds a date of its own and none can drift. No row means no delay. The lead channel never has a delay: the
+-- copy of the series' lead (kept equal by ON UPDATE CASCADE) lets a CHECK refuse it.
+CREATE TABLE series_channel_delays (
+    pkid            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    series_id       UUID NOT NULL,
+    calendar_id     UUID NOT NULL,
+    lead_channel_id UUID NOT NULL,          -- copy of the series' lead channel
+    channel_id      UUID NOT NULL,
+    delay           INTERVAL NOT NULL CHECK (delay >= INTERVAL '0'),   -- '1 day', '2 hours'
+    archived_at     TIMESTAMPTZ,
+    FOREIGN KEY (series_id, calendar_id, lead_channel_id)
+        REFERENCES series (pkid, calendar_id, lead_channel_id) ON UPDATE CASCADE,
+    FOREIGN KEY (channel_id, calendar_id) REFERENCES channels (pkid, calendar_id),
+    CHECK (archived_at IS NOT NULL OR channel_id <> lead_channel_id)  -- the lead follows nobody
+);
+CREATE UNIQUE INDEX ON series_channel_delays (series_id, channel_id) WHERE archived_at IS NULL;
+
 -- ===== Auditors: which calendars each one sees =====
 -- An auditor views every calendar screen and that calendar's history on the calendars listed
 -- here, and nothing else on other calendars. The key to system_roles (pkid, role) means only an
@@ -1594,7 +1621,6 @@ CREATE TABLE publication_templates (
     calendar_id       UUID NOT NULL REFERENCES calendars(pkid),
     video_template_id UUID NOT NULL REFERENCES video_templates(pkid),
     channel_id        UUID NOT NULL REFERENCES channels(pkid),
-    go_live_after     INTERVAL NOT NULL DEFAULT INTERVAL '0' CHECK (go_live_after >= INTERVAL '0'),
     visibility_id     UUID NOT NULL REFERENCES visibilities(pkid),
     is_premiere       BOOLEAN NOT NULL DEFAULT FALSE,
     title             TEXT,                  -- NULL = use the video's title
@@ -1648,6 +1674,7 @@ BEGIN
                              'equipment_contents', 'package_supplies', 'storage_locations',
                              'workflow_subtypes', 'workflow_subtype_usage', 'shoot_needs', 'rental_items',
                              'list_views', 'list_view_filters', 'auditor_calendars', 'vendors',
+                             'series_channel_delays',
                              'package_templates', 'package_template_items', 'packages',
                              'package_needs', 'package_items', 'video_kits', 'video_template_kits',
                              'kits', 'kit_bookings',
@@ -1790,32 +1817,77 @@ END $$;
 CREATE TRIGGER gear_ready BEFORE INSERT OR UPDATE OF archived_at ON package_items
     FOR EACH ROW EXECUTE FUNCTION check_gear_ready();
 
--- ===== Calendar dates, worked out from each video's finish =====
--- The only stored plan date is videos.finish_at; everything else is computed here, so it
+-- ===== Each channel's times, and a video's finish, worked out from its release =====
+-- A channel goes live at the release plus the series' delay for it (none for the lead), and the
+-- video must be uploaded there its upload lead before that. Both are counted on the lead
+-- channel's clock, then turned into UTC with its zone, so a day keeps the clock time across
+-- daylight saving and no channel ever goes live before the lead. Nothing here is stored.
+CREATE VIEW publication_times AS
+SELECT p.pkid AS publication_id, p.video_id, p.calendar_id, p.channel_id, ch.name AS channel,
+       p.state_id, p.archived_at,
+       (v.release_local + COALESCE(d.delay, INTERVAL '0')) AT TIME ZONE tz.code AS go_live_at,
+       (v.release_local + COALESCE(d.delay, INTERVAL '0') - ch.upload_lead)
+           AT TIME ZONE tz.code AS upload_by
+  FROM publications p
+  JOIN videos v      ON v.pkid = p.video_id
+  JOIN channels ch   ON ch.pkid = p.channel_id
+  JOIN series s      ON s.pkid = v.series_id
+  JOIN channels lc   ON lc.pkid = s.lead_channel_id
+  JOIN time_zones tz ON tz.pkid = lc.time_zone_id
+  LEFT JOIN series_channel_delays d ON d.series_id = v.series_id AND d.channel_id = p.channel_id
+                                   AND d.archived_at IS NULL;
+
+-- A video is finished when it is uploaded on every channel it goes to: the earliest upload time
+-- over the publications not skipped or removed. With none, it is the release itself. Every
+-- T-minus counts back from it. release_at is the release in UTC, from the lead channel's zone.
+CREATE VIEW planned_videos AS
+SELECT v.*, r.release_at,
+       COALESCE((SELECT min(pt.upload_by)
+                   FROM publication_times pt
+                   JOIN workflow_states ws ON ws.pkid = pt.state_id
+                  WHERE pt.video_id = v.pkid AND pt.archived_at IS NULL
+                    AND ws.code NOT IN ('not_needed', 'removed')),
+                r.release_at) AS finish_at
+  FROM videos v
+  JOIN series s      ON s.pkid = v.series_id
+  JOIN channels lc   ON lc.pkid = s.lead_channel_id
+  JOIN time_zones tz ON tz.pkid = lc.time_zone_id
+ CROSS JOIN LATERAL (SELECT v.release_local AT TIME ZONE tz.code AS release_at) r;
+
+-- ===== Calendar dates, worked out from each video's release =====
+-- The only stored plan date is videos.release_local; everything else is computed here, so it
 -- always agrees with it. Done and published moments are facts and win when present.
 CREATE VIEW calendar_entries AS
 SELECT v.calendar_id, v.pkid AS video_id, 'finish'::text AS kind, NULL::uuid AS item_id,
        v.working_title AS label, v.finish_at AS due_at, NULL::timestamptz AS done_at
-  FROM videos v
+  FROM planned_videos v
  WHERE v.archived_at IS NULL
 UNION ALL
 SELECT v.calendar_id, v.pkid, 'milestone', m.pkid, m.name,
        v.finish_at - m.before_finish, m.done_at
-  FROM milestones m JOIN videos v ON v.pkid = m.video_id
+  FROM milestones m JOIN planned_videos v ON v.pkid = m.video_id
  WHERE m.archived_at IS NULL AND v.archived_at IS NULL
 UNION ALL
-SELECT p.calendar_id, p.video_id, 'go_live', p.pkid, ch.name,
-       v.finish_at + p.go_live_after, p.published_at
-  FROM publications p
-  JOIN videos v    ON v.pkid = p.video_id
-  JOIN channels ch ON ch.pkid = p.channel_id
-  JOIN workflow_states ws ON ws.pkid = p.state_id
- WHERE p.archived_at IS NULL AND v.archived_at IS NULL AND ws.code NOT IN ('not_needed', 'removed')
+SELECT pt.calendar_id, pt.video_id, 'go_live', pt.publication_id, pt.channel, pt.go_live_at,
+       p.published_at
+  FROM publication_times pt
+  JOIN publications p ON p.pkid = pt.publication_id
+  JOIN videos v       ON v.pkid = pt.video_id
+  JOIN workflow_states ws ON ws.pkid = pt.state_id
+ WHERE pt.archived_at IS NULL AND v.archived_at IS NULL AND ws.code NOT IN ('not_needed', 'removed')
+UNION ALL
+-- Upload deadlines: each channel's go-live minus its upload lead.
+SELECT pt.calendar_id, pt.video_id, 'upload', pt.publication_id, pt.channel, pt.upload_by,
+       NULL::timestamptz
+  FROM publication_times pt
+  JOIN videos v       ON v.pkid = pt.video_id
+  JOIN workflow_states ws ON ws.pkid = pt.state_id
+ WHERE pt.archived_at IS NULL AND v.archived_at IS NULL AND ws.code NOT IN ('not_needed', 'removed')
 UNION ALL
 -- Stage deadlines: the current stage and every later one that has a T-minus.
 SELECT v.calendar_id, v.pkid, 'stage', nxt.pkid, COALESCE(nxt.label, ws.label),
        v.finish_at - nxt.due_before, NULL::timestamptz
-  FROM videos v
+  FROM planned_videos v
   JOIN workflow_state_usage cur ON cur.workflow_id = v.workflow_id AND cur.state_id = v.state_id
   JOIN workflow_state_usage nxt ON nxt.workflow_id = v.workflow_id AND nxt.sort_order >= cur.sort_order
                                AND nxt.due_before IS NOT NULL
@@ -1823,7 +1895,7 @@ SELECT v.calendar_id, v.pkid, 'stage', nxt.pkid, COALESCE(nxt.label, ws.label),
  WHERE v.archived_at IS NULL
 UNION ALL
 SELECT v.calendar_id, a.video_id, 'appointment', a.pkid, a.name, a.starts_at, a.done_at
-  FROM appointments a JOIN videos v ON v.pkid = a.video_id
+  FROM appointments a JOIN planned_videos v ON v.pkid = a.video_id
  WHERE a.archived_at IS NULL AND v.archived_at IS NULL
 UNION ALL
 -- Shoot needs: each need's current stage and every later one with a T-minus, counted back
@@ -1833,7 +1905,7 @@ SELECT v.calendar_id, a.video_id, 'shoot_need', n.pkid,
        NULL::timestamptz
   FROM shoot_needs n
   JOIN appointments a ON a.pkid = n.appointment_id
-  JOIN videos v       ON v.pkid = a.video_id
+  JOIN planned_videos v       ON v.pkid = a.video_id
   JOIN workflow_state_usage cur ON cur.workflow_id = n.workflow_id AND cur.state_id = n.state_id
   JOIN workflow_state_usage nxt ON nxt.workflow_id = n.workflow_id AND nxt.sort_order >= cur.sort_order
                                AND nxt.due_before IS NOT NULL
@@ -1860,7 +1932,7 @@ SELECT x.*, CASE WHEN x.problem = 'appointment_too_late' OR x.at <= now()
   FROM (
 SELECT v.calendar_id, v.pkid AS video_id, 'appointment_too_late'::text AS problem,
        a.pkid AS item_id, a.name AS label, v.finish_at - a.needed_before AS at
-  FROM appointments a JOIN videos v ON v.pkid = a.video_id
+  FROM appointments a JOIN planned_videos v ON v.pkid = a.video_id
  WHERE a.archived_at IS NULL AND v.archived_at IS NULL AND a.done_at IS NULL
    AND a.ends_at > v.finish_at - a.needed_before          -- misses its T-minus
 UNION ALL
@@ -1870,7 +1942,7 @@ SELECT e.calendar_id, e.video_id, 'milestone_due', e.item_id, e.label, e.due_at
 UNION ALL
 SELECT v.calendar_id, v.pkid, 'stage_due', cur.pkid, COALESCE(cur.label, ws.label),
        v.finish_at - cur.due_before
-  FROM videos v
+  FROM planned_videos v
   JOIN workflow_state_usage cur ON cur.workflow_id = v.workflow_id AND cur.state_id = v.state_id
   JOIN workflow_states ws ON ws.pkid = cur.state_id
  WHERE v.archived_at IS NULL AND v.finish_at - cur.due_before < now() + INTERVAL '3 days'
@@ -1881,7 +1953,7 @@ SELECT v.calendar_id, v.pkid, 'asset_due', a.pkid, a.name, v.finish_at - u.neede
         SELECT s.video_id, sa.asset_id, sa.needed_before
           FROM segment_assets sa JOIN segments s ON s.pkid = sa.segment_id
          WHERE sa.archived_at IS NULL AND s.archived_at IS NULL) u
-  JOIN videos v ON v.pkid = u.video_id
+  JOIN planned_videos v ON v.pkid = u.video_id
   JOIN assets a ON a.pkid = u.asset_id
   JOIN workflow_states ws ON ws.pkid = a.state_id
  WHERE v.archived_at IS NULL AND a.archived_at IS NULL
@@ -1893,7 +1965,7 @@ SELECT v.calendar_id, v.pkid, 'package_short', pn.pkid,
   FROM package_needs pn
   JOIN packages p          ON p.pkid = pn.package_id AND p.archived_at IS NULL
   JOIN appointments a      ON a.pkid = p.appointment_id AND a.archived_at IS NULL
-  JOIN videos v            ON v.pkid = a.video_id AND v.archived_at IS NULL
+  JOIN planned_videos v            ON v.pkid = a.video_id AND v.archived_at IS NULL
   JOIN equipment_models m  ON m.pkid = pn.model_id
   CROSS JOIN LATERAL (SELECT CASE WHEN m.is_tagged             -- pieces packed, or count ticked
            THEN (SELECT count(*) FROM package_items pi JOIN equipment_items i ON i.pkid = pi.item_id
@@ -1911,7 +1983,7 @@ SELECT DISTINCT v.calendar_id, v.pkid, 'gear_has_issue', i.pkid,
   JOIN package_items pi   ON pi.item_id = i.pkid AND pi.archived_at IS NULL
   JOIN packages p         ON p.pkid = pi.package_id AND p.archived_at IS NULL
   JOIN appointments a     ON a.pkid = p.appointment_id AND a.archived_at IS NULL
-  JOIN videos v           ON v.pkid = a.video_id AND v.archived_at IS NULL
+  JOIN planned_videos v           ON v.pkid = a.video_id AND v.archived_at IS NULL
  WHERE ei.resolved_at IS NULL AND ei.archived_at IS NULL AND a.ends_at > now()
 UNION ALL
 SELECT v.calendar_id, v.pkid, 'gear_not_ready', i.pkid,
@@ -1922,7 +1994,7 @@ SELECT v.calendar_id, v.pkid, 'gear_not_ready', i.pkid,
   JOIN workflow_states ws ON ws.pkid = i.state_id
   JOIN packages p         ON p.pkid = pi.package_id AND p.archived_at IS NULL
   JOIN appointments a     ON a.pkid = p.appointment_id AND a.archived_at IS NULL
-  JOIN videos v           ON v.pkid = a.video_id AND v.archived_at IS NULL
+  JOIN planned_videos v           ON v.pkid = a.video_id AND v.archived_at IS NULL
  WHERE pi.archived_at IS NULL AND a.starts_at > now() AND ws.code NOT IN ('ready', 'in_use')
 UNION ALL
 SELECT v.calendar_id, v.pkid,
@@ -1934,16 +2006,24 @@ SELECT v.calendar_id, v.pkid,
   JOIN equipment_models m ON m.pkid = i.model_id
   JOIN packages p         ON p.pkid = pi.package_id AND p.archived_at IS NULL
   JOIN appointments a     ON a.pkid = p.appointment_id AND a.archived_at IS NULL
-  JOIN videos v           ON v.pkid = a.video_id AND v.archived_at IS NULL
+  JOIN planned_videos v           ON v.pkid = a.video_id AND v.archived_at IS NULL
  WHERE pi.archived_at IS NULL AND pi.checked_in_at IS NULL
    AND ((pi.checked_out_at IS NULL AND a.starts_at <= now() AND a.done_at IS NULL)
      OR (pi.checked_out_at IS NOT NULL AND a.ends_at < now()))
+UNION ALL
+SELECT pt.calendar_id, pt.video_id, 'upload_due', pt.publication_id,
+       pt.channel || ': not uploaded yet', pt.upload_by
+  FROM publication_times pt
+  JOIN videos v ON v.pkid = pt.video_id AND v.archived_at IS NULL
+  JOIN workflow_states ws ON ws.pkid = pt.state_id
+ WHERE pt.archived_at IS NULL AND ws.code = 'planned'        -- still a draft: not uploaded
+   AND pt.upload_by < now() + INTERVAL '3 days'
 UNION ALL
 SELECT v.calendar_id, v.pkid, 'need_due', n.pkid, n.name || ': ' || COALESCE(cur.label, ws.label),
        a.starts_at + n.needed_offset - cur.due_before
   FROM shoot_needs n
   JOIN appointments a ON a.pkid = n.appointment_id AND a.archived_at IS NULL
-  JOIN videos v       ON v.pkid = a.video_id AND v.archived_at IS NULL
+  JOIN planned_videos v       ON v.pkid = a.video_id AND v.archived_at IS NULL
   JOIN workflow_state_usage cur ON cur.workflow_id = n.workflow_id AND cur.state_id = n.state_id
   JOIN workflow_states ws ON ws.pkid = cur.state_id
  WHERE n.archived_at IS NULL
@@ -2021,7 +2101,7 @@ CREATE INDEX ON calendar_grants   (calendar_id);
 CREATE INDEX ON channel_grants    (group_id);
 CREATE INDEX ON channel_grants    (channel_id);
 CREATE INDEX ON videos            (calendar_id, state_id)     WHERE archived_at IS NULL;
-CREATE INDEX ON videos            (calendar_id, finish_at)    WHERE archived_at IS NULL;
+CREATE INDEX ON videos            (calendar_id, release_local) WHERE archived_at IS NULL;
 CREATE INDEX ON segments          (video_id)                  WHERE archived_at IS NULL;
 CREATE INDEX ON assets            (calendar_id, state_id)     WHERE archived_at IS NULL;
 CREATE INDEX ON video_assets      (asset_id);                 -- 'what uses this asset?'
@@ -2037,6 +2117,7 @@ CREATE INDEX ON equipment_contents (container_id);
 CREATE INDEX ON equipment_items (storage_location_id);
 CREATE INDEX ON rental_items (need_id);
 CREATE INDEX ON auditor_calendars (system_role_id);
+CREATE INDEX ON series_channel_delays (channel_id);
 CREATE INDEX ON shoot_needs (vendor_id) WHERE vendor_id IS NOT NULL;
 ```
 
@@ -2064,7 +2145,7 @@ SELECT v.pkid AS video_id, v.working_title, NULL AS segment, va.notes,
        v.finish_at - va.needed_before AS needed_by,
        (va.archived_at IS NOT NULL OR v.archived_at IS NOT NULL) AS archived
   FROM video_assets va
-  JOIN videos v ON v.pkid = va.video_id
+  JOIN planned_videos v ON v.pkid = va.video_id
  WHERE va.asset_id = $1
    AND va.calendar_id = ANY($2)          -- calendars the user may read videos in, right now
    AND ($3 OR (va.archived_at IS NULL AND v.archived_at IS NULL))   -- $3 = include archived
@@ -2074,23 +2155,23 @@ SELECT v.pkid, v.working_title, s.title, sa.notes,
        (sa.archived_at IS NOT NULL OR s.archived_at IS NOT NULL OR v.archived_at IS NOT NULL)
   FROM segment_assets sa
   JOIN segments s ON s.pkid = sa.segment_id
-  JOIN videos v   ON v.pkid = s.video_id
+  JOIN planned_videos v   ON v.pkid = s.video_id
  WHERE sa.asset_id = $1
    AND sa.calendar_id = ANY($2)
    AND ($3 OR (sa.archived_at IS NULL AND s.archived_at IS NULL AND v.archived_at IS NULL))
  ORDER BY needed_by, working_title;
 ```
 
-### Planning backwards from the finish date
+### Planning around the release
 
-Every video has one stored plan date, its **finish date** (`finish_at`, T-0): the moment it must be finished and ready to publish. Everything else on the calendar is counted from it.
+Every video has one stored plan date, its **release** (`release_local`, T-0): the moment it goes live on its series' **lead channel**, kept as a local date and clock time in that channel's time zone. UTC is worked out from it when needed, the way calendar apps store a recurring meeting, so a 10:00 release stays at 10:00 across daylight saving, and if a country changes its clock rules the release follows the new rules. It is the date the whole plan aims at. Each channel also has an **upload lead**, how long before going live the video must be uploaded there (YouTube 2 days, say), so the video's **finish** is the earliest upload deadline over the channels it goes to. The `planned_videos` view works it out; nothing else is stored, and everything on the calendar is counted from these two moments.
 
 - **Milestones count back.** A milestone stores how long before finish it is due, such as "Script locked, 10 days before". Its date on screen is the finish date minus that.
 - **Assets count back from each use.** A video or segment that uses an asset says how long before finish it needs it. An asset shared by several videos is needed by the earliest of those moments, which the Where used report shows.
-- **Go-live counts forward.** Each publication stores how long after finish it goes live on its channel, so YouTube can go out at finish and Facebook a day later.
-- **Move the finish date and everything moves.** No other plan date is stored, so nothing can be left behind. The `calendar_entries` view works out the dates for the calendar.
+- **Go-live counts forward.** Each follower channel of a series has one delay after the release (series\_channel\_delays), the same for every episode, so the lead channel goes out at the release and Facebook, say, a day later. No channel stores a date of its own, so a series stays in step across its channels with nothing to sync; to release one episode at another time, move its release. The delay is counted in the lead channel's time zone, so "a day later" keeps the lead's clock time; a channel in another zone can be an hour off around a clock change.
+- **Move the release and everything moves.** No other plan date is stored, so nothing can be left behind. The `calendar_entries` view works out the dates for the calendar, including each channel's upload deadline. Uploading is the finish line: a publication moves to Scheduled (the Uploaded step) once it is on the platform and set to go live, and one still in Draft by its channel's upload deadline shows on the problems report.
 - **What happened stays put.** A milestone's done time and a publication's published time are facts and never move.
-- **Even a pitch has a finish date.** It means "if we make this, when would it need to be done", which also shows how soon a decision is needed.
+- **Even a pitch has a release date.** It means "if we make this, when would it go out", which also shows how soon a decision is needed.
 
 **Stages have deadlines too.** Each video stage carries a T-minus, such as "Pre-production done 14 days before finish", so the calendar shows when every remaining step of a video is due and flags the ones running late. The deadlines belong to the workflow version, so a Short workflow can run on a tighter clock than long-form. The seed data holds first guesses for both, and changing them means publishing a new version, not a code change.
 
@@ -2098,51 +2179,54 @@ Fixed appointments, such as a shoot booked with a guest, are the exception: they
 
 ### Series cadence and slots
 
-A series can have a **cadence**: a cycle, such as a week, two weeks or a month, with one or more release times in it. "Weekly on Tuesday at 10:00" is one time in a 7-day cycle, "Tuesdays and Thursdays at 10:00" is two, and "every other Friday" is one time in a 14-day cycle. The cadence keeps its own time zone, so 10:00 stays 10:00 when the clocks change. When you create a series, or later, you ask for a number of **slots**, say 10, 20 or 30, and the app creates that many videos straight away: "Episode 1", "Episode 2" and so on, each in the Pitch stage with its finish date at the next release time. A slot is not a new kind of thing. It is an ordinary video, so it has a finish date from the start, its stages and milestones count back from it, and it shows on the calendar at once.
+A series can have a **cadence**: a cycle, such as a week, two weeks or a month, with one or more release times in it. "Weekly on Tuesday at 10:00" is one time in a 7-day cycle, "Tuesdays and Thursdays at 10:00" is two, and "every other Friday" is one time in a 14-day cycle. The cadence runs in the time zone of the series' lead channel, so 10:00 there stays 10:00 when the clocks change. When you create a series, or later, you ask for a number of **slots**, say 10, 20 or 30, and the app creates that many videos straight away: "Episode 1", "Episode 2" and so on, each in the Pitch stage with its release at the next release time. A slot is not a new kind of thing. It is an ordinary video, so it has a release date from the start, its stages and milestones count back from it, and it shows on the calendar at once.
 
-After that the slots are just rows. Moving one episode's finish date moves only that episode and everything tied to it; the screen also offers "move this and every later episode" for when the whole run slips (guess). Changing the cadence never rewrites existing slots; it only sets the dates of slots added later. A series template carries a default number of slots; the wizard asks for the cadence.
+After that the slots are just rows. Moving one episode's release moves only that episode and everything tied to it; the screen also offers "move this and every later episode" for when the whole run slips (guess). Changing the cadence never rewrites existing slots; it only sets the dates of slots added later. A series template carries a default number of slots; the wizard asks for the cadence.
 
 ```sql
--- Run in the wizard's transaction after SET LOCAL TimeZone to the cadence's zone, so adding
--- days keeps the local clock time. Adds $4 slots to series $1, using format $2 and workflow $5
+-- Lays out clock times on the lead channel (cycle start in its zone, plus whole cycles and offsets),
+-- so 10:00 stays 10:00 when the clocks change. Adds $4 slots to series $1, using format $2 and workflow $5
 -- (both from the chosen video template), at the first release times on or after $3.
 INSERT INTO videos (calendar_id, series_id, episode_number, working_title,
-                    format_id, workflow_id, state_id, finish_at)
+                    format_id, workflow_id, state_id, release_local)
 SELECT s.calendar_id, s.pkid, x.n, 'Episode ' || x.n, $2, $5,
        (SELECT state_id FROM workflow_state_usage WHERE workflow_id = $5 AND is_initial),
-       x.finish_at
+       x.release_local
   FROM series s
+  JOIN channels lc   ON lc.pkid = s.lead_channel_id
+  JOIN time_zones tz ON tz.pkid = lc.time_zone_id
   CROSS JOIN LATERAL (
-      SELECT f.finish_at,
+      SELECT f.release_local,
              COALESCE((SELECT max(episode_number) FROM videos WHERE series_id = s.pkid), 0)
-               + row_number() OVER (ORDER BY f.finish_at) AS n
-        FROM (SELECT c.starts_at + k * c.cycle + t.offset_in_cycle AS finish_at
+               + row_number() OVER (ORDER BY f.release_local) AS n
+        FROM (SELECT (c.starts_at AT TIME ZONE tz.code) + k * c.cycle + t.offset_in_cycle
+                     AS release_local
                 FROM series_cadences c
                 JOIN cadence_times t ON t.cadence_id = c.pkid AND t.archived_at IS NULL
-                CROSS JOIN LATERAL (SELECT greatest(0, floor(extract(epoch FROM $3 - c.starts_at)
+                CROSS JOIN LATERAL (SELECT greatest(0, floor(extract(epoch FROM $3 - (c.starts_at AT TIME ZONE tz.code))
                                        / extract(epoch FROM c.cycle))::int - 1) AS k0) z
                 CROSS JOIN LATERAL generate_series(z.k0, z.k0 + $4 + 1) AS k
                WHERE c.series_id = s.pkid) f
-       WHERE f.finish_at >= $3
-       ORDER BY f.finish_at
+       WHERE f.release_local >= $3
+       ORDER BY f.release_local
        LIMIT $4) x
  WHERE s.pkid = $1;
 ```
 
-New series are made with a wizard: pick a series template or start blank, name the series, choose the video template its episodes start from, set the cadence, the first finish date and the number of slots, then review the laid-out dates and confirm. On confirm, one transaction creates the series and every slot video, copying each slot's segments, asset links, milestones and publications from the chosen video template. That copy happens once, at creation; later edits to the template do not change the episodes, and more slots added later go through the same step.
+New series are made with a wizard: pick a series template or start blank, name the series, choose the video template its episodes start from, set the cadence, the first release date and the number of slots, then review the laid-out dates and confirm. On confirm, one transaction creates the series and every slot video, copying each slot's segments, asset links, milestones and publications from the chosen video template. That copy happens once, at creation; later edits to the template do not change the episodes, and more slots added later go through the same step.
 
 ### Appointments, crews and problems
 
-Some things happen at a fixed time and must not move with the finish date: a shoot booked with a guest, a studio slot, an interview. These are **appointments**, kept apart from milestones. An appointment has a real start and end and stays put, while a milestone counts back from the finish.
+Some things happen at a fixed time and must not move with the release: a shoot booked with a guest, a studio slot, an interview. These are **appointments**, kept apart from milestones. An appointment has a real start and end and stays put, while a milestone counts back from the finish.
 
-- **Appointments still have a T-minus.** Each one says how long before the finish it must be over (`needed_before`), such as a shoot that must wrap 10 days before finish so editing has time. The appointment doesn't move, but its deadline does, so a finish date moved earlier can leave it too late.
+- **Appointments still have a T-minus.** Each one says how long before the finish it must be over (`needed_before`), such as a shoot that must wrap 10 days before finish so editing has time. The appointment doesn't move, but its deadline does, so a release moved earlier can leave it too late.
 - **Crews are made of people, and people are users.** A **crew** (Crew A) is a named team; membership is dated and stays inside each person's employment, like group membership. Booking a crew onto an appointment books each person on it at that moment, so everyone can see and report on their own appointments. A member marked as crew lead also sees every booking of the people on that crew.
 - **Nobody can be in two time slots at once.** The database refuses any booking of a person whose time overlaps another of their bookings, even when they are on two crews. That covers moving an appointment into a clash and bringing back an archived one. A person also can't be booked outside their employment, so ending someone with bookings still ahead is refused until those bookings are archived.
 - **Studios and rooms are resources,** booked the same way and with the same rule. Locations don't clash: a crew can work at several locations in a day, and a location can host several shoots, even at once. Crews and resources are company-wide, because they can work for several calendars.
 - **Shoot needs count back from the shoot, not the finish.** Everything a shoot needs that someone has to arrange is one **shoot need** under its appointment: food, rented gear, an outside location, a permit, talent and guests, releases, transport and parking, hair and makeup, props, the call sheet. Each has a kind (a small lookup, so a new one is a row), a name, Markdown details, the vendor if there is one (picked from the company's vendor list; typing a new name adds it), and an order, booking or permit number. It is due at the shoot's start plus an offset (`'4 hours'` for lunch, `'0'` for call time), and it can never be due after the shoot ends. Rooms the company owns are still booked as resources.
 - **Each need runs a workflow with T-minus stages.** Standard (Needed, Requested, Confirmed) fits most needs, Food runs Needed, Ordered or shopping, Ready, Rental runs Needed, Booked, Picked up, Returned, and Permit runs Needed, Applied, Approved, In hand; any of them can be Cancelled. Every stage has its own deadline counted back from when the need is due: order food 2 days ahead and have it ready 30 minutes before, book a rental 7 days ahead, apply for a permit 3 weeks ahead and have it approved a week before, pick it up the day before, and return it a day after (a negative T-minus). Each need type is offered only the workflows tagged for it, and the database refuses any other, so a food need can only run on a workflow tagged for food. A type can have several workflows (catered or cooked food), and one workflow can serve several types; an admin changes the deadlines by publishing a new version. Every remaining deadline shows on the calendar and moves with the shoot.
 - **Rented gear is tracked like our own, and food is just another need.** Each rented piece is entered as an equipment item and gets an asset tag sticker, so it is packed, scanned out and scanned back in like company gear. A rented item can only hang off a need of the Rented gear kind, and returning the hire archives those items. Food is a need of the Food kind, cooked in-house (no vendor) or catered, with the menu, dietary notes and a shopping list with checkboxes in its details.
-- **The problems report** (`schedule_problems`) lists what needs a person's attention: an appointment that ends later than its T-minus allows (including one now after the finish), an overdue milestone, a video still in a stage whose deadline has passed, and an asset that isn't ready when a video needs it. Each row points to its video, so someone can move the appointment, the finish date, or both. It also lists any shoot need still in a stage whose T-minus has passed, such as food not yet ordered or a rental not yet returned. Each row is a warning while its moment is up to 3 days ahead (guess) and a problem once it has passed; an appointment that ends too late is a problem as soon as it is booked. The report lists problems first, then warnings, each in time order, coloured by severity (Q37).
+- **The problems report** (`schedule_problems`) lists what needs a person's attention: an appointment that ends later than its T-minus allows (including one now after the finish), an overdue milestone, a video still in a stage whose deadline has passed, and an asset that isn't ready when a video needs it. Each row points to its video, so someone can move the appointment, the finish date, or both. It also lists any shoot need still in a stage whose T-minus has passed, such as food not yet ordered or a rental not yet returned. It also lists a publication still in Draft by its channel's upload deadline. Each row is a warning while its moment is up to 3 days ahead (guess) and a problem once it has passed; an appointment that ends too late is a problem as soon as it is booked. The report lists problems first, then warnings, each in time order, coloured by severity (Q37).
 
 ```sql
 -- Book crew $2 onto appointment $1: everyone on the crew when the appointment starts.
@@ -2331,10 +2415,10 @@ Work is often made to the same pattern, so a calendar keeps **templates** for th
 
 - **Video templates** hold format, brief and script, a rundown of library segments, the assets the video always uses, milestones timed before finish and publishing defaults.
 - **Segment templates** sit on their own in the calendar's segment library ("Standard intro", "Sponsor read"). You can drop one into any video, and video templates build their rundown from them. Each carries its script, running time and the assets it always uses.
-- **Publishing defaults** are part of a video template: one row per channel the video should go to, with how long after finish it goes live, its visibility, and standard title, description and tags. Channels left out start as Skipped.
+- **Publishing defaults** are part of a video template: one row per channel the video should go to, its visibility, and standard title, description and tags. Channels left out start as Skipped.
 - **Series templates** start a new show or season with its description and the video template its episodes start from.
-- **Save as template.** From any video, the app copies its segments, asset links, milestones and publications into a new template. Dates are already offsets from the finish date, so nothing needs converting.
-- **New video from template.** You give the new video a finish date, and the app copies everything in, with every date counted from it.
+- **Save as template.** From any video, the app copies its segments, asset links, milestones and publications into a new template. Dates are already offsets from the release, so nothing needs converting.
+- **New video from template.** You give the new video a release date, and the app copies everything in, with every date counted from it.
 - **No link afterwards.** Editing a template never changes videos already made from it. The audit log records which template a video started from.
 - **Can't be published by mistake.** Templates live in their own tables with no workflow state or publications, so the database cannot schedule one.
 - **Access.** Templates belong to a calendar and `have their own Templates screen`, so a role can let someone use templates without letting them edit them.
@@ -2497,7 +2581,9 @@ Rule 4 in the repo's CLAUDE.md says every query must filter by `user_id`. Shared
    an auditor listed for that calendar, or the `audit_log` (History) screen there.
    Auditors only ever view, and are never admins at the same time.
    "Current" always means valid at now(). Store every date and time as TIMESTAMPTZ
-   (UTC), never DATE, and show it in the viewer's own time zone.
+   (UTC), never DATE, and show it in the viewer's own time zone. The one exception is
+   `videos.release_local`: a TIMESTAMP clock time on the series' lead channel, turned into UTC
+   with that channel's zone (`planned_videos`, `publication_times`).
    **No deletes:** Never write `DELETE` for app data. Hide things by setting `archived_at`
    (who did it is in the audit log); end people and their roles with an end date. Normal pages filter
    `archived_at IS NULL`; only the audit view shows archived rows.
@@ -2541,14 +2627,14 @@ These rules come from the data model and will surprise people unless the help pa
 - **People who return get a new account.** A returning employee gets a new user, and may get their old login name back. Their earlier history stays with their old user.
 - **Times are shown in your own time zone.** Your admin sets a starting zone when creating your account; change it any time under your settings. Every date has a time too, so a due date can be 8:00 AM on the day something must be ready, and it appears in your own zone.
 
-* **A pitch is just a video at its first stage.** Write the brief, give it a rough finish date, and green-light it when it is approved; it keeps all its history. A turned-down pitch moves to Dropped.
-* **Dates follow the finish date.** Milestones, asset needs and go-live times are set as "so long before (or after) finish". Change a video's finish date and all of them move with it. Done and published times never move.
+* **A pitch is just a video at its first stage.** Write the brief, give it a rough release date, and green-light it when it is approved; it keeps all its history. A turned-down pitch moves to Dropped.
+* **Dates follow the release.** Set the release on the series' lead channel, in its local time; each other channel goes live its own set delay later, set once on the series. The finish is when the video must be uploaded for every channel (each channel's upload lead counts back from its go-live), and milestones, asset needs and stage deadlines count back from it. Change a video's release and all of them move with it. Done and published times never move.
 * **Only allowed steps are offered.** The buttons on an item show the steps your company's workflow allows from where it is now. An admin can change the workflow.
 
 - **Slots are real episodes.** Creating a series with 20 slots creates 20 videos with dates from the cadence. Move any of them when life happens; moving one doesn't move the others unless you choose "this and every later episode".
 - **Every stage has a due time.** Each stage of a video is due a set time before its finish date, so the calendar can warn you early when a video is falling behind. The problems report shows a warning for anything due in the next 3 days and a problem for anything already late, problems first.
 
-* **Appointments stay put.** A booked shoot or studio slot keeps its time when the finish date moves. Give it a T-minus (for example, wrap 10 days before finish); if it ends later than that, it shows on the problems report.
+* **Appointments stay put.** A booked shoot or studio slot keeps its time when the release moves. Give it a T-minus (for example, wrap 10 days before finish); if it ends later than that, it shows on the problems report.
 * **A crew can't be in two time slots at once.** Booking a person (directly or through a crew), a studio or a piece of gear that is already booked at an overlapping time is refused, even when the person is on two crews. Archive the other booking first, or pick another time. Two shoots at the same location are fine.
 * **My appointments.** Everyone sees their own bookings, with time and place, on one page. Crew leads also see every booking of their crew.
 * **Shoot needs.** Open a shoot and add what it needs: food, rented gear, a location, a permit, a guest, the call sheet. Pick the type (you are offered only the workflows for that type), write what is needed in the details (Markdown, checklists welcome), and say when it is due counted from the shoot's start, such as lunch 4 hours in. Step each need through its stages (for food: Needed, Ordered or shopping, Ready). Each stage's deadline shows on the calendar, and on the problems report if it slips. Moving the shoot moves them all.
@@ -2572,7 +2658,7 @@ This design goes in as PR 1, with no code. The build then comes in eight stages,
 2. **The CRUD toolkit, proven on admin screens.** The shared trait and handlers, the one write helper (access, audit transaction, CSRF), list screens with saved views, safe filters and sorting, CSV and Excel export, and the `markdown()` helper with checklists, Mermaid and SVG. It is proven by building the admin screens on it: users, groups, roles, grants, and the Activity page for the audit log.
 3. **The workflow crate.** `crates/workflow` with its tables, subtypes, the step and frozen-version triggers, `workflow_attach`, the Rust API and the Workflows screen for building, copying and publishing versions. Tested on its own with a test kind, before any app table uses it.
 4. **Calendars and videos.** Calendars, channels, series, videos, segments and milestones, with the video and segment workflows and their stage deadlines, the `calendar_entries` view and the calendar screen. The problems report starts here with the video rows (late stages, overdue milestones); later stages add their own rows to it.
-5. **Assets and publishing.** Assets and their links to videos and segments, publications per channel with skip and go-live times, and their workflows.
+5. **Assets and publishing.** Assets and their links to videos and segments, publications per channel with skip, go-live times and upload deadlines (until this stage a video's finish is its release), and their workflows.
 6. **Shoots.** Appointments, rooms and studios, crews and people with no double booking, My appointments, and shoot needs with their subtypes and T-minus stages (food, rentals, permits and the rest), with the vendor list.
 7. **Gear.** Equipment kinds, models and items with asset tags, storage locations, kits and packing, check-out and check-in, damage and repair, and rented items on a rental need. Adds the gear rows to the problems report.
 8. **Templates.** Video, segment, series and package templates, and the series wizard that creates a run of episodes from them.

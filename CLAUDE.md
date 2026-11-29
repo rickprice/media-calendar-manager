@@ -21,7 +21,9 @@
    an auditor listed for that calendar, or the `audit_log` (History) screen there.
    Auditors only ever view, and are never admins at the same time.
    "Current" always means valid at now(). Store every date and time as TIMESTAMPTZ
-   (UTC), never DATE, and show it in the viewer's own time zone.
+   (UTC), never DATE, and show it in the viewer's own time zone. The one exception is
+   `videos.release_local`: a TIMESTAMP clock time on the series' lead channel, turned into UTC
+   with that channel's zone (`planned_videos`, `publication_times`).
    **No deletes:** Never write `DELETE` for app data. Hide things by setting `archived_at`
    (who did it is in the audit log); end people and their roles with an end date. Normal pages filter
    `archived_at IS NULL`; only the audit view shows archived rows.
