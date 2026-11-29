@@ -31,6 +31,9 @@
 6. **Audit:** Every write runs in a transaction that first sets `app.user_id`, `app.ip` and
    `app.request_id`, so the audit triggers can record who did it. Auth events (login,
    failed login, logout, password change) are logged by the app; refusals are not. Never update or delete `audit_events`.
+   Open that transaction with `audit::begin`; the triggers refuse any change made without it.
+   Every new table is attached in its migration with `SELECT audit_attach('<table>')`, which adds
+   the audit and no-delete triggers.
 7. **Security:** Every POST carries and checks a CSRF token. Never disable Askama escaping, except to print
    Markdown that the one shared `markdown()` helper has rendered and sanitized. That helper
    shows `svg` blocks only as an `<img>`, never inline, and the only scripts are HTMX and

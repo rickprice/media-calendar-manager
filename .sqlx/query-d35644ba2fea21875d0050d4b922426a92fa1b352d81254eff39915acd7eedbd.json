@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO users (login_name, display_name, time_zone_id)\n             SELECT 'Sam', 'Sam', pkid FROM time_zones WHERE code = 'UTC'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "d35644ba2fea21875d0050d4b922426a92fa1b352d81254eff39915acd7eedbd"
+}

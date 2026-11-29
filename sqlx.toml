@@ -1,0 +1,5 @@
+# Settings for the sqlx query macros.
+[macros.preferred-crates]
+# Map TIMESTAMPTZ to chrono's DateTime<Utc>. (Another dependency also turns on sqlx's `time`
+# feature, which would otherwise make the choice ambiguous.)
+date-time = "chrono"

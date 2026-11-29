@@ -1,251 +1,319 @@
+//! The sign-in pages end to end through the router: CSRF, forced password change, sign-out,
+//! and sessions that stop when the account does.
+
+mod common;
+
 use axum::{
     body::Body,
     http::{header, Request, Response, StatusCode},
+    Router,
 };
+use common::*;
 use http_body_util::BodyExt;
-use media_calendar_manager::build_router;
+use media_calendar_manager::{bootstrap::bootstrap_admin, build_router};
 use sqlx::PgPool;
 use tower::ServiceExt;
 
-async fn body_string(response: Response<Body>) -> String {
-    let bytes = response.into_body().collect().await.unwrap().to_bytes();
-    String::from_utf8(bytes.to_vec()).unwrap()
+/// A browser: keeps its session cookie between requests.
+struct Browser {
+    app: Router,
+    cookie: Option<String>,
 }
 
-fn get(uri: &str, cookie: Option<&str>) -> Request<Body> {
-    let mut builder = Request::builder().method("GET").uri(uri);
-    if let Some(cookie) = cookie {
-        builder = builder.header(header::COOKIE, cookie);
+struct Page {
+    status: StatusCode,
+    location: Option<String>,
+    body: String,
+}
+
+impl Page {
+    fn csrf_token(&self) -> String {
+        let marker = r#"name="csrf_token" value=""#;
+        let start = self.body.find(marker).expect("page has a CSRF field") + marker.len();
+        let end = start + self.body[start..].find('"').unwrap();
+        self.body[start..end].to_string()
     }
-    builder.body(Body::empty()).unwrap()
 }
 
-fn post_form(uri: &str, form: &str, cookie: Option<&str>) -> Request<Body> {
-    let mut builder = Request::builder()
-        .method("POST")
-        .uri(uri)
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
-    if let Some(cookie) = cookie {
-        builder = builder.header(header::COOKIE, cookie);
+impl Browser {
+    async fn new(pool: &PgPool) -> Self {
+        Self {
+            app: build_router(pool.clone(), false).await.unwrap(),
+            cookie: None,
+        }
     }
-    builder.body(Body::from(form.to_string())).unwrap()
-}
 
-fn redirect_location(response: &Response<Body>) -> &str {
-    response
-        .headers()
-        .get(header::LOCATION)
-        .expect("expected a Location header")
-        .to_str()
-        .unwrap()
-}
+    async fn send(&mut self, mut request: Request<Body>) -> Page {
+        if let Some(cookie) = &self.cookie {
+            request
+                .headers_mut()
+                .insert(header::COOKIE, cookie.parse().unwrap());
+        }
+        let response: Response<Body> = self.app.clone().oneshot(request).await.unwrap();
+        if let Some(set) = response.headers().get(header::SET_COOKIE) {
+            self.cookie = set.to_str().unwrap().split(';').next().map(str::to_string);
+        }
+        let status = response.status();
+        let location = response
+            .headers()
+            .get(header::LOCATION)
+            .map(|value| value.to_str().unwrap().to_string());
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        Page {
+            status,
+            location,
+            body: String::from_utf8(bytes.to_vec()).unwrap(),
+        }
+    }
 
-/// Extracts the `name=value` pair from a `Set-Cookie` header, discarding
-/// attributes like `Path`/`HttpOnly`, so it can be replayed as a `Cookie`
-/// header on the next request.
-fn session_cookie(response: &Response<Body>) -> Option<String> {
-    response
-        .headers()
-        .get(header::SET_COOKIE)?
-        .to_str()
-        .ok()
-        .and_then(|value| value.split(';').next())
-        .map(str::to_string)
-}
+    async fn get(&mut self, uri: &str) -> Page {
+        self.send(Request::builder().uri(uri).body(Body::empty()).unwrap())
+            .await
+    }
 
-#[sqlx::test]
-async fn root_redirects_to_login(pool: PgPool) {
-    let app = build_router(pool, false).await.unwrap();
-
-    let response = app.oneshot(get("/", None)).await.unwrap();
-
-    assert_eq!(response.status(), StatusCode::SEE_OTHER);
-    assert_eq!(redirect_location(&response), "/login");
-}
-
-#[sqlx::test]
-async fn dashboard_redirects_to_login_when_unauthenticated(pool: PgPool) {
-    let app = build_router(pool, false).await.unwrap();
-
-    let response = app.oneshot(get("/dashboard", None)).await.unwrap();
-
-    assert_eq!(response.status(), StatusCode::TEMPORARY_REDIRECT);
-    assert!(redirect_location(&response).starts_with("/login"));
-}
-
-#[sqlx::test]
-async fn register_creates_user_and_redirects_to_login(pool: PgPool) {
-    let app = build_router(pool.clone(), false).await.unwrap();
-
-    let response = app
-        .oneshot(post_form(
-            "/register",
-            "email=new%40example.com&password=correcthorsebatterystaple",
-            None,
-        ))
+    async fn post(&mut self, uri: &str, fields: &[(&str, &str)]) -> Page {
+        let body = serde_urlencoded::to_string(fields).unwrap();
+        self.send(
+            Request::builder()
+                .method("POST")
+                .uri(uri)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(body))
+                .unwrap(),
+        )
         .await
-        .unwrap();
+    }
 
-    assert_eq!(response.status(), StatusCode::SEE_OTHER);
-    assert_eq!(redirect_location(&response), "/login");
+    async fn sign_in(&mut self, login_name: &str, password: &str) -> Page {
+        let token = self.get("/login").await.csrf_token();
+        self.post(
+            "/login",
+            &[
+                ("login_name", login_name),
+                ("password", password),
+                ("csrf_token", &token),
+            ],
+        )
+        .await
+    }
+}
 
-    let count: i64 = sqlx::query_scalar!(
-        "SELECT count(*) FROM users WHERE email = $1",
-        "new@example.com"
+async fn sam(pool: &PgPool) -> uuid::Uuid {
+    let mut tx = audit_tx(pool).await;
+    let user = add_user(&mut tx, "sam").await;
+    tx.commit().await.unwrap();
+    user
+}
+
+#[sqlx::test]
+async fn root_and_dashboard_send_strangers_to_sign_in(pool: PgPool) {
+    let mut browser = Browser::new(&pool).await;
+    assert_eq!(browser.get("/").await.location.as_deref(), Some("/login"));
+    let page = browser.get("/dashboard").await;
+    assert_eq!(page.status, StatusCode::SEE_OTHER);
+    assert_eq!(page.location.as_deref(), Some("/login"));
+}
+
+#[sqlx::test]
+async fn there_is_no_sign_up(pool: PgPool) {
+    let mut browser = Browser::new(&pool).await;
+    assert_eq!(browser.get("/register").await.status, StatusCode::NOT_FOUND);
+    assert!(!browser.get("/login").await.body.contains("/register"));
+}
+
+#[sqlx::test]
+async fn a_post_without_the_sessions_csrf_token_is_refused(pool: PgPool) {
+    sam(&pool).await;
+    let mut browser = Browser::new(&pool).await;
+    browser.get("/login").await; // has a session and a token, but sends another one
+    let page = browser
+        .post(
+            "/login",
+            &[
+                ("login_name", "sam"),
+                ("password", GOOD_PASSWORD),
+                ("csrf_token", "forged"),
+            ],
+        )
+        .await;
+    assert_eq!(page.status, StatusCode::FORBIDDEN);
+
+    // A browser with no session at all is refused too.
+    let mut stranger = Browser::new(&pool).await;
+    let page = stranger
+        .post(
+            "/login",
+            &[
+                ("login_name", "sam"),
+                ("password", GOOD_PASSWORD),
+                ("csrf_token", ""),
+            ],
+        )
+        .await;
+    assert_eq!(page.status, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test]
+async fn wrong_name_and_wrong_password_look_the_same(pool: PgPool) {
+    sam(&pool).await;
+    let mut browser = Browser::new(&pool).await;
+    let wrong_password = browser.sign_in("sam", "definitely wrong").await;
+    let wrong_name = browser.sign_in("nobody", GOOD_PASSWORD).await;
+    assert_eq!(wrong_password.status, StatusCode::OK);
+    assert!(wrong_password
+        .body
+        .contains("Login name or password is wrong."));
+    assert!(wrong_name.body.contains("Login name or password is wrong."));
+}
+
+#[sqlx::test]
+async fn the_first_admin_signs_in_changes_password_and_signs_out(pool: PgPool) {
+    let temporary = bootstrap_admin(&pool).await.unwrap();
+    let mut browser = Browser::new(&pool).await;
+
+    let page = browser.sign_in("admin", &temporary).await;
+    assert_eq!(page.location.as_deref(), Some("/account/password"));
+
+    // Nothing else opens until the password is changed.
+    let page = browser.get("/dashboard").await;
+    assert_eq!(page.location.as_deref(), Some("/account/password"));
+
+    let form = browser.get("/account/password").await;
+    assert!(form.body.contains("Choose your own password"));
+    let token = form.csrf_token();
+    let page = browser
+        .post(
+            "/account/password",
+            &[
+                ("current_password", &temporary),
+                ("new_password", "password1234"),
+                ("confirm_password", "password1234"),
+                ("csrf_token", &token),
+            ],
+        )
+        .await;
+    assert!(page.body.contains("too easy to guess"), "{}", page.body);
+
+    let page = browser
+        .post(
+            "/account/password",
+            &[
+                ("current_password", &temporary),
+                ("new_password", GOOD_PASSWORD),
+                ("confirm_password", GOOD_PASSWORD),
+                ("csrf_token", &page.csrf_token()),
+            ],
+        )
+        .await;
+    assert_eq!(page.location.as_deref(), Some("/dashboard"));
+
+    let dashboard = browser.get("/dashboard").await;
+    assert_eq!(dashboard.status, StatusCode::OK);
+    assert!(dashboard.body.contains("Administrator"));
+    assert!(dashboard.body.contains("(admin)"));
+    assert!(dashboard.body.contains("Workflows"));
+
+    let page = browser
+        .post("/logout", &[("csrf_token", &dashboard.csrf_token())])
+        .await;
+    assert_eq!(page.location.as_deref(), Some("/login"));
+    assert_eq!(
+        browser.get("/dashboard").await.location.as_deref(),
+        Some("/login")
+    );
+
+    let actions: Vec<String> = sqlx::query_scalar!(
+        "SELECT action FROM audit_events WHERE action LIKE 'auth.%' ORDER BY pkid"
     )
-    .fetch_one(&pool)
+    .fetch_all(&pool)
     .await
-    .unwrap()
-    .unwrap_or(0);
-    assert_eq!(count, 1);
+    .unwrap();
+    assert_eq!(
+        actions,
+        [
+            "auth.bootstrap_admin",
+            "auth.login",
+            "auth.password_changed",
+            "auth.logout"
+        ]
+    );
 }
 
 #[sqlx::test]
-async fn register_duplicate_email_rerenders_form_with_error(pool: PgPool) {
-    let app = build_router(pool, false).await.unwrap();
-
-    let first = app
-        .clone()
-        .oneshot(post_form(
-            "/register",
-            "email=dup%40example.com&password=correcthorsebatterystaple",
-            None,
-        ))
-        .await
-        .unwrap();
-    assert_eq!(first.status(), StatusCode::SEE_OTHER);
-
-    let second = app
-        .oneshot(post_form(
-            "/register",
-            "email=dup%40example.com&password=another-password",
-            None,
-        ))
-        .await
-        .unwrap();
-
-    assert_eq!(second.status(), StatusCode::OK);
-    assert!(body_string(second).await.contains("already exists"));
+async fn sign_out_needs_the_csrf_token(pool: PgPool) {
+    sam(&pool).await;
+    let mut browser = Browser::new(&pool).await;
+    browser.sign_in("sam", GOOD_PASSWORD).await;
+    let page = browser.post("/logout", &[("csrf_token", "forged")]).await;
+    assert_eq!(page.status, StatusCode::FORBIDDEN);
+    assert_eq!(browser.get("/dashboard").await.status, StatusCode::OK);
 }
 
 #[sqlx::test]
-async fn login_with_wrong_password_rerenders_form_with_error(pool: PgPool) {
-    let app = build_router(pool, false).await.unwrap();
-
-    app.clone()
-        .oneshot(post_form(
-            "/register",
-            "email=person%40example.com&password=correcthorsebatterystaple",
-            None,
-        ))
-        .await
-        .unwrap();
-
-    let response = app
-        .oneshot(post_form(
-            "/login",
-            "email=person%40example.com&password=wrong-password",
-            None,
-        ))
-        .await
-        .unwrap();
-
-    assert_eq!(response.status(), StatusCode::OK);
-    assert!(body_string(response).await.contains("Invalid email or password"));
+async fn a_person_without_grants_sees_no_screens(pool: PgPool) {
+    sam(&pool).await;
+    let mut browser = Browser::new(&pool).await;
+    assert_eq!(
+        browser
+            .sign_in("sam", GOOD_PASSWORD)
+            .await
+            .location
+            .as_deref(),
+        Some("/dashboard")
+    );
+    let page = browser.get("/dashboard").await;
+    assert!(page
+        .body
+        .contains("You don't have access to any screens yet."));
+    assert!(!page.body.contains("(admin)"));
 }
 
 #[sqlx::test]
-async fn login_with_unknown_email_rerenders_form_with_error(pool: PgPool) {
-    let app = build_router(pool, false).await.unwrap();
+async fn a_session_stops_on_the_next_click_once_the_account_stops(pool: PgPool) {
+    let user = sam(&pool).await;
+    let mut browser = Browser::new(&pool).await;
+    browser.sign_in("sam", GOOD_PASSWORD).await;
+    assert_eq!(browser.get("/dashboard").await.status, StatusCode::OK);
 
-    let response = app
-        .oneshot(post_form(
-            "/login",
-            "email=nobody%40example.com&password=whatever",
-            None,
-        ))
+    let mut tx = audit_tx(&pool).await;
+    sqlx::query!("UPDATE users SET locked_at = now() WHERE pkid = $1", user)
+        .execute(&mut *tx)
         .await
         .unwrap();
+    tx.commit().await.unwrap();
 
-    assert_eq!(response.status(), StatusCode::OK);
-    assert!(body_string(response).await.contains("Invalid email or password"));
+    assert_eq!(
+        browser.get("/dashboard").await.location.as_deref(),
+        Some("/login")
+    );
 }
 
 #[sqlx::test]
-async fn logout_without_a_session_still_redirects_to_login(pool: PgPool) {
-    let app = build_router(pool, false).await.unwrap();
+async fn changing_the_password_ends_other_sessions(pool: PgPool) {
+    sam(&pool).await;
+    let mut laptop = Browser::new(&pool).await;
+    let mut phone = Browser::new(&pool).await;
+    laptop.sign_in("sam", GOOD_PASSWORD).await;
+    phone.sign_in("sam", GOOD_PASSWORD).await;
 
-    let response = app
-        .oneshot(Request::builder()
-            .method("POST")
-            .uri("/logout")
-            .body(Body::empty())
-            .unwrap())
-        .await
-        .unwrap();
+    let token = laptop.get("/account/password").await.csrf_token();
+    let new = "copper lantern drifts past seven hills";
+    let page = laptop
+        .post(
+            "/account/password",
+            &[
+                ("current_password", GOOD_PASSWORD),
+                ("new_password", new),
+                ("confirm_password", new),
+                ("csrf_token", &token),
+            ],
+        )
+        .await;
+    assert_eq!(page.location.as_deref(), Some("/dashboard"));
 
-    assert_eq!(response.status(), StatusCode::SEE_OTHER);
-    assert_eq!(redirect_location(&response), "/login");
-}
-
-#[sqlx::test]
-async fn full_register_login_dashboard_logout_flow(pool: PgPool) {
-    let app = build_router(pool, false).await.unwrap();
-
-    // Register.
-    let response = app
-        .clone()
-        .oneshot(post_form(
-            "/register",
-            "email=flow%40example.com&password=correcthorsebatterystaple",
-            None,
-        ))
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::SEE_OTHER);
-    assert_eq!(redirect_location(&response), "/login");
-
-    // Dashboard is still locked before logging in.
-    let response = app.clone().oneshot(get("/dashboard", None)).await.unwrap();
-    assert_eq!(response.status(), StatusCode::TEMPORARY_REDIRECT);
-
-    // Log in.
-    let response = app
-        .clone()
-        .oneshot(post_form(
-            "/login",
-            "email=flow%40example.com&password=correcthorsebatterystaple",
-            None,
-        ))
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::SEE_OTHER);
-    assert_eq!(redirect_location(&response), "/dashboard");
-    let cookie = session_cookie(&response).expect("login should set a session cookie");
-
-    // Dashboard now shows the logged-in user's email.
-    let response = app
-        .clone()
-        .oneshot(get("/dashboard", Some(&cookie)))
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let body = body_string(response).await;
-    assert!(body.contains("flow@example.com"));
-
-    // Log out.
-    let response = app
-        .clone()
-        .oneshot(post_form("/logout", "", Some(&cookie)))
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::SEE_OTHER);
-    assert_eq!(redirect_location(&response), "/login");
-
-    // Dashboard is locked again with the same (now logged-out) cookie.
-    let response = app
-        .oneshot(get("/dashboard", Some(&cookie)))
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::TEMPORARY_REDIRECT);
+    assert_eq!(laptop.get("/dashboard").await.status, StatusCode::OK);
+    assert_eq!(
+        phone.get("/dashboard").await.location.as_deref(),
+        Some("/login")
+    );
 }

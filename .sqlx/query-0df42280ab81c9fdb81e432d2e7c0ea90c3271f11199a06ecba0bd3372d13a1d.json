@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE groups SET name = 'Video editors' WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0df42280ab81c9fdb81e432d2e7c0ea90c3271f11199a06ecba0bd3372d13a1d"
+}

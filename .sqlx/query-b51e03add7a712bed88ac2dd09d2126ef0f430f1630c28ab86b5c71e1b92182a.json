@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE system_roles SET ends_at = now() + interval '1 hour' WHERE user_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b51e03add7a712bed88ac2dd09d2126ef0f430f1630c28ab86b5c71e1b92182a"
+}

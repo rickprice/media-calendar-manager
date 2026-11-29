@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO audit_events\n             (actor_user_id, action, object_type, object_id, changes, ip_address, user_agent, request_id)\n         VALUES ($1, $2, CASE WHEN $3::uuid IS NULL THEN NULL ELSE 'users' END, $3, $4,\n                 nullif($5, '')::inet, $6, $7)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Jsonb",
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5a433132be99a18cdbc3569b35efd1bf30bae959c962b362d5dd734eece1d27e"
+}

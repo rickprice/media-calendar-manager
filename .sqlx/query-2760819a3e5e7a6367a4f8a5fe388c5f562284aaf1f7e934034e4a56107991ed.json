@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users SET ended_at = now() + interval '1 hour' WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2760819a3e5e7a6367a4f8a5fe388c5f562284aaf1f7e934034e4a56107991ed"
+}
