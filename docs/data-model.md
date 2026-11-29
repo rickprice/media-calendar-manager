@@ -4,7 +4,7 @@ Nov 27, 2026 · @Frederick Price
 
 ## Summary
 
-The app runs one company's video production. Each company gets its own installation and database, so nothing can leak between companies. The company has one or more **content calendars**; each calendar holds **channels** and series; every video belongs to a **series**, breaks into **segments**, and tracks its **assets** until it is **published** on one or more platforms. People sit in **groups**, and each group gets a **role** on a whole calendar or on one channel, which sets edit, read or none for each type of object from there down. Every change and sign-in is written to an **audit log**. Each video is planned around its release on its series' lead channel, and backwards from when it must be uploaded, so moving the release moves everything tied to it. Times are stored in UTC and shown in each person's own time zone, except a video's release: it is kept as a clock time on its lead channel, so a daylight saving change can't move it. That is 39 content tables (11 of them for templates), 7 access tables, 10 small lookup and workflow tables and 1 audit table beside the existing `users` table.
+The app runs one company's video production. Each company gets its own installation and database, so nothing can leak between companies. The company has one or more **content calendars**; each calendar holds **channels** and series; every video belongs to a **series**, breaks into **segments**, and tracks its **assets** until it is **published** on one or more platforms. People sit in **groups**, and each group gets a **role** on a whole calendar or on one channel, which sets edit, read or none for each type of object from there down. Every change and sign-in is written to an **audit log**. Each video is planned around its release on its series' primary channel, and backwards from when it must be uploaded, so moving the release moves everything tied to it. Times are stored in UTC and shown in each person's own time zone, except a video's release: it is kept as a clock time on its primary channel, so a daylight saving change can't move it. That is 39 content tables (11 of them for templates), 7 access tables, 10 small lookup and workflow tables and 1 audit table beside the existing `users` table.
 
 How to read this draft:
 
@@ -21,9 +21,9 @@ These are the terms the app will use in its screens and its code. The last colum
 | Term | Meaning | In the app |
 | --- | --- | --- |
 | Content calendar | The dated plan of what gets made and published, and when. Also called an editorial calendar. | calendars: the top of the access tree, shown as a month/week view of publish dates and milestones |
-| Channel | One destination account on one platform, such as a YouTube channel or a Facebook Page. Each has a time zone, in which its release times are set, and an upload lead: how long before going live a video must be uploaded there. | `channels` |
+| Channel | One destination account on one platform, such as a YouTube channel or a Facebook Page. Each has a time zone, in which its release times are set, and an upload lead: how long before going live a video must be uploaded there. A channel is either a primary, where series release, or a follower of one primary: it gets every video of that primary's series a fixed delay later (zero means at the same moment). | `channels` |
 | Platform | The service a channel lives on: YouTube, Facebook, and later others. | `channels.platform` |
-| Series | A named, recurring run of videos with a shared format, such as a weekly show. Its lead channel is where releases are planned, in that channel's time zone; each other channel follows on its own fixed delay. | `series` |
+| Series | A named, recurring run of videos with a shared format, such as a weekly show. It belongs to a primary channel, where its releases are planned in that channel's time zone; the primary's follower channels carry it on their own delays. | `series` |
 | Cadence | When a series releases: a cycle (a week, two weeks, a month) with one or more release times in it, such as Tuesdays and Thursdays at 10:00. Used to lay out slots. | `series_cadences, cadence_times` |
 | Slot | A planned episode created ahead of time from the cadence, holding its place on the calendar until its idea is filled in. A slot is an ordinary video in the Pitch stage, with a release date that can be moved; one slot is always one video. | `videos` |
 | Video | One finished piece of content. An *episode* is a video in a series. Every video belongs to a series; loose one-off videos go in a catch-all series such as "One-offs". | `videos` |
@@ -41,7 +41,7 @@ These are the terms the app will use in its screens and its code. The last colum
 | Package template | A kit list for a kind of job, such as Interview kit: models and how many, never serial numbers. Video templates can bring kits along. The same gear can be packed by many templates. | `package_templates, package_template_items` |
 | Package | One crate packed for one appointment: what it needs (copied from a template) and the tagged items and counted consumables actually in it. Ticked off on screen as it is packed, and prints as a checklist. An item can't be in two packages at overlapping times. | `packages, package_needs, package_items`, package\_supplies |
 | Kit | A real, persistent crate (Interview kit A) that keeps its gear between jobs and names the kit list it should hold. The crate is itself a tagged item, and the kit is whatever is inside it now. Booking a kit packs the crate and everything in it for an appointment. | `kits, kit_bookings` |
-| Release (T-0) and finish | The release is the moment a video goes live on its series' lead channel: the date the whole plan aims at. It is stored as that channel's local date and clock time, such as 10:00 in Toronto, so it stays at 10:00 when the clocks change. Every video has one, even a pitch, and other channels go live a set time after it (T-plus). The finish is when the video must be done: uploaded in time for every channel it goes to (each channel's go-live minus its upload lead). It is worked out, not stored, and milestones, asset needs and stage deadlines count back from it (T-minus), so moving the release moves the whole plan. | `videos.release_local`, `planned_videos.finish_at` |
+| Release (T-0) and finish | The release is the moment a video goes live on its series' primary channel: the date the whole plan aims at. It is stored as that channel's local date and clock time, such as 10:00 in Toronto, so it stays at 10:00 when the clocks change. Every video has one, even a pitch, and follower channels go live their set delay after it (T-plus). The finish is when the video must be done: uploaded in time for every channel it goes to (each channel's go-live minus its upload lead). It is worked out, not stored, and milestones, asset needs and stage deadlines count back from it (T-minus), so moving the release moves the whole plan. | `videos.release_local`, `planned_videos.finish_at` |
 | Template | A reusable starting point. A video template holds format, brief, script, a rundown of library segments, the assets it always uses, milestones timed before finish and publishing defaults per channel. Segment templates (a standard intro, a sponsor read) and series templates work the same way. Saved from an existing item or built by hand; a template can never be published itself. | `video_templates` and its child tables |
 | Workflow | A named, versioned set of stages, deadlines and allowed steps for one type of item, such as Standard or Short. Picked from a list when an item is created. A published version never changes; a change is a new version. | `workflows` |
 
@@ -221,7 +221,7 @@ workflow = { path = "crates/workflow" }
 
 ## Proposed Postgres schema
 
-Seventy-two tables: forty-five for content (eleven of them templates) with `calendars` at the top and `videos` at the centre, nine for access, fifteen small lookup and workflow tables, two for saved list views, and one append-only audit log. No table names a company: each company has its own installation and database, and its name and home time zone are settings. The calendar is drawn from one stored plan date, `videos.release_local`: go-live times count forward from it, the finish is worked out from it in `planned_videos`, and milestones, asset needs and stage deadlines count back from the finish, all worked out by the `calendar_entries` view.
+Seventy-one tables: forty-four for content (eleven of them templates) with `calendars` at the top and `videos` at the centre, nine for access, fifteen small lookup and workflow tables, two for saved list views, and one append-only audit log. No table names a company: each company has its own installation and database, and its name and home time zone are settings. The calendar is drawn from one stored plan date, `videos.release_local`: go-live times count forward from it, the finish is worked out from it in `planned_videos`, and milestones, asset needs and stage deadlines count back from the finish, all worked out by the `calendar_entries` view.
 
 **Design rule: the database must not be able to hold data that makes no sense.** Wherever possible the structure itself rules a bad state out: required links instead of optional ones, separate tables instead of a column that means "one of two things", composite foreign keys so related rows must share a calendar or company, and CHECK, UNIQUE and exclusion constraints for everything else. A trigger is used only when a rule truly cannot be written that way; today that is the audit log, the no-delete guard, the check that a state change follows its workflow, the freeze that stops a published workflow version from changing, and the check that only Ready gear is packed. App code and screens may get more complex to keep admins' lives easy, but they never replace a database rule. They only add friendly checks in front of it.
 
@@ -273,10 +273,11 @@ This is a sketch for review, not a migration. If you approve it, it would become
 --    The company's name and home time zone are instance settings, not rows.
 --  * Every date and time is TIMESTAMPTZ (stored as UTC) and shown in the viewer's own time
 --    zone; there are no DATE columns. The one exception is a video's release: a clock time on
---    its lead channel (TIMESTAMP), turned into UTC with the channel's zone. Periods are half-open [start, end): end is the first
---    moment the thing no longer applies, and NULL means open-ended.
---  * Each video stores one plan date: its release on its series' lead channel (release_local,
---    T-0). Other channels go live a set time after it; the finish (when it must be done,
+--    its primary channel (TIMESTAMP), turned into UTC with that channel's zone. Periods are
+--    half-open [start, end): end is the first moment the thing no longer applies, and NULL
+--    means open-ended.
+--  * Each video stores one plan date: its release on its series' primary channel (release_local,
+--    T-0). Follower channels go live a set time after it; the finish (when it must be done,
 --    uploaded ahead of each channel's release) and every T-minus are worked out from it in
 --    planned_videos, so moving release_local moves everything and nothing falls out of step.
 --  * States and kinds live in small lookup tables; rows store the lookup's pkid.
@@ -730,9 +731,23 @@ CREATE TABLE channels (
     time_zone_id UUID NOT NULL REFERENCES time_zones(pkid),  -- its go-live clock times are here
     upload_lead  INTERVAL NOT NULL DEFAULT INTERVAL '0'      -- must be uploaded this long before
                  CHECK (upload_lead >= INTERVAL '0'),        -- it goes live here ('2 days')
+    -- A channel is a primary (series release on it) or a follower of one primary on the same
+    -- calendar: it gets every video of that primary's series, a fixed delay after the release.
+    follows_channel_id UUID,                -- NULL = a primary channel
+    follow_delay INTERVAL CHECK (follow_delay >= INTERVAL '0'),  -- '1 day'; '0' = same moment
+    primary_channel_id UUID NOT NULL GENERATED ALWAYS AS (COALESCE(follows_channel_id, pkid)) STORED,
+    is_primary   BOOLEAN NOT NULL GENERATED ALWAYS AS (follows_channel_id IS NULL) STORED,
+    primary_only BOOLEAN NOT NULL DEFAULT TRUE CHECK (primary_only),  -- the FK below targets primaries
     created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     archived_at  TIMESTAMPTZ,
-    UNIQUE (pkid, calendar_id)
+    CHECK ((follows_channel_id IS NULL) = (follow_delay IS NULL)),  -- a follower has a delay
+    UNIQUE (pkid, calendar_id),
+    UNIQUE (pkid, calendar_id, is_primary),   -- target: "a primary channel on this calendar"
+    UNIQUE (pkid, primary_channel_id),        -- target: "a channel in this primary's group"
+    -- Followers follow a primary only, so there are no chains, and a primary with followers
+    -- cannot itself become a follower.
+    FOREIGN KEY (follows_channel_id, calendar_id, primary_only)
+        REFERENCES channels (pkid, calendar_id, is_primary)
 );
 CREATE UNIQUE INDEX ON channels (calendar_id, lower(name)) WHERE archived_at IS NULL;  -- no twin channels
 
@@ -770,13 +785,15 @@ CREATE TABLE series (
     calendar_id  UUID NOT NULL REFERENCES calendars(pkid),
     title        TEXT NOT NULL,
     description  TEXT,
-    lead_channel_id UUID NOT NULL,          -- releases are planned here, in its time zone;
-                                            -- other channels follow on a delay
+    primary_channel_id UUID NOT NULL,       -- releases are planned here, in its time zone;
+                                            -- its follower channels go out on their delays
+    primary_only BOOLEAN NOT NULL DEFAULT TRUE CHECK (primary_only),
     created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     archived_at  TIMESTAMPTZ,
     UNIQUE (pkid, calendar_id),
-    UNIQUE (pkid, calendar_id, lead_channel_id),     -- target for series_channel_delays
-    FOREIGN KEY (lead_channel_id, calendar_id) REFERENCES channels (pkid, calendar_id)
+    UNIQUE (pkid, calendar_id, primary_channel_id),  -- target for videos' copy
+    FOREIGN KEY (primary_channel_id, calendar_id, primary_only)
+        REFERENCES channels (pkid, calendar_id, is_primary)       -- a primary channel only
 );
 CREATE UNIQUE INDEX ON series (calendar_id, lower(title)) WHERE archived_at IS NULL;   -- no twin series
 
@@ -789,7 +806,7 @@ CREATE TABLE series_cadences (
     series_id    UUID NOT NULL UNIQUE REFERENCES series(pkid),   -- at most one per series
     cycle        INTERVAL NOT NULL CHECK (cycle > INTERVAL '0'), -- '7 days', '14 days', '1 month'
     starts_at    TIMESTAMPTZ NOT NULL,     -- start of the first cycle, e.g. a Monday 00:00;
-                                           -- cycles follow the lead channel's clock, so 10:00
+                                           -- cycles follow the primary channel's clock, so 10:00
                                            -- stays 10:00 across daylight saving
     UNIQUE (pkid, cycle)
 );
@@ -820,14 +837,17 @@ CREATE TABLE videos (
     state_id          UUID NOT NULL REFERENCES workflow_states(pkid),
     brief             TEXT,                -- the pitch; a pitch is a video in the 'Pitch' state
     script            TEXT,
-    release_local     TIMESTAMP NOT NULL,  -- T-0: the clock time it goes live on the series' lead
-                                         -- channel, in that channel's zone, so 10:00 stays 10:00
+    release_local     TIMESTAMP NOT NULL,  -- T-0: the clock time it goes live on the series'
+                                         -- primary channel, in that channel's zone, so 10:00 stays 10:00
                                          -- across daylight saving. For a pitch, when it would.
     created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     archived_at       TIMESTAMPTZ,
     UNIQUE (pkid, calendar_id),
-    FOREIGN KEY (series_id, calendar_id) REFERENCES series (pkid, calendar_id),  -- series on same calendar
+    primary_channel_id UUID NOT NULL,      -- copy of the series' primary channel
+    FOREIGN KEY (series_id, calendar_id, primary_channel_id)     -- series on same calendar
+        REFERENCES series (pkid, calendar_id, primary_channel_id) ON UPDATE CASCADE,
+    UNIQUE (pkid, calendar_id, primary_channel_id),  -- target for publications' copy
     FOREIGN KEY (workflow_id, workflow_kind) REFERENCES workflows (pkid, kind),
     FOREIGN KEY (workflow_id, state_id)      REFERENCES workflow_state_usage (workflow_id, state_id)
 );
@@ -928,10 +948,14 @@ CREATE TABLE publications (
     tags          TEXT[] NOT NULL DEFAULT '{}',
     published_at  TIMESTAMPTZ,             -- what actually happened; fixed once set
     platform_url  TEXT,
+    primary_channel_id UUID NOT NULL,       -- copy of the video's primary channel
     archived_at   TIMESTAMPTZ,
     UNIQUE (video_id, channel_id),          -- one publication per video per channel
-    FOREIGN KEY (video_id, calendar_id)   REFERENCES videos   (pkid, calendar_id),   -- channel and video
-    FOREIGN KEY (channel_id, calendar_id) REFERENCES channels (pkid, calendar_id),   -- share a calendar
+    FOREIGN KEY (video_id, calendar_id, primary_channel_id)        -- channel and video share a
+        REFERENCES videos (pkid, calendar_id, primary_channel_id) ON UPDATE CASCADE,  -- calendar,
+    FOREIGN KEY (channel_id, calendar_id) REFERENCES channels (pkid, calendar_id),
+    FOREIGN KEY (channel_id, primary_channel_id)   -- and the channel is the primary or one of its
+        REFERENCES channels (pkid, primary_channel_id),                          -- followers
     FOREIGN KEY (workflow_id, workflow_kind) REFERENCES workflows (pkid, kind),
     FOREIGN KEY (workflow_id, state_id)      REFERENCES workflow_state_usage (workflow_id, state_id)
 );
@@ -1225,6 +1249,12 @@ CREATE TABLE package_items (
 );
 CREATE UNIQUE INDEX ON package_items (package_id, item_id) WHERE archived_at IS NULL;
 
+
+```
+
+The schema continues: kits, auditors, shoot needs, saved list views, templates, the no-delete guard, workflow triggers, views and indexes.
+
+```sql
 -- Consumables are counted lines on the checklist ('AA battery: 4'), ticked as they go in. They
 -- are used up, so they are not checked back in; the crate goes to Needs restocking instead.
 CREATE TABLE package_supplies (
@@ -1271,32 +1301,6 @@ CREATE TABLE kit_bookings (
     package_id UUID NOT NULL UNIQUE REFERENCES packages(pkid),   -- a package is one kit at most
     kit_id     UUID NOT NULL REFERENCES kits(pkid)
 );
-
-
-```
-
-The schema continues: shoot needs, saved list views, templates, the no-delete guard, workflow triggers, views and indexes.
-
-```sql
--- ===== Follower channels: one delay per channel per series =====
--- A series releases on its lead channel at each video's release_local (T-0). Every other
--- channel goes live a fixed delay after it, counted on the lead channel's clock, the same for
--- every episode, so no channel holds a date of its own and none can drift. No row means no delay. The lead channel never has a delay: the
--- copy of the series' lead (kept equal by ON UPDATE CASCADE) lets a CHECK refuse it.
-CREATE TABLE series_channel_delays (
-    pkid            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    series_id       UUID NOT NULL,
-    calendar_id     UUID NOT NULL,
-    lead_channel_id UUID NOT NULL,          -- copy of the series' lead channel
-    channel_id      UUID NOT NULL,
-    delay           INTERVAL NOT NULL CHECK (delay >= INTERVAL '0'),   -- '1 day', '2 hours'
-    archived_at     TIMESTAMPTZ,
-    FOREIGN KEY (series_id, calendar_id, lead_channel_id)
-        REFERENCES series (pkid, calendar_id, lead_channel_id) ON UPDATE CASCADE,
-    FOREIGN KEY (channel_id, calendar_id) REFERENCES channels (pkid, calendar_id),
-    CHECK (archived_at IS NOT NULL OR channel_id <> lead_channel_id)  -- the lead follows nobody
-);
-CREATE UNIQUE INDEX ON series_channel_delays (series_id, channel_id) WHERE archived_at IS NULL;
 
 -- ===== Auditors: which calendars each one sees =====
 -- An auditor views every calendar screen and that calendar's history on the calendars listed
@@ -1674,7 +1678,6 @@ BEGIN
                              'equipment_contents', 'package_supplies', 'storage_locations',
                              'workflow_subtypes', 'workflow_subtype_usage', 'shoot_needs', 'rental_items',
                              'list_views', 'list_view_filters', 'auditor_calendars', 'vendors',
-                             'series_channel_delays',
                              'package_templates', 'package_template_items', 'packages',
                              'package_needs', 'package_items', 'video_kits', 'video_template_kits',
                              'kits', 'kit_bookings',
@@ -1818,28 +1821,25 @@ CREATE TRIGGER gear_ready BEFORE INSERT OR UPDATE OF archived_at ON package_item
     FOR EACH ROW EXECUTE FUNCTION check_gear_ready();
 
 -- ===== Each channel's times, and a video's finish, worked out from its release =====
--- A channel goes live at the release plus the series' delay for it (none for the lead), and the
--- video must be uploaded there its upload lead before that. Both are counted on the lead
+-- A channel goes live at the release plus its follow delay (none for the primary), and the
+-- video must be uploaded there its upload lead before that. Both are counted on the primary
 -- channel's clock, then turned into UTC with its zone, so a day keeps the clock time across
--- daylight saving and no channel ever goes live before the lead. Nothing here is stored.
+-- daylight saving and no follower ever goes live before its primary. Nothing here is stored.
 CREATE VIEW publication_times AS
 SELECT p.pkid AS publication_id, p.video_id, p.calendar_id, p.channel_id, ch.name AS channel,
        p.state_id, p.archived_at,
-       (v.release_local + COALESCE(d.delay, INTERVAL '0')) AT TIME ZONE tz.code AS go_live_at,
-       (v.release_local + COALESCE(d.delay, INTERVAL '0') - ch.upload_lead)
+       (v.release_local + COALESCE(ch.follow_delay, INTERVAL '0')) AT TIME ZONE tz.code AS go_live_at,
+       (v.release_local + COALESCE(ch.follow_delay, INTERVAL '0') - ch.upload_lead)
            AT TIME ZONE tz.code AS upload_by
   FROM publications p
   JOIN videos v      ON v.pkid = p.video_id
   JOIN channels ch   ON ch.pkid = p.channel_id
-  JOIN series s      ON s.pkid = v.series_id
-  JOIN channels lc   ON lc.pkid = s.lead_channel_id
-  JOIN time_zones tz ON tz.pkid = lc.time_zone_id
-  LEFT JOIN series_channel_delays d ON d.series_id = v.series_id AND d.channel_id = p.channel_id
-                                   AND d.archived_at IS NULL;
+  JOIN channels pc   ON pc.pkid = p.primary_channel_id
+  JOIN time_zones tz ON tz.pkid = pc.time_zone_id;
 
 -- A video is finished when it is uploaded on every channel it goes to: the earliest upload time
 -- over the publications not skipped or removed. With none, it is the release itself. Every
--- T-minus counts back from it. release_at is the release in UTC, from the lead channel's zone.
+-- T-minus counts back from it. release_at is the release in UTC, from the primary's zone.
 CREATE VIEW planned_videos AS
 SELECT v.*, r.release_at,
        COALESCE((SELECT min(pt.upload_by)
@@ -1849,9 +1849,8 @@ SELECT v.*, r.release_at,
                     AND ws.code NOT IN ('not_needed', 'removed')),
                 r.release_at) AS finish_at
   FROM videos v
-  JOIN series s      ON s.pkid = v.series_id
-  JOIN channels lc   ON lc.pkid = s.lead_channel_id
-  JOIN time_zones tz ON tz.pkid = lc.time_zone_id
+  JOIN channels pc   ON pc.pkid = v.primary_channel_id
+  JOIN time_zones tz ON tz.pkid = pc.time_zone_id
  CROSS JOIN LATERAL (SELECT v.release_local AT TIME ZONE tz.code AS release_at) r;
 
 -- ===== Calendar dates, worked out from each video's release =====
@@ -2117,7 +2116,7 @@ CREATE INDEX ON equipment_contents (container_id);
 CREATE INDEX ON equipment_items (storage_location_id);
 CREATE INDEX ON rental_items (need_id);
 CREATE INDEX ON auditor_calendars (system_role_id);
-CREATE INDEX ON series_channel_delays (channel_id);
+CREATE INDEX ON channels (follows_channel_id) WHERE follows_channel_id IS NOT NULL;
 CREATE INDEX ON shoot_needs (vendor_id) WHERE vendor_id IS NOT NULL;
 ```
 
@@ -2164,11 +2163,11 @@ SELECT v.pkid, v.working_title, s.title, sa.notes,
 
 ### Planning around the release
 
-Every video has one stored plan date, its **release** (`release_local`, T-0): the moment it goes live on its series' **lead channel**, kept as a local date and clock time in that channel's time zone. UTC is worked out from it when needed, the way calendar apps store a recurring meeting, so a 10:00 release stays at 10:00 across daylight saving, and if a country changes its clock rules the release follows the new rules. It is the date the whole plan aims at. Each channel also has an **upload lead**, how long before going live the video must be uploaded there (YouTube 2 days, say), so the video's **finish** is the earliest upload deadline over the channels it goes to. The `planned_videos` view works it out; nothing else is stored, and everything on the calendar is counted from these two moments.
+Every video has one stored plan date, its **release** (`release_local`, T-0): the moment it goes live on its series' **primary channel**, kept as a local date and clock time in that channel's time zone. UTC is worked out from it when needed, the way calendar apps store a recurring meeting, so a 10:00 release stays at 10:00 across daylight saving, and if a country changes its clock rules the release follows the new rules. It is the date the whole plan aims at. Each channel also has an **upload lead**, how long before going live the video must be uploaded there (YouTube 2 days, say), so the video's **finish** is the earliest upload deadline over the channels it goes to. The `planned_videos` view works it out; nothing else is stored, and everything on the calendar is counted from these two moments.
 
 - **Milestones count back.** A milestone stores how long before finish it is due, such as "Script locked, 10 days before". Its date on screen is the finish date minus that.
 - **Assets count back from each use.** A video or segment that uses an asset says how long before finish it needs it. An asset shared by several videos is needed by the earliest of those moments, which the Where used report shows.
-- **Go-live counts forward.** Each follower channel of a series has one delay after the release (series\_channel\_delays), the same for every episode, so the lead channel goes out at the release and Facebook, say, a day later. No channel stores a date of its own, so a series stays in step across its channels with nothing to sync; to release one episode at another time, move its release. The delay is counted in the lead channel's time zone, so "a day later" keeps the lead's clock time; a channel in another zone can be an hour off around a clock change.
+- **Go-live counts forward.** Each follower channel has one delay after its primary's releases (channels.follow\_delay), the same for every episode of every series on that primary, so the primary goes out at the release and Facebook, say, a day later. No channel stores a date of its own, so a series stays in step across its channels with nothing to sync; to release one episode at another time, move its release. The delay is counted on the primary channel's clock, so "a day later" keeps its clock time even across a clock change (23 or 25 hours); a follower in another zone can be an hour off its usual local time for a few weeks a year. A video can be published only on its primary and that primary's followers, and a follower cannot follow another follower.
 - **Move the release and everything moves.** No other plan date is stored, so nothing can be left behind. The `calendar_entries` view works out the dates for the calendar, including each channel's upload deadline. Uploading is the finish line: a publication moves to Scheduled (the Uploaded step) once it is on the platform and set to go live, and one still in Draft by its channel's upload deadline shows on the problems report.
 - **What happened stays put.** A milestone's done time and a publication's published time are facts and never move.
 - **Even a pitch has a release date.** It means "if we make this, when would it go out", which also shows how soon a decision is needed.
@@ -2179,21 +2178,21 @@ Fixed appointments, such as a shoot booked with a guest, are the exception: they
 
 ### Series cadence and slots
 
-A series can have a **cadence**: a cycle, such as a week, two weeks or a month, with one or more release times in it. "Weekly on Tuesday at 10:00" is one time in a 7-day cycle, "Tuesdays and Thursdays at 10:00" is two, and "every other Friday" is one time in a 14-day cycle. The cadence runs in the time zone of the series' lead channel, so 10:00 there stays 10:00 when the clocks change. When you create a series, or later, you ask for a number of **slots**, say 10, 20 or 30, and the app creates that many videos straight away: "Episode 1", "Episode 2" and so on, each in the Pitch stage with its release at the next release time. A slot is not a new kind of thing. It is an ordinary video, so it has a release date from the start, its stages and milestones count back from it, and it shows on the calendar at once.
+A series can have a **cadence**: a cycle, such as a week, two weeks or a month, with one or more release times in it. "Weekly on Tuesday at 10:00" is one time in a 7-day cycle, "Tuesdays and Thursdays at 10:00" is two, and "every other Friday" is one time in a 14-day cycle. The cadence runs in the time zone of the series' primary channel, so 10:00 there stays 10:00 when the clocks change. When you create a series, or later, you ask for a number of **slots**, say 10, 20 or 30, and the app creates that many videos straight away: "Episode 1", "Episode 2" and so on, each in the Pitch stage with its release at the next release time. A slot is not a new kind of thing. It is an ordinary video, so it has a release date from the start, its stages and milestones count back from it, and it shows on the calendar at once.
 
 After that the slots are just rows. Moving one episode's release moves only that episode and everything tied to it; the screen also offers "move this and every later episode" for when the whole run slips (guess). Changing the cadence never rewrites existing slots; it only sets the dates of slots added later. A series template carries a default number of slots; the wizard asks for the cadence.
 
 ```sql
--- Lays out clock times on the lead channel (cycle start in its zone, plus whole cycles and offsets),
+-- Lays out clock times on the primary channel (cycle start in its zone, plus whole cycles and offsets),
 -- so 10:00 stays 10:00 when the clocks change. Adds $4 slots to series $1, using format $2 and workflow $5
 -- (both from the chosen video template), at the first release times on or after $3.
 INSERT INTO videos (calendar_id, series_id, episode_number, working_title,
-                    format_id, workflow_id, state_id, release_local)
+                    format_id, workflow_id, state_id, release_local, primary_channel_id)
 SELECT s.calendar_id, s.pkid, x.n, 'Episode ' || x.n, $2, $5,
        (SELECT state_id FROM workflow_state_usage WHERE workflow_id = $5 AND is_initial),
-       x.release_local
+       x.release_local, s.primary_channel_id
   FROM series s
-  JOIN channels lc   ON lc.pkid = s.lead_channel_id
+  JOIN channels lc   ON lc.pkid = s.primary_channel_id
   JOIN time_zones tz ON tz.pkid = lc.time_zone_id
   CROSS JOIN LATERAL (
       SELECT f.release_local,
@@ -2582,7 +2581,7 @@ Rule 4 in the repo's CLAUDE.md says every query must filter by `user_id`. Shared
    Auditors only ever view, and are never admins at the same time.
    "Current" always means valid at now(). Store every date and time as TIMESTAMPTZ
    (UTC), never DATE, and show it in the viewer's own time zone. The one exception is
-   `videos.release_local`: a TIMESTAMP clock time on the series' lead channel, turned into UTC
+   `videos.release_local`: a TIMESTAMP clock time on the series' primary channel, turned into UTC
    with that channel's zone (`planned_videos`, `publication_times`).
    **No deletes:** Never write `DELETE` for app data. Hide things by setting `archived_at`
    (who did it is in the audit log); end people and their roles with an end date. Normal pages filter
@@ -2611,6 +2610,9 @@ Rule 4 in the repo's CLAUDE.md says every query must filter by `user_id`. Shared
    Keep one table per overall type; split a type with workflow subtypes (`workflow_subtype`),
    never with a new table per subtype.
    Change states only through the crate's API plus the app's own `sqlx::query!` UPDATE.
+10. **Time tests:** Code that works out times (releases, follower delays, upload leads, cadence
+   slots) has unit tests, run against Postgres with `sqlx::test`, for daylight saving changes,
+   local times that don't exist or happen twice, follower delays, upload leads and zone changes.
 ```
 
 I would put the access check in one helper (for example `require_access(&auth, Screen::Videos, Permission::Modify, calendar_id)` returning `AppError::Forbidden`), so handlers cannot each re-invent it.
@@ -2628,7 +2630,7 @@ These rules come from the data model and will surprise people unless the help pa
 - **Times are shown in your own time zone.** Your admin sets a starting zone when creating your account; change it any time under your settings. Every date has a time too, so a due date can be 8:00 AM on the day something must be ready, and it appears in your own zone.
 
 * **A pitch is just a video at its first stage.** Write the brief, give it a rough release date, and green-light it when it is approved; it keeps all its history. A turned-down pitch moves to Dropped.
-* **Dates follow the release.** Set the release on the series' lead channel, in its local time; each other channel goes live its own set delay later, set once on the series. The finish is when the video must be uploaded for every channel (each channel's upload lead counts back from its go-live), and milestones, asset needs and stage deadlines count back from it. Change a video's release and all of them move with it. Done and published times never move.
+* **Dates follow the release.** Set the release on the series' primary channel, in its local time; each follower channel goes live its own set delay later, set once on the channel. The finish is when the video must be uploaded for every channel (each channel's upload lead counts back from its go-live), and milestones, asset needs and stage deadlines count back from it. Change a video's release and all of them move with it. Done and published times never move.
 * **Only allowed steps are offered.** The buttons on an item show the steps your company's workflow allows from where it is now. An admin can change the workflow.
 
 - **Slots are real episodes.** Creating a series with 20 slots creates 20 videos with dates from the cadence. Move any of them when life happens; moving one doesn't move the others unless you choose "this and every later episode".
@@ -2658,10 +2660,10 @@ This design goes in as PR 1, with no code. The build then comes in eight stages,
 2. **The CRUD toolkit, proven on admin screens.** The shared trait and handlers, the one write helper (access, audit transaction, CSRF), list screens with saved views, safe filters and sorting, CSV and Excel export, and the `markdown()` helper with checklists, Mermaid and SVG. It is proven by building the admin screens on it: users, groups, roles, grants, and the Activity page for the audit log.
 3. **The workflow crate.** `crates/workflow` with its tables, subtypes, the step and frozen-version triggers, `workflow_attach`, the Rust API and the Workflows screen for building, copying and publishing versions. Tested on its own with a test kind, before any app table uses it.
 4. **Calendars and videos.** Calendars, channels, series, videos, segments and milestones, with the video and segment workflows and their stage deadlines, the `calendar_entries` view and the calendar screen. The problems report starts here with the video rows (late stages, overdue milestones); later stages add their own rows to it.
-5. **Assets and publishing.** Assets and their links to videos and segments, publications per channel with skip, go-live times and upload deadlines (until this stage a video's finish is its release), and their workflows.
+5. **Assets and publishing.** Assets and their links to videos and segments, publications per channel with skip, go-live times and upload deadlines (until this stage a video's finish is its release), and their workflows. Before the stage is done, the release-time code has unit tests, run against a real Postgres with sqlx::test, for: a release on each side of a daylight saving change; a local time that does not exist (spring forward) and one that happens twice (fall back); follower delays, including a zero delay and a one-day delay across a clock change (23 or 25 hours); upload leads on the primary and its followers, and the finish when channels are skipped; a channel's time zone or delay changing, and a zone whose clock rules change; and the refusals (a follower of a follower, a series on a follower, a publication outside its primary's group).
 6. **Shoots.** Appointments, rooms and studios, crews and people with no double booking, My appointments, and shoot needs with their subtypes and T-minus stages (food, rentals, permits and the rest), with the vendor list.
 7. **Gear.** Equipment kinds, models and items with asset tags, storage locations, kits and packing, check-out and check-in, damage and repair, and rented items on a rental need. Adds the gear rows to the problems report.
-8. **Templates.** Video, segment, series and package templates, and the series wizard that creates a run of episodes from them.
+8. **Templates.** Video, segment, series and package templates, and the series wizard that creates a run of episodes from them. Its unit tests lay out slots across a daylight saving change and check each keeps its clock time.
 
 Why this order: every screen needs the access check and the audit log, so they come first; every screen after stage 2 is built with the toolkit, so it comes next and is proven on screens that are simple but security-heavy. The workflow crate comes before any table that is attached to it. Templates come last because they copy from almost everything else.
 

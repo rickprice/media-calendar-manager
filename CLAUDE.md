@@ -22,7 +22,7 @@
    Auditors only ever view, and are never admins at the same time.
    "Current" always means valid at now(). Store every date and time as TIMESTAMPTZ
    (UTC), never DATE, and show it in the viewer's own time zone. The one exception is
-   `videos.release_local`: a TIMESTAMP clock time on the series' lead channel, turned into UTC
+   `videos.release_local`: a TIMESTAMP clock time on the series' primary channel, turned into UTC
    with that channel's zone (`planned_videos`, `publication_times`).
    **No deletes:** Never write `DELETE` for app data. Hide things by setting `archived_at`
    (who did it is in the audit log); end people and their roles with an end date. Normal pages filter
@@ -52,3 +52,6 @@
    Keep one table per overall type; split a type with workflow subtypes (`workflow_subtype`),
    never with a new table per subtype.
    Change states only through the crate's API plus the app's own `sqlx::query!` UPDATE.
+10. **Time tests:** Code that works out times (releases, follower delays, upload leads, cadence
+   slots) has unit tests, run against Postgres with `sqlx::test`, for daylight saving changes,
+   local times that don't exist or happen twice, follower delays, upload leads and zone changes.
