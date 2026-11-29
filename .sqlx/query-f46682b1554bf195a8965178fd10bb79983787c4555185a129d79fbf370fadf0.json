@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO groups (name, archived_at) VALUES ('Editors', now())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "f46682b1554bf195a8965178fd10bb79983787c4555185a129d79fbf370fadf0"
+}

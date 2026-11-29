@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO role_permissions (role_id, screen_id, can_insert)\n         SELECT $1, pkid, TRUE FROM screens WHERE code = 'assets'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ae778bf6a7c0f8352c7e613d1ff854a55f980e96644811708329c298b98b3994"
+}

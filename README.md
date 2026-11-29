@@ -49,6 +49,9 @@ A server-rendered app for running a company's video production calendar, built o
 
 There is no sign-up: admins create users.
 
+To run it on a real server (NixOS examples), back it up and upgrade it, see
+[docs/deployment.md](docs/deployment.md).
+
 ## Tests
 
 The tests run against a real Postgres (16 or later); `sqlx::test` makes a fresh database for

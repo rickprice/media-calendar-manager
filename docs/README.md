@@ -1,5 +1,6 @@
 # Design docs
 
+- [deployment.md](deployment.md): running it on a server (NixOS examples), backups, upgrades and restores.
 - [data-model.md](data-model.md): glossary, data model, draft Postgres schema, access and audit rules, user-guide notes and open questions.
 
 These are Markdown exports of the design docs we edit together in Claude Docs.

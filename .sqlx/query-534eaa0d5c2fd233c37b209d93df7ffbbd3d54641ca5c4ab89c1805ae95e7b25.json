@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO groups (name) VALUES ('EDITORS')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "534eaa0d5c2fd233c37b209d93df7ffbbd3d54641ca5c4ab89c1805ae95e7b25"
+}

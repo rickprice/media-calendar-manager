@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO company_grants (group_id, role_id, starts_at, ends_at)\n         VALUES ($1, $2, now(), now() + interval '30 days')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9a4952e9ac78924f4902071a7302c266a949703b6eac1fcc06e0d972ef090661"
+}
