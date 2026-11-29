@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO audit_events (calendar_id, action, object_type) VALUES ($1, 'videos.update', 'videos')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e14cc3ba5d1f695d089e50152be5b4f223e0a4287d9215f7ee50df84c5e95bcd"
+}

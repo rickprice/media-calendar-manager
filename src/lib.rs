@@ -1,11 +1,15 @@
 pub mod access;
+pub mod admin;
 pub mod audit;
 pub mod auth;
 pub mod bootstrap;
+pub mod crud;
 pub mod csrf;
 pub mod error;
+pub mod markdown;
 pub mod models;
 pub mod password;
+pub mod tz;
 
 use askama::Template;
 use axum::{response::Redirect, routing::get, Router};
@@ -28,6 +32,7 @@ pub struct AppState {
 struct DashboardTemplate {
     display_name: String,
     is_admin: bool,
+    can_read_activity: bool,
     screens: Vec<&'static str>,
     csrf_token: String,
 }
@@ -58,6 +63,7 @@ pub async fn build_router(pool: sqlx::PgPool, secure_cookies: bool) -> Result<Ro
     let app = Router::new()
         .route("/dashboard", get(dashboard))
         .merge(auth::router())
+        .merge(admin::router())
         .route("/", get(root))
         .with_state(state)
         .layer(auth_layer);
@@ -76,6 +82,9 @@ async fn dashboard(
     render(DashboardTemplate {
         display_name: signed_in.user.display_name,
         is_admin: signed_in.access.is_admin(),
+        can_read_activity: <admin::activity::Activity as crud::ListResource>::can_view(
+            &signed_in.access,
+        ),
         screens: signed_in
             .access
             .viewable_screens()

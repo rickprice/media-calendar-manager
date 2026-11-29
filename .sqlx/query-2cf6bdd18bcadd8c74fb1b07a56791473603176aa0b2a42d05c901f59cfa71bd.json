@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users SET time_zone_id = (SELECT pkid FROM time_zones WHERE code = 'America/Toronto')\n          WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2cf6bdd18bcadd8c74fb1b07a56791473603176aa0b2a42d05c901f59cfa71bd"
+}

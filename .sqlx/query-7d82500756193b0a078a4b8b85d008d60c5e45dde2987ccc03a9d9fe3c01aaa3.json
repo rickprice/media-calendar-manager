@@ -1,21 +1,10 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT pkid, login_name, display_name, password_hash, must_change_password\n               FROM users\n              WHERE pkid = $1 AND employment @> now() AND can_login AND locked_at IS NULL",
+  "query": "SELECT login_name, password_hash, must_change_password FROM users WHERE pkid = $1",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "pkid",
-        "type_info": "Uuid",
-        "origin": {
-          "Table": {
-            "table": "users",
-            "name": "pkid"
-          }
-        }
-      },
-      {
-        "ordinal": 1,
         "name": "login_name",
         "type_info": "Text",
         "origin": {
@@ -26,18 +15,7 @@
         }
       },
       {
-        "ordinal": 2,
-        "name": "display_name",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "users",
-            "name": "display_name"
-          }
-        }
-      },
-      {
-        "ordinal": 3,
+        "ordinal": 1,
         "name": "password_hash",
         "type_info": "Text",
         "origin": {
@@ -48,7 +26,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 2,
         "name": "must_change_password",
         "type_info": "Bool",
         "origin": {
@@ -66,11 +44,9 @@
     },
     "nullable": [
       false,
-      false,
-      false,
       true,
       false
     ]
   },
-  "hash": "a8d6dacb20bd8875da750168d1fa05f448284811a384b8a41d8e23b75e9a0089"
+  "hash": "7d82500756193b0a078a4b8b85d008d60c5e45dde2987ccc03a9d9fe3c01aaa3"
 }

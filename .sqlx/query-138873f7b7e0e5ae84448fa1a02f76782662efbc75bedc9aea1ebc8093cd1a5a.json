@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE list_view_filters SET archived_at = now()\n          WHERE view_id = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "138873f7b7e0e5ae84448fa1a02f76782662efbc75bedc9aea1ebc8093cd1a5a"
+}

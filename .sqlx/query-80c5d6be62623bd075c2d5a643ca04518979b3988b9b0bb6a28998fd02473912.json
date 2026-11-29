@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE system_roles SET ends_at = now()\n              WHERE pkid = $1 AND user_id = $2 AND starts_at < now()\n                AND (ends_at IS NULL OR ends_at > now())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "80c5d6be62623bd075c2d5a643ca04518979b3988b9b0bb6a28998fd02473912"
+}

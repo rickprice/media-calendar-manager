@@ -3,100 +3,10 @@
 
 mod common;
 
-use axum::{
-    body::Body,
-    http::{header, Request, Response, StatusCode},
-    Router,
-};
+use axum::http::StatusCode;
 use common::*;
-use http_body_util::BodyExt;
-use media_calendar_manager::{bootstrap::bootstrap_admin, build_router};
+use media_calendar_manager::bootstrap::bootstrap_admin;
 use sqlx::PgPool;
-use tower::ServiceExt;
-
-/// A browser: keeps its session cookie between requests.
-struct Browser {
-    app: Router,
-    cookie: Option<String>,
-}
-
-struct Page {
-    status: StatusCode,
-    location: Option<String>,
-    body: String,
-}
-
-impl Page {
-    fn csrf_token(&self) -> String {
-        let marker = r#"name="csrf_token" value=""#;
-        let start = self.body.find(marker).expect("page has a CSRF field") + marker.len();
-        let end = start + self.body[start..].find('"').unwrap();
-        self.body[start..end].to_string()
-    }
-}
-
-impl Browser {
-    async fn new(pool: &PgPool) -> Self {
-        Self {
-            app: build_router(pool.clone(), false).await.unwrap(),
-            cookie: None,
-        }
-    }
-
-    async fn send(&mut self, mut request: Request<Body>) -> Page {
-        if let Some(cookie) = &self.cookie {
-            request
-                .headers_mut()
-                .insert(header::COOKIE, cookie.parse().unwrap());
-        }
-        let response: Response<Body> = self.app.clone().oneshot(request).await.unwrap();
-        if let Some(set) = response.headers().get(header::SET_COOKIE) {
-            self.cookie = set.to_str().unwrap().split(';').next().map(str::to_string);
-        }
-        let status = response.status();
-        let location = response
-            .headers()
-            .get(header::LOCATION)
-            .map(|value| value.to_str().unwrap().to_string());
-        let bytes = response.into_body().collect().await.unwrap().to_bytes();
-        Page {
-            status,
-            location,
-            body: String::from_utf8(bytes.to_vec()).unwrap(),
-        }
-    }
-
-    async fn get(&mut self, uri: &str) -> Page {
-        self.send(Request::builder().uri(uri).body(Body::empty()).unwrap())
-            .await
-    }
-
-    async fn post(&mut self, uri: &str, fields: &[(&str, &str)]) -> Page {
-        let body = serde_urlencoded::to_string(fields).unwrap();
-        self.send(
-            Request::builder()
-                .method("POST")
-                .uri(uri)
-                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-                .body(Body::from(body))
-                .unwrap(),
-        )
-        .await
-    }
-
-    async fn sign_in(&mut self, login_name: &str, password: &str) -> Page {
-        let token = self.get("/login").await.csrf_token();
-        self.post(
-            "/login",
-            &[
-                ("login_name", login_name),
-                ("password", password),
-                ("csrf_token", &token),
-            ],
-        )
-        .await
-    }
-}
 
 async fn sam(pool: &PgPool) -> uuid::Uuid {
     let mut tx = audit_tx(pool).await;

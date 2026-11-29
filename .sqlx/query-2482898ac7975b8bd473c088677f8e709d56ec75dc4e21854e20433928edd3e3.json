@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE role_permissions\n                            SET can_insert = $2, can_modify = $3, can_delete = $4\n                          WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2482898ac7975b8bd473c088677f8e709d56ec75dc4e21854e20433928edd3e3"
+}

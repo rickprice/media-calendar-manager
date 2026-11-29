@@ -1,0 +1,70 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT gr.name AS group_name, r.name AS role_name,\n                      g.group_id::text AS \"group_id!\", g.role_id::text AS \"role_id!\",\n                      to_char(g.starts_at AT TIME ZONE $2, $3) AS \"starts_at!\",\n                      coalesce(to_char(g.ends_at AT TIME ZONE $2, $3), '') AS \"ends_at!\"\n                 FROM company_grants g\n                 JOIN groups gr ON gr.pkid = g.group_id AND gr.archived_at IS NULL\n                 JOIN roles r ON r.pkid = g.role_id AND r.archived_at IS NULL\n                WHERE g.pkid = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "group_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "groups",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "role_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "roles",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "group_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "role_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "starts_at!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "ends_at!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "a550e977708ed27f1eb0f3cdedb13ca7d8b772dcb70966e8da8d9ced232f51f9"
+}

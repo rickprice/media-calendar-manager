@@ -140,9 +140,12 @@ impl AuthnBackend for Backend {
     async fn get_user(&self, user_id: &UserId<Self>) -> Result<Option<Self::User>, Self::Error> {
         sqlx::query_as!(
             User,
-            "SELECT pkid, login_name, display_name, password_hash, must_change_password
-               FROM users
-              WHERE pkid = $1 AND employment @> now() AND can_login AND locked_at IS NULL",
+            r#"SELECT u.pkid, u.login_name, u.display_name, u.password_hash,
+                      u.must_change_password, tz.code AS "time_zone"
+                 FROM users u
+                 JOIN time_zones tz ON tz.pkid = u.time_zone_id
+                WHERE u.pkid = $1 AND u.employment @> now() AND u.can_login
+                  AND u.locked_at IS NULL"#,
             user_id
         )
         .fetch_optional(&self.pool)
@@ -160,6 +163,8 @@ pub async fn sign_in(pool: &PgPool, creds: &Credentials) -> Result<Option<User>,
     let account = sqlx::query!(
         r#"SELECT pkid, login_name, display_name, password_hash, must_change_password, can_login,
                   failed_logins,
+                  (SELECT code FROM time_zones WHERE time_zones.pkid = users.time_zone_id)
+                      AS "time_zone!",
                   locked_at IS NOT NULL AS "locked_by_admin!",
                   coalesce(locked_until > now(), false) AS "temporarily_locked_out!"
              FROM users
@@ -272,6 +277,7 @@ pub async fn sign_in(pool: &PgPool, creds: &Credentials) -> Result<Option<User>,
                 display_name: account.display_name,
                 password_hash: account.password_hash,
                 must_change_password: account.must_change_password,
+                time_zone: account.time_zone,
             }))
         }
     }

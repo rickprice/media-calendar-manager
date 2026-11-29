@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO list_views (list_code, name, columns, sort_keys, sort_desc)\n         VALUES ('users', 'x', '{login_name}', '{login_name}', '{}')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "e2a67370ddfadaf5c3dc73a0db50a91f34ce97d295cd53cc847ec4abf297f4ec"
+}

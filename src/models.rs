@@ -12,6 +12,8 @@ pub struct User {
     pub display_name: String,
     pub password_hash: Option<String>,
     pub must_change_password: bool,
+    /// The IANA zone the user sees times in, such as 'America/Toronto'.
+    pub time_zone: String,
 }
 
 impl AuthUser for User {
@@ -68,6 +70,7 @@ mod tests {
             display_name: "Sam".to_string(),
             password_hash: Some("$argon2id$v=19$dummy-hash".to_string()),
             must_change_password: false,
+            time_zone: "UTC".to_string(),
         }
     }
 
