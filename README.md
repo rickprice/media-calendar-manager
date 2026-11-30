@@ -55,6 +55,39 @@ they are signed.
 
 There is no sign-up: admins create users.
 
+### Starting the database over
+
+On a development database, throw everything away and build it fresh from the migrations.
+**This deletes every row in that database**, so never point it at one whose data you need
+(back that up first, see [docs/deployment.md](docs/deployment.md)). Stop the server first,
+since Postgres won't drop a database that has open connections.
+
+With `sqlx-cli`, using the `DATABASE_URL` from `.env`:
+
+```
+sqlx database drop -y     # drop the database named in DATABASE_URL
+sqlx database create      # create it again, empty
+sqlx migrate run          # apply every migration in migrations/
+```
+
+`sqlx database reset -y` does all three in one step.
+
+Without `sqlx-cli`, as a Postgres user allowed to create databases:
+
+```
+dropdb --if-exists media-calendar-manager-app
+createdb media-calendar-manager-app
+sqlx migrate run          # or start the server, which applies the migrations itself
+```
+
+A fresh database has only the `admin` user with no password again, so run
+`cargo run -- bootstrap-admin` (step 4 above) before signing in.
+
+Start over like this when `sqlx migrate run` says a migration "was previously applied but has
+been modified" or is missing: that database ran a migration file that has since changed or
+been renumbered (for example the cadences migration, now `0013`, if it ran from a branch as
+`0012`).
+
 To run it on a real server (NixOS examples), back it up and upgrade it, see
 [docs/deployment.md](docs/deployment.md).
 
