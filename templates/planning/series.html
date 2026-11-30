@@ -39,42 +39,58 @@
 {% endif %}
 
 <article>
-    <h2>Cadence</h2>
-    {% if let Some(cadence) = cadence %}
-    <p>Every <strong>{{ cadence.cycle }}</strong>, at these places in the cycle on the primary channel's clock ({{ time_zone }}):
-        {% for t in cadence.times %}{% if !loop.first %}, {% endif %}{{ t }}{% endfor %}.
-        <small>Cycles count from Monday 1 January 2001 00:00, so in a 7-day cycle 1 day 10:00 is Tuesday at 10:00.</small></p>
+    <h2>Cadences</h2>
+    <p>Releases count on the series' clock ({{ time_zone }}).
+        {% if let Some(planned) = planned %}From its start to its end the cadences plan <strong>{{ planned }}</strong> episodes{% if can_see_videos %}; {{ episodes.len() }} are laid out{% endif %}.{% endif %}</p>
+    {% if cadences.is_empty() %}
+    <p>No cadences, so episodes are added one at a time.</p>
     {% else %}
-    <p>No cadence, so episodes are added one at a time.</p>
+    <table>
+        <thead><tr><th>Rule</th><th>Episodes start from</th>{% if can_set_cadence %}<th></th>{% endif %}</tr></thead>
+        <tbody>
+        {% for c in cadences %}
+        <tr>
+            <td>{{ c.rule }}{% if c.rule != c.typed %}<br><small>Typed as: {{ c.typed }}</small>{% endif %}</td>
+            <td>{{ c.template }}</td>
+            {% if can_set_cadence %}
+            <td>
+                <form method="post" action="{{ path }}/{{ id }}/cadences/{{ c.pkid }}/archive">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <button type="submit" class="secondary outline">Retire</button>
+                </form>
+            </td>
+            {% endif %}
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
     {% endif %}
+    {% if let Some(templates) = slot_templates %}
+    {% if templates.is_empty() %}
+    <p>Add a <a href="/video-templates/new">video template</a> to give the series cadences and slots.</p>
+    {% else %}
     {% if can_set_cadence %}
     <details>
-        <summary>{% if cadence.is_some() %}Change the cadence{% else %}Set a cadence{% endif %}</summary>
-        <form method="post" action="{{ path }}/{{ id }}/cadence">
+        <summary>Add a cadence</summary>
+        <form method="post" action="{{ path }}/{{ id }}/cadences">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <label for="cad_cycle">Cycle *</label>
-            <input id="cad_cycle" name="cycle" value="7 days" required maxlength="100">
-            <small>How often the pattern repeats: 7 days, 14 days or 1 month.</small>
-            <label for="cad_times">Release times *</label>
-            <textarea id="cad_times" name="release_times" rows="3" required></textarea>
-            <small>One example of each release time in the cycle, one per line, as YYYY-MM-DD HH:MM on the primary channel's clock. Episodes already laid out don't move.</small>
-            <button type="submit">Save the cadence</button>
+            <label for="cad_rule">Rule *</label>
+            <input id="cad_rule" name="rule" required maxlength="200" placeholder="every Monday at 10:00">
+            <small>In English: every Monday at 10:00, every other Friday at 6pm, the first and third Wednesday of the month at 18:00, the 1st and 15th of every month at 8:30, the last day of the month at 23:00. Episodes already laid out don't move.</small>
+            <label for="cad_t">Its episodes start from *</label>
+            <select id="cad_t" name="video_template_id" required>
+                {% for t in templates %}<option value="{{ t.value }}">{{ t.label }}</option>{% endfor %}
+            </select>
+            <button type="submit">Add the cadence</button>
         </form>
     </details>
     {% endif %}
-    {% if let Some(templates) = slot_templates %}
-    {% if cadence.is_some() %}
-    {% if templates.is_empty() %}
-    <p>Add a <a href="/video-templates/new">video template</a> to add slots from it.</p>
-    {% else %}
+    {% if can_add_slots && !cadences.is_empty() %}
     <form method="post" action="{{ path }}/{{ id }}/slots">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <label for="sl_n">Add slots after the last episode *</label>
-        <input id="sl_n" name="how_many" value="10" required inputmode="numeric">
-        <label for="sl_t">Made from *</label>
-        <select id="sl_t" name="video_template_id" required>
-            {% for t in templates %}<option value="{{ t.value }}">{{ t.label }}</option>{% endfor %}
-        </select>
+        <label for="sl_n">Add slots after the last episode{% if planned.is_none() %} *{% endif %}</label>
+        <input id="sl_n" name="how_many" {% if planned.is_none() %}value="10" required{% endif %} inputmode="numeric">
+        <small>{% if planned.is_some() %}Leave empty to lay out every episode up to the series' end. {% endif %}Each slot is made from its cadence's template.</small>
         <button type="submit">Add the slots</button>
     </form>
     {% endif %}

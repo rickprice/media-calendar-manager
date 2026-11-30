@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT x.n AS \"n!\", to_char(x.at, $5) AS \"clock!\",\n                  to_char(local_to_utc(x.at, tz.code) AT TIME ZONE $4, $5) AS \"yours!\",\n                  t.name AS template\n             FROM unnest($2::timestamp[], $3::uuid[]) WITH ORDINALITY AS x(at, template_id, n)\n             JOIN video_templates t ON t.pkid = x.template_id\n             JOIN series s ON s.pkid = $1\n             JOIN time_zones tz ON tz.pkid = s.time_zone_id\n            ORDER BY x.n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "clock!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "yours!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "template",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "video_templates",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TimestampArray",
+        "UuidArray",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      false
+    ]
+  },
+  "hash": "6bb50291febb98e9489a4eda5d50097538c656d242d3d07e8531a4495b843fc8"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE series SET time_zone_id = (SELECT pkid FROM time_zones WHERE code = 'UTC')\n          WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "73cf6e44b4cc46e1408c04d15f5c4b8feba709186a573d8a379513b6546f3313"
+}

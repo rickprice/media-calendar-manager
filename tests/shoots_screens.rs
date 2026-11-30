@@ -38,16 +38,18 @@ struct World {
 async fn world(pool: &PgPool) -> World {
     let mut tx = audit_tx(pool).await;
     let main = add_calendar(&mut tx, "Main").await;
-    let youtube = add_channel(&mut tx, main, "YouTube", "UTC", "0", None)
+    let youtube = add_channel(&mut tx, main, "YouTube", "0", None)
         .await
         .unwrap();
-    let series = add_series(&mut tx, youtube, "Weekly").await.unwrap();
+    let series = add_series(&mut tx, youtube, "Weekly", "UTC").await.unwrap();
     let video = add_video(&mut tx, series, "Main episode", "2099-06-10 10:00").await;
     let other = add_calendar(&mut tx, "Other").await;
-    let other_channel = add_channel(&mut tx, other, "Other YouTube", "UTC", "0", None)
+    let other_channel = add_channel(&mut tx, other, "Other YouTube", "0", None)
         .await
         .unwrap();
-    let other_series = add_series(&mut tx, other_channel, "Theirs").await.unwrap();
+    let other_series = add_series(&mut tx, other_channel, "Theirs", "UTC")
+        .await
+        .unwrap();
     let other_video = add_video(&mut tx, other_series, "Other episode", "2099-06-10 10:00").await;
     tx.commit().await.unwrap();
     World {

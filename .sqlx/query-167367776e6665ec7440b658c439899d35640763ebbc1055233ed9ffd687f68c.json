@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE series SET time_zone_id = (SELECT pkid FROM time_zones WHERE code = 'America/Vancouver')\n          WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "167367776e6665ec7440b658c439899d35640763ebbc1055233ed9ffd687f68c"
+}

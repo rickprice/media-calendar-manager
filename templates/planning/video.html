@@ -14,7 +14,7 @@
     <h1>{{ title }}</h1>
     <p>{{ calendar }} · {{ series }}</p>
     {% include "planning/steps.html" %}
-    <p>Release: <strong>{{ release_clock }}</strong> on the primary channel's clock ({{ time_zone }}),
+    <p>Release: <strong>{{ release_clock }}</strong> on the series' clock ({{ time_zone }}),
         which is {{ release_yours }} your time ({{ your_zone }}).<br>
         Finish: <strong>{{ finish_yours }}</strong> your time. Milestones and stage deadlines count back from it.</p>
     <table>
@@ -174,7 +174,7 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <label for="sh_by">By *</label>
         <input id="sh_by" name="by" required maxlength="100" placeholder="7 days">
-        <small>For when the whole run slips: moves this video and every later one in {{ series }} by the same time on the primary channel's clock. -2 days moves them earlier.</small>
+        <small>For when the whole run slips: moves this video and every later one in {{ series }} by the same time on the series' clock. -2 days moves them earlier.</small>
         <button type="submit" class="secondary">Move them</button>
     </form>
 </article>

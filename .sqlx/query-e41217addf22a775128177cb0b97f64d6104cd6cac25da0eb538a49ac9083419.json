@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE series s\n                SET primary_channel_id = $2, title = $3, description = $4, time_zone_id = tz.pkid,\n                    starts_at = local_to_utc($6, tz.code), ends_at = local_to_utc($7, tz.code)\n               FROM time_zones tz\n              WHERE s.pkid = $1 AND s.archived_at IS NULL AND tz.pkid = $5",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid",
+        "Timestamp",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e41217addf22a775128177cb0b97f64d6104cd6cac25da0eb538a49ac9083419"
+}

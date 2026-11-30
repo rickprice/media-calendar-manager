@@ -12,6 +12,7 @@
 
 pub mod copy;
 pub mod parts;
+pub mod rule;
 pub mod segment_templates;
 pub mod series_templates;
 pub mod video_templates;

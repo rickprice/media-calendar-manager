@@ -41,17 +41,10 @@ async fn kind(pool: &PgPool, code: &str) -> String {
 async fn shoot(pool: &PgPool, name: &str) -> (Uuid, Uuid) {
     let mut tx = audit_tx(pool).await;
     let calendar = add_calendar(&mut tx, name).await;
-    let channel = add_channel(
-        &mut tx,
-        calendar,
-        &format!("{name} YouTube"),
-        "UTC",
-        "0",
-        None,
-    )
-    .await
-    .unwrap();
-    let series = add_series(&mut tx, channel, "Weekly").await.unwrap();
+    let channel = add_channel(&mut tx, calendar, &format!("{name} YouTube"), "0", None)
+        .await
+        .unwrap();
+    let series = add_series(&mut tx, channel, "Weekly", "UTC").await.unwrap();
     let video = add_video(&mut tx, series, "Episode", "2099-06-10 10:00").await;
     let appointment = add_appointment(
         &mut tx,

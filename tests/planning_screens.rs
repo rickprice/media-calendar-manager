@@ -52,12 +52,6 @@ async fn admins_set_up_calendars_channels_and_followers(pool: PgPool) {
         "youtube",
     )
     .await;
-    let toronto = lookup(
-        &pool,
-        "SELECT pkid::text FROM time_zones WHERE code = $1",
-        "America/Toronto",
-    )
-    .await;
 
     let page = submit(
         &mut admin,
@@ -67,7 +61,6 @@ async fn admins_set_up_calendars_channels_and_followers(pool: PgPool) {
             ("calendar_id", &calendar),
             ("name", "YouTube main"),
             ("platform_id", &youtube),
-            ("time_zone_id", &toronto),
             ("upload_lead", "2 days"),
         ],
     )
@@ -84,7 +77,6 @@ async fn admins_set_up_calendars_channels_and_followers(pool: PgPool) {
             ("calendar_id", &calendar),
             ("name", "Facebook"),
             ("platform_id", &youtube),
-            ("time_zone_id", &toronto),
             ("follows_channel_id", &primary),
         ],
     )
@@ -109,7 +101,6 @@ async fn admins_set_up_calendars_channels_and_followers(pool: PgPool) {
             ("calendar_id", &calendar),
             ("name", "Other"),
             ("platform_id", &youtube),
-            ("time_zone_id", &toronto),
             ("upload_lead", "soonish"),
         ],
     )
@@ -124,7 +115,6 @@ async fn admins_set_up_calendars_channels_and_followers(pool: PgPool) {
             ("calendar_id", &calendar),
             ("name", "Other"),
             ("platform_id", &youtube),
-            ("time_zone_id", &toronto),
             ("upload_lead", "-1 day"),
         ],
     )
@@ -158,15 +148,17 @@ async fn two_calendars(pool: &PgPool) -> (Browser, Uuid, Uuid, Uuid) {
     let mut tx = audit_tx(pool).await;
     let sam = add_user(&mut tx, "sam").await;
     let main = add_calendar(&mut tx, "Main").await;
-    let main_channel = add_channel(&mut tx, main, "YouTube", "America/Toronto", "0", None)
+    let main_channel = add_channel(&mut tx, main, "YouTube", "0", None)
         .await
         .unwrap();
-    let main_series = add_series(&mut tx, main_channel, "Weekly").await.unwrap();
+    let main_series = add_series(&mut tx, main_channel, "Weekly", "America/Toronto")
+        .await
+        .unwrap();
     let other = add_calendar(&mut tx, "Client").await;
-    let other_channel = add_channel(&mut tx, other, "YouTube", "UTC", "0", None)
+    let other_channel = add_channel(&mut tx, other, "YouTube", "0", None)
         .await
         .unwrap();
-    let other_series = add_series(&mut tx, other_channel, "Their show")
+    let other_series = add_series(&mut tx, other_channel, "Their show", "UTC")
         .await
         .unwrap();
     let other_video = add_video(&mut tx, other_series, "Secret", "2026-12-01 10:00").await;
@@ -361,10 +353,10 @@ async fn view_only_access_reads_but_cannot_change(pool: PgPool) {
     let mut tx = audit_tx(&pool).await;
     let viewer = add_user(&mut tx, "vic").await;
     let main = add_calendar(&mut tx, "Main").await;
-    let channel = add_channel(&mut tx, main, "YouTube", "UTC", "0", None)
+    let channel = add_channel(&mut tx, main, "YouTube", "0", None)
         .await
         .unwrap();
-    let series = add_series(&mut tx, channel, "Weekly").await.unwrap();
+    let series = add_series(&mut tx, channel, "Weekly", "UTC").await.unwrap();
     let video = add_video(&mut tx, series, "Pilot", "2026-12-01 10:00").await;
     grant_on_calendar(&mut tx, viewer, main, &["videos"], false).await;
     tx.commit().await.unwrap();
@@ -404,16 +396,18 @@ async fn auditors_see_their_calendars_and_change_nothing(pool: PgPool) {
     let aud = add_user(&mut tx, "aud").await;
     let assignment = add_system_role(&mut tx, aud, "auditor").await;
     let main = add_calendar(&mut tx, "Main").await;
-    let channel = add_channel(&mut tx, main, "YouTube", "UTC", "0", None)
+    let channel = add_channel(&mut tx, main, "YouTube", "0", None)
         .await
         .unwrap();
-    let series = add_series(&mut tx, channel, "Weekly").await.unwrap();
+    let series = add_series(&mut tx, channel, "Weekly", "UTC").await.unwrap();
     let video = add_video(&mut tx, series, "Pilot", "2026-12-01 10:00").await;
     let other = add_calendar(&mut tx, "Client").await;
-    let other_channel = add_channel(&mut tx, other, "YouTube", "UTC", "0", None)
+    let other_channel = add_channel(&mut tx, other, "YouTube", "0", None)
         .await
         .unwrap();
-    let other_series = add_series(&mut tx, other_channel, "Theirs").await.unwrap();
+    let other_series = add_series(&mut tx, other_channel, "Theirs", "UTC")
+        .await
+        .unwrap();
     let other_video = add_video(&mut tx, other_series, "Secret", "2026-12-01 10:00").await;
     sqlx::query!(
         "INSERT INTO auditor_calendars (system_role_id, calendar_id, starts_at)

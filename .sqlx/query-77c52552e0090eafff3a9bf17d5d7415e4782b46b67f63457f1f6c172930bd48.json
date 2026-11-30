@@ -1,0 +1,119 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.pkid, c.rule_text, c.frequency, c.every, c.weekdays, c.places, c.month_days,\n                  (extract(epoch FROM c.release_time) / 60)::int AS \"minute!\",\n                  t.name AS template\n             FROM cadences c JOIN video_templates t ON t.pkid = c.video_template_id\n            WHERE c.series_id = $1 AND c.archived_at IS NULL\n            ORDER BY c.created_at, c.pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "cadences",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "rule_text",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "cadences",
+            "name": "rule_text"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "frequency",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "cadences",
+            "name": "frequency"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "every",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "cadences",
+            "name": "every"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "weekdays",
+        "type_info": "Int4Array",
+        "origin": {
+          "Table": {
+            "table": "cadences",
+            "name": "weekdays"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "places",
+        "type_info": "Int4Array",
+        "origin": {
+          "Table": {
+            "table": "cadences",
+            "name": "places"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "month_days",
+        "type_info": "Int4Array",
+        "origin": {
+          "Table": {
+            "table": "cadences",
+            "name": "month_days"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "minute!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "template",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "video_templates",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      false
+    ]
+  },
+  "hash": "77c52552e0090eafff3a9bf17d5d7415e4782b46b67f63457f1f6c172930bd48"
+}

@@ -1,5 +1,6 @@
 //! Channels: where videos go out, on one calendar. A channel is a primary (series release on it,
-//! at clock times in its zone) or a follower of one primary, going live a fixed delay after it.
+//! at clock times on each series' own clock) or a follower of one primary, going live a fixed
+//! delay after it. Channels have no time zone: the series keeps the clock.
 //! Only admins manage them; the database refuses chains and cross-calendar followers.
 
 use std::collections::HashMap;
@@ -20,7 +21,7 @@ use crate::{
 
 pub struct Channels;
 
-static COLUMNS: [Column; 9] = [
+static COLUMNS: [Column; 8] = [
     Column {
         key: "calendar",
         label: "Calendar",
@@ -64,13 +65,6 @@ static COLUMNS: [Column; 9] = [
         shown: true,
     },
     Column {
-        key: "time_zone",
-        label: "Time zone",
-        sql: "tz.code",
-        kind: Kind::Text,
-        shown: true,
-    },
-    Column {
         key: "is_primary",
         label: "Primary",
         sql: "ch.is_primary",
@@ -92,7 +86,6 @@ static DEF: ListDef = ListDef {
     from: "channels ch
            JOIN calendars c ON c.pkid = ch.calendar_id
            JOIN platforms p ON p.pkid = ch.platform_id
-           JOIN time_zones tz ON tz.pkid = ch.time_zone_id
            LEFT JOIN channels pc ON pc.pkid = ch.follows_channel_id",
     id: "ch.pkid",
     live: Some("ch.archived_at IS NULL AND c.archived_at IS NULL"),
@@ -100,7 +93,7 @@ static DEF: ListDef = ListDef {
     sort: &[("calendar", false), ("name", false)],
 };
 
-static FIELDS: [Field; 8] = [
+static FIELDS: [Field; 7] = [
     Field {
         name: "calendar_id",
         label: "Calendar",
@@ -130,13 +123,6 @@ static FIELDS: [Field; 8] = [
         help: "The channel's address, starting https://",
     },
     Field {
-        name: "time_zone_id",
-        label: "Time zone",
-        kind: FieldKind::Choice,
-        required: true,
-        help: "A primary channel's releases are clock times in this zone.",
-    },
-    Field {
         name: "upload_lead",
         label: "Upload lead (optional)",
         kind: FieldKind::Duration,
@@ -155,7 +141,7 @@ static FIELDS: [Field; 8] = [
         label: "Delay after the primary (optional)",
         kind: FieldKind::Duration,
         required: false,
-        help: "Such as 1 day; empty is 0. Counted on the primary's clock, so 1 day keeps the clock time across daylight saving.",
+        help: "Such as 1 day; empty is 0. Counted on each series' clock, so 1 day keeps the clock time across daylight saving.",
     },
 ];
 
@@ -195,9 +181,6 @@ impl Resource for Channels {
             sqlx::query!("SELECT pkid, label FROM platforms WHERE is_active ORDER BY sort_order")
                 .fetch_all(&mut *conn)
                 .await?;
-        let zones = sqlx::query!("SELECT pkid, code FROM time_zones WHERE is_active ORDER BY code")
-            .fetch_all(&mut *conn)
-            .await?;
         let primaries = sqlx::query!(
             r#"SELECT ch.pkid, c.name || ': ' || ch.name AS "label!"
                  FROM channels ch JOIN calendars c ON c.pkid = ch.calendar_id
@@ -216,10 +199,6 @@ impl Resource for Channels {
                     .collect(),
             ),
             (
-                "time_zone_id",
-                zones.into_iter().map(|z| choice(z.pkid, z.code)).collect(),
-            ),
-            (
                 "follows_channel_id",
                 primaries
                     .into_iter()
@@ -236,7 +215,7 @@ impl Resource for Channels {
     ) -> Result<Option<Record>, sqlx::Error> {
         let row = sqlx::query!(
             r#"SELECT name, calendar_id::text AS "calendar_id!", platform_id::text AS "platform_id!",
-                      coalesce(url, '') AS "url!", time_zone_id::text AS "time_zone_id!",
+                      coalesce(url, '') AS "url!",
                       CASE WHEN upload_lead = INTERVAL '0' THEN '' ELSE upload_lead::text END AS "upload_lead!",
                       coalesce(follows_channel_id::text, '') AS "follows_channel_id!",
                       coalesce(follow_delay::text, '') AS "follow_delay!"
@@ -252,7 +231,6 @@ impl Resource for Channels {
                 ("name".into(), r.name),
                 ("platform_id".into(), r.platform_id),
                 ("url".into(), r.url),
-                ("time_zone_id".into(), r.time_zone_id),
                 ("upload_lead".into(), r.upload_lead),
                 ("follows_channel_id".into(), r.follows_channel_id),
                 ("follow_delay".into(), r.follow_delay),
@@ -264,17 +242,16 @@ impl Resource for Channels {
     /// A new follower gets a Draft for every video of its primary still to come.
     async fn insert(conn: &mut PgConnection, input: &Input) -> Result<Uuid, sqlx::Error> {
         let id = sqlx::query_scalar!(
-            "INSERT INTO channels (calendar_id, name, platform_id, url, time_zone_id, upload_lead,
+            "INSERT INTO channels (calendar_id, name, platform_id, url, upload_lead,
                                    follows_channel_id, follow_delay)
-             VALUES ($1, $2, $3, $4, $5, coalesce($6::text::interval, INTERVAL '0'), $7,
-                     CASE WHEN $7::uuid IS NULL THEN $8::text::interval
-                          ELSE coalesce($8::text::interval, INTERVAL '0') END)
+             VALUES ($1, $2, $3, $4, coalesce($5::text::interval, INTERVAL '0'), $6,
+                     CASE WHEN $6::uuid IS NULL THEN $7::text::interval
+                          ELSE coalesce($7::text::interval, INTERVAL '0') END)
              RETURNING pkid",
             input.id("calendar_id"),
             input.text("name"),
             input.id("platform_id"),
             input.opt_text("url"),
-            input.id("time_zone_id"),
             input.opt_text("upload_lead"),
             input.id("follows_channel_id"),
             input.opt_text("follow_delay"),
@@ -297,18 +274,17 @@ impl Resource for Channels {
         .await?;
         sqlx::query!(
             "UPDATE channels
-                SET calendar_id = $2, name = $3, platform_id = $4, url = $5, time_zone_id = $6,
-                    upload_lead = coalesce($7::text::interval, INTERVAL '0'),
-                    follows_channel_id = $8,
-                    follow_delay = CASE WHEN $8::uuid IS NULL THEN $9::text::interval
-                                        ELSE coalesce($9::text::interval, INTERVAL '0') END
+                SET calendar_id = $2, name = $3, platform_id = $4, url = $5,
+                    upload_lead = coalesce($6::text::interval, INTERVAL '0'),
+                    follows_channel_id = $7,
+                    follow_delay = CASE WHEN $7::uuid IS NULL THEN $8::text::interval
+                                        ELSE coalesce($8::text::interval, INTERVAL '0') END
               WHERE pkid = $1 AND archived_at IS NULL",
             id,
             input.id("calendar_id"),
             input.text("name"),
             input.id("platform_id"),
             input.opt_text("url"),
-            input.id("time_zone_id"),
             input.opt_text("upload_lead"),
             input.id("follows_channel_id"),
             input.opt_text("follow_delay"),

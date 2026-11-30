@@ -13,10 +13,10 @@ use uuid::Uuid;
 /// A calendar with a channel, a series and a video released far ahead.
 async fn video(conn: &mut PgConnection, name: &str) -> Uuid {
     let calendar = add_calendar(conn, name).await;
-    let channel = add_channel(conn, calendar, &format!("{name} YouTube"), "UTC", "0", None)
+    let channel = add_channel(conn, calendar, &format!("{name} YouTube"), "0", None)
         .await
         .unwrap();
-    let series = add_series(conn, channel, "Weekly").await.unwrap();
+    let series = add_series(conn, channel, "Weekly", "UTC").await.unwrap();
     add_video(conn, series, "Episode", "2099-06-10 10:00").await
 }
 

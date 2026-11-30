@@ -66,10 +66,12 @@ async fn on_channel(
 /// A calendar with a Toronto primary channel (no upload lead) and a series on it.
 async fn toronto(conn: &mut PgConnection) -> (Uuid, Uuid, Uuid) {
     let calendar = add_calendar(conn, "Main").await;
-    let primary = add_channel(conn, calendar, "YouTube", "America/Toronto", "0", None)
+    let primary = add_channel(conn, calendar, "YouTube", "0", None)
         .await
         .unwrap();
-    let series = add_series(conn, primary, "Weekly").await.unwrap();
+    let series = add_series(conn, primary, "Weekly", "America/Toronto")
+        .await
+        .unwrap();
     (calendar, primary, series)
 }
 
@@ -184,16 +186,9 @@ async fn a_release_in_a_skipped_or_repeated_hour_follows_the_same_rules(pool: Pg
 async fn a_zero_delay_follower_goes_live_with_its_primary(pool: PgPool) {
     let mut tx = audit_tx(&pool).await;
     let (calendar, primary, series) = toronto(&mut tx).await;
-    let facebook = add_channel(
-        &mut tx,
-        calendar,
-        "Facebook",
-        "America/Toronto",
-        "0",
-        Some((primary, "0")),
-    )
-    .await
-    .unwrap();
+    let facebook = add_channel(&mut tx, calendar, "Facebook", "0", Some((primary, "0")))
+        .await
+        .unwrap();
     let video = add_video(&mut tx, series, "Ep 1", "2026-05-05 10:00").await;
     assert_eq!(
         on_channel(&mut tx, video, facebook).await.0,
@@ -205,16 +200,9 @@ async fn a_zero_delay_follower_goes_live_with_its_primary(pool: PgPool) {
 async fn a_one_day_delay_keeps_the_clock_time_across_a_clock_change(pool: PgPool) {
     let mut tx = audit_tx(&pool).await;
     let (calendar, primary, series) = toronto(&mut tx).await;
-    let facebook = add_channel(
-        &mut tx,
-        calendar,
-        "Facebook",
-        "America/Toronto",
-        "0",
-        Some((primary, "1 day")),
-    )
-    .await
-    .unwrap();
+    let facebook = add_channel(&mut tx, calendar, "Facebook", "0", Some((primary, "1 day")))
+        .await
+        .unwrap();
     let spring = add_video(&mut tx, series, "Spring", "2026-03-07 10:00").await;
     let autumn = add_video(&mut tx, series, "Autumn", "2026-10-31 10:00").await;
 
@@ -238,17 +226,10 @@ async fn a_one_day_delay_keeps_the_clock_time_across_a_clock_change(pool: PgPool
 async fn delays_count_on_the_primarys_clock_not_the_followers(pool: PgPool) {
     let mut tx = audit_tx(&pool).await;
     let (calendar, primary, series) = toronto(&mut tx).await;
-    // A follower in London: its own zone plays no part in when it goes live.
-    let london = add_channel(
-        &mut tx,
-        calendar,
-        "UK",
-        "Europe/London",
-        "0",
-        Some((primary, "1 day")),
-    )
-    .await
-    .unwrap();
+    // A follower aimed at London: channels have no clock, so the delay counts on the series'.
+    let london = add_channel(&mut tx, calendar, "UK", "0", Some((primary, "1 day")))
+        .await
+        .unwrap();
     // Toronto springs forward on 8 March, London only on 29 March.
     let video = add_video(&mut tx, series, "Ep", "2026-03-07 10:00").await;
     let (live, _) = on_channel(&mut tx, video, london).await;
@@ -260,16 +241,9 @@ async fn delays_count_on_the_primarys_clock_not_the_followers(pool: PgPool) {
 async fn changing_a_followers_delay_moves_every_video_at_once(pool: PgPool) {
     let mut tx = audit_tx(&pool).await;
     let (calendar, primary, series) = toronto(&mut tx).await;
-    let facebook = add_channel(
-        &mut tx,
-        calendar,
-        "Facebook",
-        "America/Toronto",
-        "0",
-        Some((primary, "1 day")),
-    )
-    .await
-    .unwrap();
+    let facebook = add_channel(&mut tx, calendar, "Facebook", "0", Some((primary, "1 day")))
+        .await
+        .unwrap();
     let one = add_video(&mut tx, series, "One", "2026-06-02 10:00").await;
     let two = add_video(&mut tx, series, "Two", "2026-06-09 10:00").await;
     sqlx::query!(
@@ -295,17 +269,12 @@ async fn changing_a_followers_delay_moves_every_video_at_once(pool: PgPool) {
 async fn an_upload_lead_counts_back_on_the_primarys_clock(pool: PgPool) {
     let mut tx = audit_tx(&pool).await;
     let calendar = add_calendar(&mut tx, "Main").await;
-    let primary = add_channel(
-        &mut tx,
-        calendar,
-        "YouTube",
-        "America/Toronto",
-        "2 days",
-        None,
-    )
-    .await
-    .unwrap();
-    let series = add_series(&mut tx, primary, "Weekly").await.unwrap();
+    let primary = add_channel(&mut tx, calendar, "YouTube", "2 days", None)
+        .await
+        .unwrap();
+    let series = add_series(&mut tx, primary, "Weekly", "America/Toronto")
+        .await
+        .unwrap();
     // Released Monday 9 March 10:00 EDT; two days before on the clock is Saturday 10:00 EST.
     let video = add_video(&mut tx, series, "Ep", "2026-03-09 10:00").await;
     let (live, upload_by) = on_channel(&mut tx, video, primary).await;
@@ -325,7 +294,6 @@ async fn the_finish_is_the_earliest_upload_deadline_over_the_live_channels(pool:
         &mut tx,
         calendar,
         "Facebook",
-        "America/Toronto",
         "3 days",
         Some((primary, "1 day")),
     )
@@ -439,15 +407,15 @@ async fn milestones_and_stage_deadlines_count_back_on_the_primarys_clock(pool: P
 }
 
 #[sqlx::test]
-async fn changing_the_primarys_zone_keeps_the_clock_time(pool: PgPool) {
+async fn changing_the_series_zone_keeps_the_clock_time(pool: PgPool) {
     let mut tx = audit_tx(&pool).await;
-    let (_, primary, series) = toronto(&mut tx).await;
+    let (_, _, series) = toronto(&mut tx).await;
     let video = add_video(&mut tx, series, "Ep", "2026-06-10 10:00").await;
     assert_eq!(planned(&mut tx, video).await.0, utc("2026-06-10T14:00:00Z"));
     sqlx::query!(
-        "UPDATE channels SET time_zone_id = (SELECT pkid FROM time_zones WHERE code = 'America/Vancouver')
+        "UPDATE series SET time_zone_id = (SELECT pkid FROM time_zones WHERE code = 'America/Vancouver')
           WHERE pkid = $1",
-        primary
+        series
     )
     .execute(&mut *tx)
     .await
@@ -500,7 +468,7 @@ async fn published_on(conn: &mut PgConnection, video: Uuid) -> Vec<String> {
 async fn moving_a_series_to_another_primary_carries_its_videos(pool: PgPool) {
     let mut tx = audit_tx(&pool).await;
     let (calendar, _, series) = toronto(&mut tx).await;
-    let pacific = add_channel(&mut tx, calendar, "West", "America/Vancouver", "0", None)
+    let pacific = add_channel(&mut tx, calendar, "West", "0", None)
         .await
         .unwrap();
     let video = add_video(&mut tx, series, "Ep", "2026-06-10 10:00").await;
@@ -514,7 +482,8 @@ async fn moving_a_series_to_another_primary_carries_its_videos(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(copy, pacific);
-    assert_eq!(planned(&mut tx, video).await.0, utc("2026-06-10T17:00:00Z"));
+    // The series' clock goes with it: still 10:00 Toronto.
+    assert_eq!(planned(&mut tx, video).await.0, utc("2026-06-10T14:00:00Z"));
     // Its Draft on the old primary gave way to one on the new.
     assert_eq!(published_on(&mut tx, video).await, vec!["West"]);
     let archived = sqlx::query_scalar!(
@@ -531,7 +500,7 @@ async fn moving_a_series_to_another_primary_carries_its_videos(pool: PgPool) {
 async fn a_series_with_a_video_already_uploaded_cannot_move_to_another_primary(pool: PgPool) {
     let mut tx = audit_tx(&pool).await;
     let (calendar, primary, series) = toronto(&mut tx).await;
-    let pacific = add_channel(&mut tx, calendar, "West", "America/Vancouver", "0", None)
+    let pacific = add_channel(&mut tx, calendar, "West", "0", None)
         .await
         .unwrap();
     let video = add_video(&mut tx, series, "Ep", "2026-06-10 10:00").await;
@@ -575,11 +544,14 @@ async fn no_release_moment_is_stored_so_new_zone_rules_apply_on_the_next_read(po
             ),
         ]
     );
+    // A series' start and end bound its cadences but are no release: each slot still stores
+    // only its clock time.
     let channel_times = sqlx::query_scalar!(
         "SELECT count(*) FROM information_schema.columns
-          WHERE table_name IN ('channels', 'series', 'milestones', 'publications')
+          WHERE table_name IN ('channels', 'series', 'milestones', 'publications', 'cadences')
             AND data_type LIKE 'timestamp%'
-            AND column_name NOT IN ('created_at', 'archived_at', 'done_at', 'published_at')"
+            AND column_name NOT IN ('created_at', 'archived_at', 'done_at', 'published_at')
+            AND (table_name, column_name) NOT IN (('series', 'starts_at'), ('series', 'ends_at'))"
     )
     .fetch_one(&mut *conn)
     .await
@@ -593,27 +565,11 @@ async fn no_release_moment_is_stored_so_new_zone_rules_apply_on_the_next_read(po
 async fn a_follower_cannot_be_followed(pool: PgPool) {
     let mut tx = audit_tx(&pool).await;
     let (calendar, primary, _) = toronto(&mut tx).await;
-    let follower = add_channel(
-        &mut tx,
-        calendar,
-        "Facebook",
-        "America/Toronto",
-        "0",
-        Some((primary, "1 day")),
-    )
-    .await
-    .unwrap();
-    let refused = refusal(
-        add_channel(
-            &mut tx,
-            calendar,
-            "Chain",
-            "America/Toronto",
-            "0",
-            Some((follower, "1 day")),
-        )
-        .await,
-    );
+    let follower = add_channel(&mut tx, calendar, "Facebook", "0", Some((primary, "1 day")))
+        .await
+        .unwrap();
+    let refused =
+        refusal(add_channel(&mut tx, calendar, "Chain", "0", Some((follower, "1 day"))).await);
     assert!(refused.contains("channels_follows_a_primary"), "{refused}");
 }
 
@@ -621,7 +577,7 @@ async fn a_follower_cannot_be_followed(pool: PgPool) {
 async fn a_primary_with_followers_or_series_cannot_become_a_follower(pool: PgPool) {
     let mut tx = audit_tx(&pool).await;
     let (calendar, primary, _) = toronto(&mut tx).await;
-    let other = add_channel(&mut tx, calendar, "Other", "America/Toronto", "0", None)
+    let other = add_channel(&mut tx, calendar, "Other", "0", None)
         .await
         .unwrap();
     let mut sp = sqlx::Connection::begin(&mut *tx).await.unwrap();
@@ -638,19 +594,12 @@ async fn a_primary_with_followers_or_series_cannot_become_a_follower(pool: PgPoo
     sp.rollback().await.unwrap();
 
     // With a follower (and no series) the follower's own key refuses it.
-    let lonely = add_channel(&mut tx, calendar, "Lonely", "America/Toronto", "0", None)
+    let lonely = add_channel(&mut tx, calendar, "Lonely", "0", None)
         .await
         .unwrap();
-    add_channel(
-        &mut tx,
-        calendar,
-        "Lonely FB",
-        "America/Toronto",
-        "0",
-        Some((lonely, "0")),
-    )
-    .await
-    .unwrap();
+    add_channel(&mut tx, calendar, "Lonely FB", "0", Some((lonely, "0")))
+        .await
+        .unwrap();
     let refused = refusal(
         sqlx::query!(
             "UPDATE channels SET follows_channel_id = $2, follow_delay = '0' WHERE pkid = $1",
@@ -668,17 +617,8 @@ async fn a_follower_follows_a_primary_on_its_own_calendar(pool: PgPool) {
     let mut tx = audit_tx(&pool).await;
     let (_, primary, _) = toronto(&mut tx).await;
     let elsewhere = add_calendar(&mut tx, "Client").await;
-    let refused = refusal(
-        add_channel(
-            &mut tx,
-            elsewhere,
-            "Facebook",
-            "America/Toronto",
-            "0",
-            Some((primary, "0")),
-        )
-        .await,
-    );
+    let refused =
+        refusal(add_channel(&mut tx, elsewhere, "Facebook", "0", Some((primary, "0"))).await);
     assert!(refused.contains("channels_follows_a_primary"), "{refused}");
 }
 
@@ -686,17 +626,10 @@ async fn a_follower_follows_a_primary_on_its_own_calendar(pool: PgPool) {
 async fn a_series_releases_on_a_primary_only(pool: PgPool) {
     let mut tx = audit_tx(&pool).await;
     let (calendar, primary, _) = toronto(&mut tx).await;
-    let follower = add_channel(
-        &mut tx,
-        calendar,
-        "Facebook",
-        "America/Toronto",
-        "0",
-        Some((primary, "0")),
-    )
-    .await
-    .unwrap();
-    let refused = refusal(add_series(&mut tx, follower, "On a follower").await);
+    let follower = add_channel(&mut tx, calendar, "Facebook", "0", Some((primary, "0")))
+        .await
+        .unwrap();
+    let refused = refusal(add_series(&mut tx, follower, "On a follower", "America/Toronto").await);
     assert!(refused.contains("series_on_a_primary"), "{refused}");
 }
 
@@ -705,21 +638,12 @@ async fn delays_and_leads_are_never_negative_and_only_followers_have_delays(pool
     let mut tx = audit_tx(&pool).await;
     let (calendar, primary, _) = toronto(&mut tx).await;
     let mut sp = sqlx::Connection::begin(&mut *tx).await.unwrap();
-    let refused = refusal(add_channel(&mut sp, calendar, "A", "UTC", "-1 hour", None).await);
+    let refused = refusal(add_channel(&mut sp, calendar, "A", "-1 hour", None).await);
     assert!(refused.contains("channels_upload_lead_ok"), "{refused}");
     sp.rollback().await.unwrap();
     let mut sp = sqlx::Connection::begin(&mut *tx).await.unwrap();
-    let refused = refusal(
-        add_channel(
-            &mut sp,
-            calendar,
-            "B",
-            "UTC",
-            "0",
-            Some((primary, "-1 day")),
-        )
-        .await,
-    );
+    let refused =
+        refusal(add_channel(&mut sp, calendar, "B", "0", Some((primary, "-1 day"))).await);
     assert!(refused.contains("channels_follow_delay_ok"), "{refused}");
     sp.rollback().await.unwrap();
     let refused = refusal(
@@ -748,7 +672,6 @@ async fn skipping_a_channel_takes_it_out_of_the_finish(pool: PgPool) {
         &mut tx,
         calendar,
         "Facebook",
-        "America/Toronto",
         "3 days",
         Some((primary, "1 day")),
     )
@@ -791,27 +714,21 @@ async fn skipping_a_channel_takes_it_out_of_the_finish(pool: PgPool) {
 async fn upload_leads_on_the_primary_and_a_follower_across_a_clock_change(pool: PgPool) {
     let mut tx = audit_tx(&pool).await;
     let calendar = add_calendar(&mut tx, "Main").await;
-    let primary = add_channel(
-        &mut tx,
-        calendar,
-        "YouTube",
-        "America/Toronto",
-        "1 day",
-        None,
-    )
-    .await
-    .unwrap();
+    let primary = add_channel(&mut tx, calendar, "YouTube", "1 day", None)
+        .await
+        .unwrap();
     let facebook = add_channel(
         &mut tx,
         calendar,
         "Facebook",
-        "Europe/London",
         "3 days",
         Some((primary, "1 day")),
     )
     .await
     .unwrap();
-    let series = add_series(&mut tx, primary, "Weekly").await.unwrap();
+    let series = add_series(&mut tx, primary, "Weekly", "America/Toronto")
+        .await
+        .unwrap();
     // Monday 9 March 10:00 EDT, the day after Toronto springs forward.
     let video = add_video(&mut tx, series, "Ep", "2026-03-09 10:00").await;
     // The primary needs it on Sunday 10:00 EDT, 24 clock hours back but 24 real hours too.
@@ -832,26 +749,12 @@ async fn upload_leads_on_the_primary_and_a_follower_across_a_clock_change(pool: 
 async fn a_new_video_gets_a_draft_on_its_primary_and_each_live_follower(pool: PgPool) {
     let mut tx = audit_tx(&pool).await;
     let (calendar, primary, series) = toronto(&mut tx).await;
-    add_channel(
-        &mut tx,
-        calendar,
-        "Facebook",
-        "America/Toronto",
-        "0",
-        Some((primary, "0")),
-    )
-    .await
-    .unwrap();
-    let gone = add_channel(
-        &mut tx,
-        calendar,
-        "Old",
-        "America/Toronto",
-        "0",
-        Some((primary, "0")),
-    )
-    .await
-    .unwrap();
+    add_channel(&mut tx, calendar, "Facebook", "0", Some((primary, "0")))
+        .await
+        .unwrap();
+    let gone = add_channel(&mut tx, calendar, "Old", "0", Some((primary, "0")))
+        .await
+        .unwrap();
     sqlx::query!(
         "UPDATE channels SET archived_at = now() WHERE pkid = $1",
         gone
@@ -860,7 +763,7 @@ async fn a_new_video_gets_a_draft_on_its_primary_and_each_live_follower(pool: Pg
     .await
     .unwrap();
     // Another primary's channel on the same calendar is not in this video's group.
-    add_channel(&mut tx, calendar, "West", "America/Vancouver", "0", None)
+    add_channel(&mut tx, calendar, "West", "0", None)
         .await
         .unwrap();
     let video = add_video(&mut tx, series, "Ep", "2026-06-10 10:00").await;
@@ -885,16 +788,9 @@ async fn a_follower_added_later_gets_drafts_for_videos_still_to_come(pool: PgPoo
     let (calendar, primary, series) = toronto(&mut tx).await;
     let past = add_video(&mut tx, series, "Past", "2020-06-10 10:00").await;
     let coming = add_video(&mut tx, series, "Coming", "2099-06-10 10:00").await;
-    let facebook = add_channel(
-        &mut tx,
-        calendar,
-        "Facebook",
-        "America/Toronto",
-        "0",
-        Some((primary, "1 day")),
-    )
-    .await
-    .unwrap();
+    let facebook = add_channel(&mut tx, calendar, "Facebook", "0", Some((primary, "1 day")))
+        .await
+        .unwrap();
     publications::add_drafts_for_channel(&mut tx, facebook)
         .await
         .unwrap();
@@ -931,20 +827,15 @@ async fn repoint(
 async fn a_follower_moved_to_another_primary_follows_its_videos_from_then_on(pool: PgPool) {
     let mut tx = audit_tx(&pool).await;
     let (calendar, east, east_series) = toronto(&mut tx).await;
-    let west = add_channel(&mut tx, calendar, "West", "America/Vancouver", "0", None)
+    let west = add_channel(&mut tx, calendar, "West", "0", None)
         .await
         .unwrap();
-    let west_series = add_series(&mut tx, west, "West weekly").await.unwrap();
-    let facebook = add_channel(
-        &mut tx,
-        calendar,
-        "Facebook",
-        "America/Toronto",
-        "0",
-        Some((east, "1 day")),
-    )
-    .await
-    .unwrap();
+    let west_series = add_series(&mut tx, west, "West weekly", "America/Vancouver")
+        .await
+        .unwrap();
+    let facebook = add_channel(&mut tx, calendar, "Facebook", "0", Some((east, "1 day")))
+        .await
+        .unwrap();
     let east_video = add_video(&mut tx, east_series, "East", "2099-06-10 10:00").await;
     let west_video = add_video(&mut tx, west_series, "West", "2099-06-10 10:00").await;
     assert_eq!(
@@ -958,7 +849,7 @@ async fn a_follower_moved_to_another_primary_follows_its_videos_from_then_on(poo
         published_on(&mut tx, west_video).await,
         vec!["Facebook", "West"]
     );
-    // A day after 10:00 Pacific, on the new primary's clock.
+    // A day after 10:00 Pacific, on the west series' clock.
     assert_eq!(
         on_channel(&mut tx, west_video, facebook).await.0,
         utc("2099-06-11T17:00:00Z")
@@ -980,11 +871,11 @@ async fn a_follower_moved_to_another_primary_follows_its_videos_from_then_on(poo
 async fn a_publication_outside_its_primarys_group_is_refused(pool: PgPool) {
     let mut tx = audit_tx(&pool).await;
     let (calendar, _, series) = toronto(&mut tx).await;
-    let west = add_channel(&mut tx, calendar, "West", "America/Vancouver", "0", None)
+    let west = add_channel(&mut tx, calendar, "West", "0", None)
         .await
         .unwrap();
     let other_calendar = add_calendar(&mut tx, "Other").await;
-    let elsewhere = add_channel(&mut tx, other_calendar, "Elsewhere", "UTC", "0", None)
+    let elsewhere = add_channel(&mut tx, other_calendar, "Elsewhere", "0", None)
         .await
         .unwrap();
     let video = add_video(&mut tx, series, "Ep", "2026-06-10 10:00").await;

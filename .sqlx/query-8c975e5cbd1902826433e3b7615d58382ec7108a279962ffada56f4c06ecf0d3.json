@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT greatest((SELECT max(v.release_local) + INTERVAL '1 second' FROM videos v\n                             WHERE v.series_id = s.pkid AND v.archived_at IS NULL),\n                           now() AT TIME ZONE tz.code,\n                           s.starts_at AT TIME ZONE tz.code) AS \"from!\"\n             FROM series s\n             JOIN time_zones tz ON tz.pkid = s.time_zone_id\n            WHERE s.pkid = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "from!",
+        "type_info": "Timestamp",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "8c975e5cbd1902826433e3b7615d58382ec7108a279962ffada56f4c06ecf0d3"
+}

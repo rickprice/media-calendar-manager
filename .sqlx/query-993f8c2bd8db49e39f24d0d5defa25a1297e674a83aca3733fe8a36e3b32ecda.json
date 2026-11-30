@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE series SET ends_at = starts_at WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "993f8c2bd8db49e39f24d0d5defa25a1297e674a83aca3733fe8a36e3b32ecda"
+}

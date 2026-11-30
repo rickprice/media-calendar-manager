@@ -230,26 +230,22 @@ pub async fn add_calendar(conn: &mut PgConnection, name: &str) -> Uuid {
     .unwrap()
 }
 
-/// A primary channel (`follows` None) or a follower of `follows` after `delay`, in `zone`, with
-/// an upload lead of `lead` (Postgres interval text, such as '2 days').
+/// A primary channel (`follows` None) or a follower of `follows` after `delay`, with an upload lead of `lead` (Postgres interval text, such as '2 days').
 pub async fn add_channel(
     conn: &mut PgConnection,
     calendar_id: Uuid,
     name: &str,
-    zone: &str,
     lead: &str,
     follows: Option<(Uuid, &str)>,
 ) -> Result<Uuid, sqlx::Error> {
     sqlx::query_scalar!(
-        "INSERT INTO channels (calendar_id, name, platform_id, time_zone_id, upload_lead,
+        "INSERT INTO channels (calendar_id, name, platform_id, upload_lead,
                                follows_channel_id, follow_delay)
-         VALUES ($1, $2, (SELECT pkid FROM platforms WHERE code = 'youtube'),
-                 (SELECT pkid FROM time_zones WHERE code = $3), $4::text::interval,
-                 $5, $6::text::interval)
+         VALUES ($1, $2, (SELECT pkid FROM platforms WHERE code = 'youtube'), $3::text::interval,
+                 $4, $5::text::interval)
          RETURNING pkid",
         calendar_id,
         name,
-        zone,
         lead,
         follows.map(|(id, _)| id),
         follows.map(|(_, delay)| delay),
@@ -258,25 +254,30 @@ pub async fn add_channel(
     .await
 }
 
-/// A series on `channel_id`, on that channel's calendar.
+/// A series on `channel_id`, on that channel's calendar, on the clock of `zone`, starting at the
+/// start of 2026.
 pub async fn add_series(
     conn: &mut PgConnection,
     channel_id: Uuid,
     title: &str,
+    zone: &str,
 ) -> Result<Uuid, sqlx::Error> {
     sqlx::query_scalar!(
-        "INSERT INTO series (calendar_id, primary_channel_id, title)
-         SELECT calendar_id, pkid, $2 FROM channels WHERE pkid = $1
+        "INSERT INTO series (calendar_id, primary_channel_id, title, time_zone_id, starts_at)
+         SELECT ch.calendar_id, ch.pkid, $2, tz.pkid, '2026-01-01 00:00Z'
+           FROM channels ch, time_zones tz
+          WHERE ch.pkid = $1 AND tz.code = $3
          RETURNING pkid",
         channel_id,
-        title
+        title,
+        zone
     )
     .fetch_one(conn)
     .await
 }
 
 /// A video in `series_id` on the default video workflow's first stage, released at the clock
-/// time `release_local` ('2026-03-07 10:00') on the series' primary channel, with a Draft
+/// time `release_local` ('2026-03-07 10:00') on the series' clock, with a Draft
 /// publication on each live channel of its group, as the Videos screen adds it.
 pub async fn add_video(
     conn: &mut PgConnection,

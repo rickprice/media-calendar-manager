@@ -1,5 +1,5 @@
 //! Videos: one slot each, in a series. A video's one stored plan date is its release, a clock
-//! time on the series' primary channel; its page shows when it goes live and must be uploaded
+//! time on the series' clock (its time zone); its page shows when it goes live and must be uploaded
 //! on each channel, its finish, its rundown and its milestones, all worked out from that.
 
 use std::collections::HashMap;
@@ -90,7 +90,7 @@ static COLUMNS: [Column; 12] = [
     },
     Column {
         key: "release_local",
-        label: "Release (channel's clock)",
+        label: "Release (series clock)",
         sql: "to_char(v.release_local, 'YYYY-MM-DD HH24:MI') || ' ' || tz.code",
         kind: Kind::Text,
         shown: false,
@@ -139,7 +139,7 @@ static DEF: ListDef = ListDef {
            JOIN series s ON s.pkid = v.series_id
            JOIN calendars c ON c.pkid = v.calendar_id
            JOIN channels pc ON pc.pkid = v.primary_channel_id
-           JOIN time_zones tz ON tz.pkid = pc.time_zone_id
+           JOIN time_zones tz ON tz.pkid = s.time_zone_id
            JOIN video_formats f ON f.pkid = v.format_id
            JOIN workflows w ON w.pkid = v.workflow_id
            JOIN workflow_state_usage u ON u.workflow_id = v.workflow_id AND u.state_id = v.state_id
@@ -177,7 +177,7 @@ static FIELDS: [Field; 8] = [
         label: "Release",
         kind: FieldKind::LocalTime,
         required: true,
-        help: "The clock time it goes live on the series' primary channel, in that channel's time zone (not yours). For a pitch, when it would go out.",
+        help: "The clock time it goes live on the primary channel, on the series' clock (its time zone, not yours). For a pitch, when it would go out.",
     },
     Field {
         name: "format_id",
@@ -550,8 +550,7 @@ impl Resource for Videos {
                  FROM planned_videos v
                  JOIN series s ON s.pkid = v.series_id
                  JOIN calendars c ON c.pkid = v.calendar_id
-                 JOIN channels pc ON pc.pkid = v.primary_channel_id
-                 JOIN time_zones tz ON tz.pkid = pc.time_zone_id
+                 JOIN time_zones tz ON tz.pkid = s.time_zone_id
                 WHERE v.pkid = $1"#,
             ctx.id,
             zone,

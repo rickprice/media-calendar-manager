@@ -1,0 +1,71 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT episode_number AS \"n!\", working_title AS \"title!\",\n                  to_char(release_local, 'YYYY-MM-DD HH24:MI') AS \"clock!\",\n                  release_at AS \"at!\", brief AS \"brief!\"\n             FROM planned_videos WHERE pkid = ANY($1) ORDER BY release_local",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "planned_videos",
+            "name": "episode_number"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "title!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "planned_videos",
+            "name": "working_title"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "clock!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "planned_videos",
+            "name": "release_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "brief!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "planned_videos",
+            "name": "brief"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      null,
+      true,
+      true
+    ]
+  },
+  "hash": "b5651ce09b63859da002d5b960ec83425a0971426cb00174753f65b09a419472"
+}

@@ -11,10 +11,10 @@ use uuid::Uuid;
 /// A calendar with a primary channel and a series: (calendar, channel, series).
 async fn calendar_with_series(conn: &mut PgConnection, name: &str) -> (Uuid, Uuid, Uuid) {
     let calendar = add_calendar(conn, name).await;
-    let channel = add_channel(conn, calendar, "YouTube", "UTC", "0", None)
+    let channel = add_channel(conn, calendar, "YouTube", "0", None)
         .await
         .unwrap();
-    let series = add_series(conn, channel, "Weekly").await.unwrap();
+    let series = add_series(conn, channel, "Weekly", "UTC").await.unwrap();
     (calendar, channel, series)
 }
 

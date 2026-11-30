@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO channels (calendar_id, name, platform_id, url, upload_lead,\n                                   follows_channel_id, follow_delay)\n             VALUES ($1, $2, $3, $4, coalesce($5::text::interval, INTERVAL '0'), $6,\n                     CASE WHEN $6::uuid IS NULL THEN $7::text::interval\n                          ELSE coalesce($7::text::interval, INTERVAL '0') END)\n             RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "channels",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "089275337ae733f12c8371d08f5cfd4e0030cf63e62fd2b7f9c6db555cab37a7"
+}
