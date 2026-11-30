@@ -6,7 +6,7 @@
 //! isn't there. The query is built with `sqlx::QueryBuilder` from those fixed expressions only,
 //! with every filter value parsed for its column's type and bound as a parameter.
 
-use chrono::{DateTime, NaiveDateTime, SecondsFormat, Utc};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, SecondsFormat, Utc};
 use sqlx::{postgres::PgRow, PgConnection, Postgres, QueryBuilder, Row as _};
 
 /// The most columns, sorts and filters a list state may hold.
@@ -512,6 +512,27 @@ pub fn select(
     qb
 }
 
+/// Narrows a query to rows whose time `column` falls on the days from `start` up to (not
+/// including) `end`, counted in `zone`: from midnight at the start of `start` to midnight at the
+/// start of `end`, each turned into UTC with `local_to_utc`, so a day with a clock change is
+/// 23 or 25 hours long. Both dates are bound.
+pub fn push_local_days(
+    qb: &mut QueryBuilder<Postgres>,
+    column: &Column,
+    zone: &str,
+    start: NaiveDate,
+    end: NaiveDate,
+) {
+    let e = column.expr();
+    for (op, day) in [(">=", start), ("<", end)] {
+        qb.push(format!(" AND {e} {op} local_to_utc("));
+        qb.push_bind(day.and_time(chrono::NaiveTime::MIN));
+        qb.push("::timestamp, ");
+        qb.push_bind(zone.to_string());
+        qb.push(")");
+    }
+}
+
 /// Escapes `%`, `_` and `\` so a typed value matches literally in ILIKE.
 fn like_literal(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -868,6 +889,25 @@ mod tests {
              FROM things t WHERE TRUE AND t.archived_at IS NULL AND t.owner = 1 \
              AND (t.name)::text ILIKE $2 AND (t.size)::bigint = ANY($3) \
              ORDER BY (t.size)::bigint DESC NULLS LAST, t.pkid LIMIT $4 OFFSET $5"
+        );
+    }
+
+    #[test]
+    fn a_day_range_binds_its_dates_and_zone() {
+        let mut qb = QueryBuilder::new("SELECT 1 FROM things t WHERE TRUE");
+        let day = |s| NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+        push_local_days(
+            &mut qb,
+            &COLUMNS[3],
+            "America/Toronto",
+            day("2026-11-01"),
+            day("2026-11-08"),
+        );
+        assert_eq!(
+            qb.into_string(),
+            "SELECT 1 FROM things t WHERE TRUE \
+             AND (t.at)::timestamptz >= local_to_utc($1::timestamp, $2) \
+             AND (t.at)::timestamptz < local_to_utc($3::timestamp, $4)"
         );
     }
 

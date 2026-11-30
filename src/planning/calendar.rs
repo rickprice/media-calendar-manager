@@ -1,5 +1,6 @@
 //! The calendar: every date worked out from the videos' releases (finish, go-live and upload
 //! times per channel, milestones and stage deadlines), day by day in the viewer's time zone.
+//! It shows as a list (any number of days), a week or a month (see [`crate::crud::grid`]).
 //! It is a view of videos, so it needs the Videos screen on each calendar it shows; milestone
 //! dates also need the Milestones screen there.
 
@@ -19,6 +20,7 @@ use super::viewable;
 use crate::{
     access::{Calendars, Screen},
     auth::SignedIn,
+    crud::grid::{self, Grid, Layout},
     csrf,
     error::{render, AppError},
     AppState,
@@ -40,6 +42,8 @@ pub struct CalendarQuery {
     days: Option<i32>,
     /// Only this calendar; every calendar the viewer may see when absent.
     calendar: Option<String>,
+    /// `list` (the default), `week` or `month`.
+    layout: Option<String>,
 }
 
 struct Entry {
@@ -53,6 +57,12 @@ struct Entry {
     done: String,
     /// The first entry of its day, which draws the day heading.
     first_of_day: bool,
+}
+
+struct LayoutOption {
+    code: &'static str,
+    label: &'static str,
+    selected: bool,
 }
 
 struct CalendarOption {
@@ -69,8 +79,12 @@ struct CalendarPage {
     days: i32,
     calendars: Vec<CalendarOption>,
     entries: Vec<Entry>,
+    /// The week or month grid; None for the list.
+    grid: Option<Grid>,
+    layouts: Vec<LayoutOption>,
     zone: String,
     prev: String,
+    today: String,
     next: String,
 }
 
@@ -111,7 +125,12 @@ async fn page(
     let (all_appointments, appointment_ids) = binds(&viewable(access, Screen::Appointments));
     let (all_needs, need_ids) = binds(&viewable(access, Screen::ShootNeeds));
     let zone = signed_in.user.time_zone.clone();
-    let days = query.days.unwrap_or(DEFAULT_DAYS).clamp(1, MAX_DAYS);
+    let layout = query
+        .layout
+        .as_deref()
+        .and_then(Layout::parse)
+        .unwrap_or(Layout::List);
+    let list_days = query.days.unwrap_or(DEFAULT_DAYS).clamp(1, MAX_DAYS);
     let only = query
         .calendar
         .as_deref()
@@ -121,15 +140,27 @@ async fn page(
     let today = sqlx::query_scalar!(r#"SELECT (now() AT TIME ZONE $1)::date AS "today!""#, zone)
         .fetch_one(&mut *conn)
         .await?;
-    let from = query
+    let anchor = query
         .from
         .as_deref()
         .and_then(|f| NaiveDate::parse_from_str(f, "%Y-%m-%d").ok())
         .unwrap_or(today);
+    // A grid fetches its whole weeks; a list the days asked for.
+    let (from, days) = match layout {
+        Layout::List => (anchor, list_days),
+        _ => {
+            let (start, end) = layout.span(anchor);
+            (
+                start,
+                i32::try_from((end - start).num_days()).unwrap_or(MAX_DAYS),
+            )
+        }
+    };
 
     let rows = sqlx::query!(
         r#"SELECT e.kind AS "kind!", e.label AS "label!", e.video_id AS "video_id!",
                   v.working_title, c.name AS calendar,
+                  (e.due_at AT TIME ZONE $1)::date AS "date!",
                   to_char(e.due_at AT TIME ZONE $1, 'YYYY-MM-DD Dy') AS "day!",
                   to_char(e.due_at AT TIME ZONE $1, 'HH24:MI') AS "time!",
                   coalesce(to_char(e.done_at AT TIME ZONE $1, 'YYYY-MM-DD HH24:MI'), '') AS "done!"
@@ -163,7 +194,29 @@ async fn page(
     .await?;
 
     let mut entries: Vec<Entry> = Vec::with_capacity(rows.len());
+    let mut items: Vec<(NaiveDate, grid::Item)> = Vec::new();
     for r in rows {
+        if layout != Layout::List {
+            let text = [
+                kind_label(&r.kind),
+                r.label.as_str(),
+                r.working_title.as_str(),
+            ]
+            .into_iter()
+            .filter(|t| !t.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
+            items.push((
+                r.date,
+                grid::Item {
+                    time: r.time,
+                    text,
+                    link: Some(format!("/videos/{}", r.video_id)),
+                    done: !r.done.is_empty(),
+                },
+            ));
+            continue;
+        }
         let first_of_day = entries.last().is_none_or(|e| e.day != r.day);
         entries.push(Entry {
             first_of_day,
@@ -193,22 +246,43 @@ async fn page(
     .collect();
 
     let calendar = only.map(|c| c.to_string()).unwrap_or_default();
-    let link = |start: NaiveDate| {
-        let mut url = format!("{PATH}?from={}&days={days}", start.format("%Y-%m-%d"));
+    let link = |layout: Layout, start: NaiveDate| {
+        let mut url = format!("{PATH}?from={}", start.format("%Y-%m-%d"));
+        if layout == Layout::List {
+            url.push_str(&format!("&days={list_days}"));
+        } else {
+            url.push_str(&format!("&layout={}", layout.code()));
+        }
         if !calendar.is_empty() {
             url.push_str(&format!("&calendar={calendar}"));
         }
         url
     };
-    let step = chrono::Duration::days(i64::from(days));
+    let (prev, next) = match layout {
+        Layout::List => {
+            let step = chrono::Duration::days(i64::from(list_days));
+            (from - step, from + step)
+        }
+        _ => layout.steps(anchor),
+    };
     render(CalendarPage {
         csrf_token: csrf::token(&session).await?,
-        from: from.format("%Y-%m-%d").to_string(),
-        prev: link(from - step),
-        next: link(from + step),
-        days,
+        from: anchor.format("%Y-%m-%d").to_string(),
+        prev: link(layout, prev),
+        today: link(layout, today),
+        next: link(layout, next),
+        days: list_days,
         calendars,
         entries,
+        grid: (layout != Layout::List).then(|| Grid::build(layout, anchor, today, items)),
+        layouts: Layout::ALL
+            .into_iter()
+            .map(|l| LayoutOption {
+                code: l.code(),
+                label: l.label(),
+                selected: l == layout,
+            })
+            .collect(),
         zone,
     })
 }

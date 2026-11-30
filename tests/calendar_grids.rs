@@ -1,0 +1,203 @@
+//! Week and month grids through the router: the calendar page and any list with a time column
+//! (appointments here), laid out on days in the viewer's time zone, across a clock change, with
+//! the viewer's access and the list's filters still applied.
+
+mod common;
+
+use axum::http::StatusCode;
+use common::*;
+use sqlx::PgPool;
+
+/// The heading of the grid cell that holds `text`: "2", "1 Nov", and so on.
+fn day_of(body: &str, text: &str) -> Option<String> {
+    let at = body.find(text)?;
+    let cell = &body[body[..at].rfind("<td")?..at];
+    let open = cell.find('>')?;
+    let label = &cell[open + 1..];
+    let start = label.find('>')? + 1;
+    let end = label[start..].find('<')? + start;
+    Some(label[start..end].to_string())
+}
+
+/// `sam` sees Videos and Appointments on the Main calendar, in Toronto time. Clocks there go
+/// back at 02:00 on Sunday 1 November 2026, so that day is 25 hours long.
+async fn world(pool: &PgPool) -> Browser {
+    let mut tx = audit_tx(pool).await;
+    let sam = add_user(&mut tx, "sam").await;
+    sqlx::query!(
+        "UPDATE users SET time_zone_id = (SELECT pkid FROM time_zones WHERE code = 'America/Toronto')
+          WHERE pkid = $1",
+        sam
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let main = add_calendar(&mut tx, "Main").await;
+    let channel = add_channel(&mut tx, main, "YouTube", "0", None)
+        .await
+        .unwrap();
+    let series = add_series(&mut tx, channel, "Weekly", "America/Toronto")
+        .await
+        .unwrap();
+    // Goes live 00:30 Monday 2 November, Toronto time.
+    let pilot = add_video(&mut tx, series, "Pilot", "2026-11-02 00:30").await;
+    // 00:30 EDT on 1 November, before the clocks go back.
+    add_appointment(
+        &mut tx,
+        pilot,
+        "Early Sunday",
+        "2026-11-01 04:30Z",
+        "2026-11-01 05:00Z",
+    )
+    .await
+    .unwrap();
+    // 23:30 EST on 1 November: the last hour of that long day.
+    add_appointment(
+        &mut tx,
+        pilot,
+        "Late Sunday",
+        "2026-11-02 04:30Z",
+        "2026-11-02 04:45Z",
+    )
+    .await
+    .unwrap();
+    // 00:15 EST on Monday 2 November.
+    add_appointment(
+        &mut tx,
+        pilot,
+        "Monday shoot",
+        "2026-11-02 05:15Z",
+        "2026-11-02 06:00Z",
+    )
+    .await
+    .unwrap();
+
+    let other = add_calendar(&mut tx, "Client").await;
+    let other_channel = add_channel(&mut tx, other, "YouTube", "0", None)
+        .await
+        .unwrap();
+    let other_series = add_series(&mut tx, other_channel, "Theirs", "America/Toronto")
+        .await
+        .unwrap();
+    let secret = add_video(&mut tx, other_series, "Secret", "2026-11-03 10:00").await;
+    add_appointment(
+        &mut tx,
+        secret,
+        "Hidden shoot",
+        "2026-11-03 14:00Z",
+        "2026-11-03 15:00Z",
+    )
+    .await
+    .unwrap();
+    grant_on_calendar(&mut tx, sam, main, &["videos", "appointments"], false).await;
+    tx.commit().await.unwrap();
+    let mut browser = Browser::new(pool).await;
+    browser.sign_in("sam", GOOD_PASSWORD).await;
+    browser
+}
+
+#[sqlx::test]
+async fn the_calendar_shows_weeks_and_months_in_the_viewers_zone(pool: PgPool) {
+    let mut sam = world(&pool).await;
+
+    // The week of Thursday 29 October runs Monday 26 October to Sunday 1 November.
+    let page = sam.get("/calendar?layout=week&from=2026-10-29").await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.body.contains("Week of Mon 26 Oct 2026"));
+    assert_eq!(day_of(&page.body, "Early Sunday").as_deref(), Some("1 Nov"));
+    assert_eq!(day_of(&page.body, "Late Sunday").as_deref(), Some("1 Nov"));
+    assert!(page.body.contains("Appointment · Late Sunday · Pilot"));
+    assert!(!page.body.contains("Monday shoot"), "the next week's");
+    assert!(!page.body.contains("Goes live"), "the next week's");
+
+    // The next week starts at midnight on Monday, Toronto time.
+    let page = sam.get("/calendar?layout=week&from=2026-11-02").await;
+    assert_eq!(day_of(&page.body, "Monday shoot").as_deref(), Some("2"));
+    assert_eq!(day_of(&page.body, "Goes live").as_deref(), Some("2"));
+    assert!(page.body.contains("00:30 <a href=\"/videos/"));
+    assert!(!page.body.contains("Late Sunday"));
+    assert!(!page.body.contains("Secret"), "another calendar's video");
+    assert!(page
+        .body
+        .contains("/calendar?from=2026-10-26&#38;layout=week"));
+
+    // A month shows its whole weeks: November 2026 runs 26 October to 6 December.
+    let page = sam.get("/calendar?layout=month&from=2026-11-20").await;
+    assert!(page.body.contains("November 2026"));
+    assert_eq!(page.body.matches("<tr>").count(), 1 + 6);
+    assert_eq!(day_of(&page.body, "Late Sunday").as_deref(), Some("1 Nov"));
+    assert_eq!(day_of(&page.body, "Monday shoot").as_deref(), Some("2"));
+    assert!(!page.body.contains("Hidden shoot"));
+    assert!(!page.body.contains("Secret"));
+    // Earlier and Later step a whole month.
+    assert!(page
+        .body
+        .contains("/calendar?from=2026-10-01&#38;layout=month"));
+    assert!(page
+        .body
+        .contains("/calendar?from=2026-12-01&#38;layout=month"));
+
+    // The list is still there, unchanged.
+    let page = sam.get("/calendar?from=2026-11-01&days=2").await;
+    assert!(page.body.contains("Late Sunday"));
+    assert!(!page.body.contains("<caption>"));
+}
+
+#[sqlx::test]
+async fn any_list_with_a_time_column_shows_as_a_grid(pool: PgPool) {
+    let mut sam = world(&pool).await;
+
+    // The list offers the grids.
+    let page = sam.get("/appointments").await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.body.contains("layout=month&#38;date=starts_at"));
+
+    let page = sam
+        .get("/appointments?layout=month&date=starts_at&at=2026-11-11")
+        .await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.body.contains("November 2026"));
+    assert_eq!(day_of(&page.body, "Early Sunday").as_deref(), Some("1 Nov"));
+    assert_eq!(day_of(&page.body, "Late Sunday").as_deref(), Some("1 Nov"));
+    assert_eq!(day_of(&page.body, "Monday shoot").as_deref(), Some("2"));
+    assert!(page.body.contains("23:30 <a href=\"/appointments/"));
+    assert!(
+        !page.body.contains("Hidden shoot"),
+        "another calendar's row"
+    );
+    // Rows can be placed by another time column.
+    assert!(page.body.contains("Place rows by:"));
+    assert!(page.body.contains("date=ends_at"));
+
+    // A week, cut at midnight Toronto time.
+    let page = sam
+        .get("/appointments?layout=week&date=starts_at&at=2026-11-01")
+        .await;
+    assert!(page.body.contains("Late Sunday"));
+    assert!(!page.body.contains("Monday shoot"));
+
+    // The view's filters still apply.
+    let page = sam
+        .get("/appointments?c=name&c=starts_at&f=name.contains&v=Sunday&layout=month&date=starts_at&at=2026-11-11")
+        .await;
+    assert!(page.body.contains("Late Sunday"));
+    assert!(!page.body.contains("Monday shoot"));
+    assert!(page.body.contains("Appointment contains Sunday"));
+
+    // A column that isn't a time, or isn't the list's, falls back to the default one.
+    let page = sam
+        .get("/appointments?layout=month&date=name&at=2026-11-11")
+        .await;
+    assert_eq!(day_of(&page.body, "Monday shoot").as_deref(), Some("2"));
+
+    // Arranging keeps the grid.
+    let page = sam
+        .get("/appointments?arrange=1&show=name&show=starts_at&layout=week&date=starts_at&at=2026-11-01")
+        .await;
+    assert_eq!(page.status, StatusCode::SEE_OTHER);
+    assert!(page
+        .location
+        .as_deref()
+        .unwrap()
+        .contains("layout=week&date=starts_at&at=2026-11-01"));
+}

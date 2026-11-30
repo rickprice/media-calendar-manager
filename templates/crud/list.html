@@ -31,12 +31,33 @@
     </ul>
 </nav>
 
+{% if !layouts.is_empty() %}
+<nav aria-label="Show as">
+    <ul>
+        {% for l in layouts %}<li>{% if l.current %}<strong>{{ l.label }}</strong>{% else %}<a href="{{ l.url }}">{{ l.label }}</a>{% endif %}</li>{% endfor %}
+    </ul>
+    {% if !grid_nav.is_empty() %}
+    <ul>
+        {% for l in grid_nav %}<li><a href="{{ l.url }}">{{ l.label }}</a></li>{% endfor %}
+    </ul>
+    {% endif %}
+</nav>
+{% if !date_columns.is_empty() %}
+<p>Place rows by:
+    {% for l in date_columns %}{% if l.current %}<strong>{{ l.label }}</strong>{% else %}<a href="{{ l.url }}">{{ l.label }}</a>{% endif %}{% if !loop.last %} · {% endif %}{% endfor %}
+</p>
+{% endif %}
+{% endif %}
+
 {% if !filters.is_empty() %}
 <p>Showing rows where:
     {% for filter in filters %}<mark>{{ filter.text }}</mark>{% if !loop.last %} and {% endif %}{% endfor %}
 </p>
 {% endif %}
 
+{% if let Some(grid) = grid %}
+{% include "grid.html" %}
+{% else %}
 <figure>
 <table>
     <thead>
@@ -73,11 +94,13 @@
     </ul>
 </nav>
 {% endif %}
+{% endif %}
 
 <details>
     <summary>Arrange columns, sort and filter</summary>
     <form method="get" action="{{ path }}">
         <input type="hidden" name="arrange" value="1">
+        {% for (key, value) in grid_pairs %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
         {% if !view_param.is_empty() %}{% if let Some(view) = current %}<input type="hidden" name="view" value="{{ view.pkid }}">{% else %}<input type="hidden" name="view" value="builtin">{% endif %}{% endif %}
 
         <fieldset>
