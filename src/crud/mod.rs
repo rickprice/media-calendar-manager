@@ -588,6 +588,8 @@ fn notice_for(code: Option<&str>) -> Option<&'static str> {
         "archived" => Some("Archived."),
         "ended" => Some("Ended."),
         "nothing" => Some("There was nothing to change."),
+        "retired" => Some("Retired: no longer offered for new items."),
+        "discarded" => Some("Draft discarded."),
         "view_saved" => Some("View saved."),
         "view_archived" => Some("View removed."),
         "taken" => Some("You already have a view with that name here; pick another."),

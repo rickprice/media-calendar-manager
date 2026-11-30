@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO workflow_subtype_usage (workflow_id, workflow_kind, subtype)\n         SELECT $2, workflow_kind, subtype\n           FROM workflow_subtype_usage\n          WHERE workflow_id = $1 AND subtype IS DISTINCT FROM $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b995e0b4ae5584b63a058bab30887d535ef3d714bed13ad6117ea0f41571938c"
+}

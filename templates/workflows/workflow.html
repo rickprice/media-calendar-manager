@@ -1,0 +1,242 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block head %}{% if has_diagram %}{% include "mermaid.html" %}{% endif %}{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb"><ul><li><a href="/workflows">Workflows</a></li><li>{{ title }}</li></ul></nav>
+{% if let Some(notice) = notice %}<p role="status">{{ notice }}</p>{% endif %}
+{% if let Some(error) = error %}<p role="alert"><strong>{{ error }}</strong></p>{% endif %}
+
+<article>
+    <hgroup>
+        <h1>{{ title }}</h1>
+        <p>For {{ kind_label }} · {{ status }}{% if is_default %} · the default{% endif %}</p>
+    </hgroup>
+    {% if is_draft %}
+    <p>This is a draft: change it as much as you like. Publishing freezes it for good, and offers it for new items.</p>
+    {% else %}
+    <p>This version is published, so its stages and steps can't change. To change them, make a new version.</p>
+    {% endif %}
+    {% if !description.is_empty() %}<div>{{ description_html|safe }}</div>{% endif %}
+    {% if can_modify %}
+    <details>
+        <summary>Edit the description</summary>
+        <form method="post" action="/workflows/{{ id }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="action" value="describe">
+            <label for="f_description">Description</label>
+            <textarea id="f_description" name="description" rows="6">{{ description }}</textarea>
+            <small>Markdown: checklists, tables, ```mermaid diagrams.</small>
+            <button type="submit">Save description</button>
+        </form>
+    </details>
+    {% endif %}
+</article>
+
+{% if has_diagram %}
+<article aria-label="Diagram">{{ diagram_html|safe }}</article>
+{% endif %}
+
+<article>
+    <h2>Stages</h2>
+    <p>The stages an item goes through, in order. The deadline says how long before the item is due it should leave the stage; a negative one falls after (a rental returned a day later).</p>
+    {% if stages.is_empty() %}
+    <p>No stages yet.</p>
+    {% else %}
+    <table>
+        <thead><tr><th>Order</th><th>Stage</th><th>Called here</th><th>Starts here</th><th>Deadline</th>{% if is_draft && can_modify %}<th></th>{% endif %}</tr></thead>
+        <tbody>
+        {% for s in stages %}
+        {% if is_draft && can_modify %}
+        <tr>
+            <td><input type="number" name="sort_order" value="{{ s.sort_order }}" min="0" form="stage-{{ s.state_id }}" aria-label="Order of {{ s.label }}" required></td>
+            <td>{{ s.code }}</td>
+            <td><input type="text" name="label" value="{{ s.own_label }}" maxlength="60" form="stage-{{ s.state_id }}" aria-label="Name of {{ s.label }} here" placeholder="{{ s.label }}"></td>
+            <td><input type="checkbox" name="is_initial" form="stage-{{ s.state_id }}" aria-label="New items start in {{ s.label }}" {% if s.is_initial %}checked{% endif %}></td>
+            <td><input type="text" name="due_before" value="{{ s.due }}" form="stage-{{ s.state_id }}" aria-label="Deadline for {{ s.label }}" placeholder="3 days"></td>
+            <td>
+                <form method="post" action="/workflows/{{ id }}" id="stage-{{ s.state_id }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <input type="hidden" name="action" value="set_stage">
+                    <input type="hidden" name="state_id" value="{{ s.state_id }}">
+                    <button type="submit" class="secondary">Save</button>
+                </form>
+                <form method="post" action="/workflows/{{ id }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <input type="hidden" name="action" value="remove_stage">
+                    <input type="hidden" name="state_id" value="{{ s.state_id }}">
+                    <button type="submit" class="secondary outline">Remove</button>
+                </form>
+            </td>
+        </tr>
+        {% else %}
+        <tr>
+            <td>{{ s.sort_order }}</td>
+            <td>{{ s.code }}</td>
+            <td>{{ s.label }}</td>
+            <td>{% if s.is_initial %}Yes{% endif %}</td>
+            <td>{{ s.due }}</td>
+        </tr>
+        {% endif %}
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+    {% if is_draft && can_modify %}
+    {% if addable.is_empty() %}
+    <p>Every state is in use here. <a href="/workflows/states">Add a state</a> to the shared list first.</p>
+    {% else %}
+    <form method="post" action="/workflows/{{ id }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="action" value="set_stage">
+        <fieldset>
+            <legend>Add a stage</legend>
+            <label for="add_state">State</label>
+            <select id="add_state" name="state_id" required>
+                {% for (pkid, label) in addable %}<option value="{{ pkid }}">{{ label }}</option>{% endfor %}
+            </select>
+            <small>Missing one? <a href="/workflows/states">Add it to the shared list</a>.</small>
+            <label for="add_label">Called here (optional)</label>
+            <input type="text" id="add_label" name="label" maxlength="60" placeholder="Such as Needed or Skipped">
+            <label for="add_order">Order</label>
+            <input type="number" id="add_order" name="sort_order" value="{{ next_order }}" min="0" required>
+            <label for="add_due">Deadline (optional)</label>
+            <input type="text" id="add_due" name="due_before" placeholder="Such as 3 days, 12 hours or -1 day">
+            <label><input type="checkbox" name="is_initial" {% if stages.is_empty() %}checked{% endif %}> New items start here</label>
+        </fieldset>
+        <button type="submit">Add stage</button>
+    </form>
+    {% endif %}
+    {% endif %}
+</article>
+
+<article>
+    <h2>Steps</h2>
+    <p>The moves allowed between stages: each one is a button on the item's page. Nothing else is allowed.</p>
+    {% if steps.is_empty() %}
+    <p>No steps yet.</p>
+    {% else %}
+    <table>
+        <thead><tr><th>From</th><th>To</th><th>Button</th>{% if is_draft && can_modify %}<th></th>{% endif %}</tr></thead>
+        <tbody>
+        {% for t in steps %}
+        <tr>
+            <td>{{ t.from_label }}</td>
+            <td>{{ t.to_label }}</td>
+            <td>{% if t.label.is_empty() %}<small>({{ t.to_label }})</small>{% else %}{{ t.label }}{% endif %}</td>
+            {% if is_draft && can_modify %}
+            <td>
+                <form method="post" action="/workflows/{{ id }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <input type="hidden" name="action" value="remove_step">
+                    <input type="hidden" name="step_id" value="{{ t.pkid }}">
+                    <button type="submit" class="secondary outline">Remove</button>
+                </form>
+            </td>
+            {% endif %}
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+    {% if is_draft && can_modify && stages.len() > 1 %}
+    <form method="post" action="/workflows/{{ id }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="action" value="add_step">
+        <fieldset>
+            <legend>Add a step</legend>
+            <label for="step_from">From</label>
+            <select id="step_from" name="from_state_id" required>
+                {% for s in stages %}<option value="{{ s.state_id }}">{{ s.label }}</option>{% endfor %}
+            </select>
+            <label for="step_to">To</label>
+            <select id="step_to" name="to_state_id" required>
+                {% for s in stages %}<option value="{{ s.state_id }}">{{ s.label }}</option>{% endfor %}
+            </select>
+            <label for="step_label">Button text (optional)</label>
+            <input type="text" id="step_label" name="label" maxlength="60" placeholder="Such as Green-light or Send back to edit">
+        </fieldset>
+        <button type="submit">Add step</button>
+    </form>
+    {% endif %}
+</article>
+
+{% if !types.is_empty() %}
+<article>
+    <h2>Types it serves</h2>
+    <p>{{ kind_label }} comes in types, and each type is offered only the workflows ticked for it.</p>
+    <form method="post" action="/workflows/{{ id }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="action" value="set_types">
+        <fieldset>
+            {% for t in types %}
+            <label><input type="checkbox" name="type_{{ t.code }}" {% if t.tagged %}checked{% endif %} {% if !is_draft || !can_modify %}disabled{% endif %}> {{ t.label }}</label>
+            {% endfor %}
+        </fieldset>
+        {% if is_draft && can_modify %}<button type="submit">Save types</button>{% endif %}
+    </form>
+</article>
+{% endif %}
+
+<article>
+    <h2>Versions</h2>
+    <table>
+        <thead><tr><th>Version</th><th>Status</th></tr></thead>
+        <tbody>
+        {% for o in versions %}
+        <tr>
+            <td>{% if o.current %}<strong>{{ o.version }}</strong> (this one){% elif o.linked %}<a href="/workflows/{{ o.pkid }}">{{ o.version }}</a>{% else %}{{ o.version }}{% endif %}</td>
+            <td>{{ o.status }}{% if o.is_default %}, the default{% endif %}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    <p>Items keep the version they started on. Publishing a new version retires the one before it.</p>
+</article>
+
+<nav>
+    <ul>
+        {% if is_draft && can_modify %}
+        <li><form method="post" action="/workflows/{{ id }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="action" value="publish">
+            <button type="submit">Publish</button>
+        </form></li>
+        {% endif %}
+        {% if !is_draft && !is_default && can_modify %}
+        <li><form method="post" action="/workflows/{{ id }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="action" value="make_default">
+            <button type="submit" class="secondary">Make it the default</button>
+        </form></li>
+        {% endif %}
+        {% if !is_draft && can_insert %}
+        <li><form method="post" action="/workflows/{{ id }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="action" value="new_version">
+            <button type="submit" class="secondary">Make a new version</button>
+        </form></li>
+        {% endif %}
+        {% if can_delete %}
+        {% if is_draft %}
+        <li><form method="post" action="/workflows/{{ id }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="action" value="discard">
+            <button type="submit" class="secondary outline">Discard draft</button>
+        </form></li>
+        {% elif !is_default %}
+        <li><form method="post" action="/workflows/{{ id }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="action" value="retire">
+            <button type="submit" class="secondary outline">Retire</button>
+        </form></li>
+        {% endif %}
+        {% endif %}
+    </ul>
+    <ul><li><a href="/workflows/states">Workflow states</a></li></ul>
+</nav>
+{% endblock %}

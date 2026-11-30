@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT subtype FROM workflow_subtype_usage WHERE workflow_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "subtype",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "workflow_subtype_usage",
+            "name": "subtype"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "435bad7b2b638105c0ee21f9e5c6564c1e779d6f9d2dc702023e903ea26078be"
+}

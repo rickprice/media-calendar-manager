@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{% block title %}New workflow{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb"><ul><li><a href="/workflows">Workflows</a></li><li>New</li></ul></nav>
+<article>
+    <h1>New workflow</h1>
+    <p>It starts as a draft, version 1. Add its stages and steps, then publish it to offer it.
+       To change a workflow that already exists, open it and make a new version instead.</p>
+    {% include "crud/form.html" %}
+</article>
+{% endblock %}

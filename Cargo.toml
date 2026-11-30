@@ -4,7 +4,13 @@ version = "0.1.0"
 edition = "2021"
 license = "BSD-3-Clause"
 
+[workspace]
+members = [".", "crates/workflow"]
+
 [dependencies]
+# Versioned workflows: kinds, states, stages, steps and subtypes (stage 3)
+workflow = { path = "crates/workflow" }
+
 # Web & Async Runtime
 axum = "0.8"
 axum-server = { version = "0.9", features = ["tls-rustls-ring"] }

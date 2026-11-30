@@ -1,0 +1,48 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.to_state_id, s.code, coalesce(t.label, u.label, s.label) AS \"label!\"\n             FROM workflow_transitions t\n             JOIN workflow_state_usage u ON u.workflow_id = t.workflow_id AND u.state_id = t.to_state_id\n             JOIN workflow_states s ON s.pkid = t.to_state_id\n            WHERE t.workflow_id = $1 AND t.from_state_id = $2\n            ORDER BY t.sort_order",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "to_state_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "workflow_transitions",
+            "name": "to_state_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "code",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "workflow_states",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "label!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "03cde91e4025452774bb8c391bf68ce234b96a1e9f3b4ee695c8f581c4ca47c2"
+}

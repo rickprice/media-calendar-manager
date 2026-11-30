@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM workflow_state_usage\n                           WHERE workflow_id = $1 AND is_initial) AS \"has_start!\",\n                  EXISTS (SELECT 1 FROM workflow_subtypes WHERE kind = $2 AND is_active) AS \"has_subtypes!\",\n                  EXISTS (SELECT 1 FROM workflow_subtype_usage WHERE workflow_id = $1) AS \"tagged!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "has_start!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "has_subtypes!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "tagged!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "2abab8ac1c458c3a3464ec754fbeed58f8357003168d9941a27f45cbdf5bf902"
+}

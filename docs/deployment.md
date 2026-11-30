@@ -111,8 +111,8 @@ ways to give them one:
 
   ```sh
   cargo install sqlx-cli --no-default-features --features postgres,rustls,sqlx-toml
-  cargo sqlx prepare -- --all-targets     # rewrites .sqlx/ from your dev database
-  cargo sqlx prepare --check -- --all-targets   # fails if .sqlx/ is out of date
+  cargo sqlx prepare --workspace -- --all-targets     # rewrites .sqlx/ from your dev database
+  cargo sqlx prepare --workspace --check -- --all-targets   # fails if .sqlx/ is out of date
   ```
 
 ## First install

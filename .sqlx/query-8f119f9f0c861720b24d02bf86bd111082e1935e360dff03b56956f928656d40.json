@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO role_permissions (role_id, screen_id, can_insert, can_modify, can_delete)\n         SELECT $1, pkid, $2, $3, $4 FROM screens WHERE code = 'workflows'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8f119f9f0c861720b24d02bf86bd111082e1935e360dff03b56956f928656d40"
+}

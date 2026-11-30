@@ -2,8 +2,9 @@
 
 A server-rendered app for running a company's video production calendar, built on
 `axum`, `askama` and `sqlx`: no JSON API, no custom JavaScript. The design is in
-[docs/data-model.md](docs/data-model.md). Stages 1 and 2 are built: people, access and the audit log, and the CRUD toolkit
-(lists with saved views, filters, CSV and Excel export, safe Markdown) with the admin screens on it.
+[docs/data-model.md](docs/data-model.md). Stages 1 to 3 are built: people, access and the audit log; the CRUD toolkit
+(lists with saved views, filters, CSV and Excel export, safe Markdown) with the admin screens on it;
+and the workflow crate (`crates/workflow`) with the Workflows screen.
 
 ## Stack
 
@@ -64,6 +65,20 @@ user can create databases:
 cargo test
 ```
 
+## Workflows
+
+The repository is a Cargo workspace: the app at the root and the workflow crate in
+`crates/workflow`. The crate keeps versioned workflows (kinds, shared states, each version's
+stages with deadlines, its allowed steps, and subtypes such as the shoot-need types) and the
+database rules behind them: an item starts in its version's first stage and only takes listed
+steps, and a published version never changes. Its SQL is in `migrations/0006_workflow.sql`,
+which also seeds version 1 of the app's workflows (videos, segments, assets, publications,
+gear and shoot needs). Tables that follow a workflow arrive from stage 4 and attach with
+`SELECT workflow_attach('<table>', '<kind>')`.
+
+`cargo test --workspace` runs the crate's own tests too. After changing a query, refresh the
+offline cache with `cargo sqlx prepare --workspace -- --all-targets`.
+
 ## Routes
 
 | Route | Method | Description |
@@ -82,6 +97,9 @@ cargo test
 | `/{record}/tick?field=…` | POST | Tick a checklist item in a Markdown field (HTMX) |
 | `/activity` | GET | The audit log (admins, auditors, History roles) |
 | `/markdown/preview` | POST | Preview Markdown from any form |
+| `/workflows` | GET, POST | Workflow versions (Workflows screen); new draft (`/new`) |
+| `/workflows/{id}` | GET, POST | One version; every button posts an `action` (stages, steps, types, publish, default, new version, retire, discard) |
+| `/workflows/states` | GET, POST | The shared states stages are picked from; new (`/new`), edit (`/{id}`) |
 
 ## License
 
