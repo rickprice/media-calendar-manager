@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<hgroup>
+    <h1>{{ title }}</h1>
+    <p>{% if let Some(view) = current %}View: {{ view.name }}{% if changed %} (changed, not saved){% endif %}{% else %}Built-in columns{% endif %}</p>
+</hgroup>
+{% if let Some(notice) = notice %}<p role="status">{{ notice }}</p>{% endif %}
+
+<nav>
+    <ul>
+        {% if can_insert %}<li><a href="{{ path }}/new" role="button">New</a></li>{% endif %}
+        <li>
+            <form method="get" action="{{ path }}" role="group">
+                <select name="view" aria-label="Saved view">
+                    {% for option in views %}
+                    <option value="{{ option.value }}" {% if option.selected %}selected{% endif %}>{{ option.label }}</option>
+                    {% endfor %}
+                </select>
+                <button type="submit" class="secondary">Open view</button>
+            </form>
+        </li>
+    </ul>
+    <ul>
+        <li><a href="{{ path }}/export/csv?{{ view_param }}&{{ state_query }}">Download CSV</a></li>
+        <li><a href="{{ path }}/export/xlsx?{{ view_param }}&{{ state_query }}">Download Excel</a></li>
+    </ul>
+</nav>
+
+{% if !filters.is_empty() %}
+<p>Showing rows where:
+    {% for filter in filters %}<mark>{{ filter.text }}</mark>{% if !loop.last %} and {% endif %}{% endfor %}
+</p>
+{% endif %}
+
+<figure>
+<table>
+    <thead>
+        <tr>
+            {% for header in headers %}
+            <th scope="col"><a href="{{ header.sort_url }}">{{ header.label }}{{ header.arrow }}</a></th>
+            {% endfor %}
+        </tr>
+    </thead>
+    <tbody>
+        {% for row in rows %}
+        <tr>
+            {% for cell in row.cells %}
+            {% if loop.first %}
+            <td>{% if let Some(link) = row.link %}<a href="{{ link }}">{% if cell.is_empty() %}(open){% else %}{{ cell }}{% endif %}</a>{% else %}{{ cell }}{% endif %}</td>
+            {% else %}
+            <td>{{ cell }}</td>
+            {% endif %}
+            {% endfor %}
+        </tr>
+        {% else %}
+        <tr><td colspan="{{ headers.len() }}">Nothing to show.</td></tr>
+        {% endfor %}
+    </tbody>
+</table>
+</figure>
+
+{% if prev_url.is_some() || next_url.is_some() %}
+<nav aria-label="Pages">
+    <ul>
+        {% if let Some(url) = prev_url %}<li><a href="{{ url }}">Previous</a></li>{% endif %}
+        <li>Page {{ page }}</li>
+        {% if let Some(url) = next_url %}<li><a href="{{ url }}">Next</a></li>{% endif %}
+    </ul>
+</nav>
+{% endif %}
+
+<details>
+    <summary>Arrange columns, sort and filter</summary>
+    <form method="get" action="{{ path }}">
+        <input type="hidden" name="arrange" value="1">
+        {% if !view_param.is_empty() %}{% if let Some(view) = current %}<input type="hidden" name="view" value="{{ view.pkid }}">{% else %}<input type="hidden" name="view" value="builtin">{% endif %}{% endif %}
+
+        <fieldset>
+            <legend>Columns: tick to show, number to order</legend>
+            <table>
+                <tbody>
+                {% for column in arrange %}
+                <tr>
+                    <td><label><input type="checkbox" name="show" value="{{ column.key }}" {% if column.shown %}checked{% endif %}> {{ column.label }}</label></td>
+                    <td><input type="number" name="pos_{{ column.key }}" value="{{ column.pos }}" min="1" max="99" aria-label="Position of {{ column.label }}"></td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </fieldset>
+
+        <fieldset>
+            <legend>Sort by (up to five)</legend>
+            {% for slot in sort_slots %}
+            <div role="group">
+                <select name="sort{{ slot.n }}" aria-label="Sort {{ slot.n }}">
+                    <option value="">(none)</option>
+                    {% for (key, label) in all_columns %}
+                    <option value="{{ key }}" {% if *key == slot.key %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+                <label><input type="checkbox" name="desc{{ slot.n }}" value="1" {% if slot.desc %}checked{% endif %}> Descending</label>
+            </div>
+            {% endfor %}
+        </fieldset>
+
+        <fieldset>
+            <legend>Filters</legend>
+            {% for filter in filters %}
+            <input type="hidden" name="f" value="{{ filter.head }}">
+            {% for v in filter.vals %}<input type="hidden" name="v" value="{{ v }}">{% endfor %}
+            <label><input type="checkbox" name="drop" value="{{ filter.index }}"> Remove “{{ filter.text }}”</label>
+            {% endfor %}
+            <div role="group">
+                <select name="nf_col" aria-label="New filter column">
+                    <option value="">Add a filter on…</option>
+                    {% for (key, label) in all_columns %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+                </select>
+                <select name="nf_op" aria-label="New filter operator">
+                    {% for (code, label) in ops %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
+                </select>
+                <input type="text" name="nf_v1" aria-label="Value" placeholder="Value">
+                <input type="text" name="nf_v2" aria-label="Second value (between)" placeholder="and (between)">
+            </div>
+            <small>Times are YYYY-MM-DD or YYYY-MM-DD HH:MM in your time zone. “Is one of” takes values separated by commas. Yes/no columns take yes or no.</small>
+        </fieldset>
+        <button type="submit">Apply</button>
+    </form>
+</details>
+
+<details>
+    <summary>Save this view</summary>
+    {% if let Some(view) = current %}
+    {% if can_change_current %}
+    <form method="post" action="{{ path }}/views/{{ view.pkid }}" role="group">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="state" value="{{ state_query }}">
+        <button type="submit" name="action" value="update" {% if !changed %}disabled{% endif %}>Update “{{ view.name }}”</button>
+        {% if view.is_default %}
+        <button type="submit" name="action" value="undefault" class="secondary">Stop opening first</button>
+        {% else %}
+        <button type="submit" name="action" value="default" class="secondary">Open this view first</button>
+        {% endif %}
+        <button type="submit" name="action" value="archive" class="secondary outline">Remove view</button>
+    </form>
+    {% endif %}
+    {% endif %}
+    <form method="post" action="{{ path }}/views">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="state" value="{{ state_query }}">
+        <label for="view_name">Save as a new view named</label>
+        <input type="text" id="view_name" name="name" maxlength="100" required>
+        <label><input type="checkbox" name="make_default" value="1"> Open this view first</label>
+        {% if is_admin %}<label><input type="checkbox" name="shared" value="1"> Shared with everyone who can open this list</label>{% endif %}
+        <button type="submit">Save view</button>
+    </form>
+</details>
+{% endblock %}

@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+
+{% block title %}New {{ noun }}{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb"><ul><li><a href="{{ path }}">{{ list_title }}</a></li><li>New</li></ul></nav>
+<article>
+    <h1>New {{ noun }}</h1>
+    {% include "crud/form.html" %}
+</article>
+{% endblock %}

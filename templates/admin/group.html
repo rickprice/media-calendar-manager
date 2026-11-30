@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block head %}{% if has_diagram %}{% include "mermaid.html" %}{% endif %}{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb"><ul><li><a href="{{ path }}">Groups</a></li><li>{{ title }}</li></ul></nav>
+{% if let Some(notice) = notice %}<p role="status">{{ notice }}</p>{% endif %}
+
+<article>
+    <h1>{{ title }}</h1>
+    {% include "crud/form.html" %}
+</article>
+
+<article>
+    <h2>Members</h2>
+    {% if members.is_empty() %}
+    <p>Nobody yet.</p>
+    {% else %}
+    <table>
+        <thead><tr><th>Person</th><th>From</th><th>Until</th><th></th></tr></thead>
+        <tbody>
+        {% for m in members %}
+        <tr>
+            <td><a href="/admin/users/{{ m.user_id }}">{{ m.display_name }}</a> ({{ m.login_name }}){% if m.current %} (now){% endif %}</td>
+            <td>{{ m.starts }}</td>
+            <td>{{ m.ends }}</td>
+            <td>{% if m.can_end %}
+                <form method="post" action="{{ path }}/{{ id }}/members/{{ m.pkid }}/end">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <button type="submit" class="secondary outline">End now</button>
+                </form>
+            {% endif %}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+    <form method="post" action="{{ path }}/{{ id }}/members">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="grid">
+            <label>Person
+                <select name="user_id" required>
+                    <option value="">Pick one</option>
+                    {% for p in people %}<option value="{{ p.value }}">{{ p.label }}</option>{% endfor %}
+                </select>
+            </label>
+            <label>From <input type="datetime-local" name="starts_at" value="{{ now }}" required></label>
+            <label>Until (optional) <input type="datetime-local" name="ends_at"></label>
+        </div>
+        <button type="submit" class="secondary">Add member</button>
+    </form>
+</article>
+
+<article>
+    <h2>Roles this group holds</h2>
+    {% if grants.is_empty() %}
+    <p>None. <a href="/admin/grants/new">Grant a role</a> to give its members access.</p>
+    {% else %}
+    <table>
+        <thead><tr><th>Role</th><th>From</th><th>Until</th></tr></thead>
+        <tbody>
+        {% for g in grants %}
+        <tr>
+            <td><a href="/admin/grants/{{ g.pkid }}">{{ g.role }}</a>{% if g.current %} (now){% endif %}</td>
+            <td>{{ g.starts }}</td>
+            <td>{{ g.ends }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+</article>
+
+<form method="post" action="{{ path }}/{{ id }}/archive">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="secondary">Archive group</button>
+    <small>An archived group gives its members nothing, and leaves every list.</small>
+</form>
+{% endblock %}

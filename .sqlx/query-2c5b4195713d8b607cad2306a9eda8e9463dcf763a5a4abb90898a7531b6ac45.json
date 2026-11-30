@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO group_members (group_id, user_id, starts_at, ends_at, employment)\n             SELECT g.pkid, u.pkid, $3, $4, u.employment\n               FROM groups g, users u\n              WHERE g.pkid = $1 AND g.archived_at IS NULL AND u.pkid = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2c5b4195713d8b607cad2306a9eda8e9463dcf763a5a4abb90898a7531b6ac45"
+}

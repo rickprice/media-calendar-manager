@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (t AT TIME ZONE $2) AS \"local!\"\n             FROM unnest($1::timestamptz[]) WITH ORDINALITY AS x(t, n)\n            ORDER BY n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "local!",
+        "type_info": "Timestamp",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TimestamptzArray",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "9b3edfc5e5ce333825b8db1f8761d94a1e82c5ac8f8923a05e557e411366cb5e"
+}

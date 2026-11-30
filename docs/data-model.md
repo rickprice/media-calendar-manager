@@ -1549,45 +1549,40 @@ CREATE UNIQUE INDEX ON clearances (need_id) WHERE archived_at IS NULL;
 -- offered to everyone who can open the screen, kept by admins). Neither ever widens access: a
 -- list shows only what the viewer's grants allow. Which view opens first: the person's own
 -- default, else the shared default, else the screen's built-in columns.
-CREATE FUNCTION is_distinct_array(a TEXT[]) RETURNS boolean LANGUAGE sql IMMUTABLE AS
-    $$ SELECT count(*) = count(DISTINCT x) FROM unnest(a) AS x $$;
-CREATE TABLE list_views (
-    pkid        UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    owner_user_id UUID REFERENCES users(pkid),   -- NULL = shared with everyone
-    screen_code TEXT NOT NULL REFERENCES screens(code),
-    name        TEXT NOT NULL,               -- 'My shoots this month'
-    is_default  BOOLEAN NOT NULL DEFAULT FALSE,   -- opens first on that screen (for its owner, or all)
-    columns     TEXT[] NOT NULL,             -- shown columns, in order; any not listed are hidden
-    sort_keys   TEXT[] NOT NULL DEFAULT '{}',     -- sort by these, in order
-    sort_desc   BOOLEAN[] NOT NULL DEFAULT '{}',  -- one flag per sort key
-    archived_at TIMESTAMPTZ,
-    CHECK (cardinality(columns) BETWEEN 1 AND 60 AND is_distinct_array(columns)),
-    CHECK (cardinality(sort_keys) = cardinality(sort_desc) AND cardinality(sort_keys) <= 5
-           AND is_distinct_array(sort_keys))
+-- Built in stage 2 (migrations/0005_lists.sql is the source of truth). A view names a list,
+-- not a screen: admin lists (users, groups, roles, grants) belong to no screen, so `lists`
+-- holds every list's code and list_views.list_code points at it.
+CREATE TABLE lists (
+    pkid      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    code      TEXT NOT NULL UNIQUE,              -- 'users', 'audit_events', later 'videos'
+    label     TEXT NOT NULL,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE
 );
-CREATE UNIQUE INDEX ON list_views (owner_user_id, screen_code, lower(name)) WHERE archived_at IS NULL;
-CREATE UNIQUE INDEX ON list_views (screen_code, lower(name)) WHERE owner_user_id IS NULL AND archived_at IS NULL;
-CREATE UNIQUE INDEX ON list_views (owner_user_id, screen_code) WHERE is_default AND archived_at IS NULL;
-CREATE UNIQUE INDEX ON list_views (screen_code) WHERE is_default AND owner_user_id IS NULL AND archived_at IS NULL;
-
--- One filter on a view; all of a view's live filters apply together. Values are kept as typed
--- text and bound as parameters after Rust parses them for the column's type, never pasted into
--- SQL. Times are stored in UTC; relative ones ('within the last 7 days') as intervals. Changing
--- a filter archives the old row and adds a new one.
+CREATE TABLE list_views (
+    pkid          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_user_id UUID REFERENCES users(pkid),   -- NULL = shared with everyone
+    list_code     TEXT NOT NULL REFERENCES lists(code),
+    name          TEXT NOT NULL,                 -- 'My shoots this month'
+    is_default    BOOLEAN NOT NULL DEFAULT FALSE,
+    columns       TEXT[] NOT NULL,               -- shown columns, in order; the rest are hidden
+    sort_keys     TEXT[] NOT NULL DEFAULT '{}',
+    sort_desc     BOOLEAN[] NOT NULL DEFAULT '{}',
+    archived_at   TIMESTAMPTZ,
+    -- 1-60 distinct, well-formed column keys; at most 5 sorts with one flag each;
+    -- an archived view is never a default.
+);
+-- One live name per owner and list, and one default per owner and list; shared views count as
+-- one owner (UNIQUE ... NULLS NOT DISTINCT, Postgres 15+).
 CREATE TABLE list_view_filters (
     pkid        UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     view_id     UUID NOT NULL REFERENCES list_views(pkid),
+    position    INT NOT NULL,                    -- order on the page, unique among live rows
     column_key  TEXT NOT NULL,
-    op          TEXT NOT NULL CHECK (op IN ('eq', 'ne', 'lt', 'le', 'gt', 'ge', 'contains',
-                    'starts_with', 'in', 'between', 'within_last', 'within_next',
-                    'is_empty', 'not_empty')),
-    vals        TEXT[] NOT NULL DEFAULT '{}',
-    archived_at TIMESTAMPTZ,
-    CHECK (CASE op WHEN 'is_empty' THEN cardinality(vals) = 0 WHEN 'not_empty' THEN cardinality(vals) = 0
-                   WHEN 'between' THEN cardinality(vals) = 2 WHEN 'in' THEN cardinality(vals) BETWEEN 1 AND 100
-                   ELSE cardinality(vals) = 1 END)
+    op          TEXT NOT NULL,                   -- eq ne lt le gt ge contains starts_with in
+                                                 -- between within_last within_next is_empty not_empty
+    vals        TEXT[] NOT NULL DEFAULT '{}',    -- count fits the op; times UTC RFC 3339; days
+    archived_at TIMESTAMPTZ
 );
-CREATE INDEX ON list_view_filters (view_id) WHERE archived_at IS NULL;
 
 -- ===== Templates =====
 -- A template is a starting point, not real work: it has no workflow state, no publications and

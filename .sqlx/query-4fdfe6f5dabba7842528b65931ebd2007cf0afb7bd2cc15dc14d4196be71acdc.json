@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO system_roles (user_id, role, starts_at, ends_at, employment)\n             SELECT pkid, $2, $3, $4, employment FROM users WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4fdfe6f5dabba7842528b65931ebd2007cf0afb7bd2cc15dc14d4196be71acdc"
+}

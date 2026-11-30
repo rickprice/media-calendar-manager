@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT pkid FROM list_views\n          WHERE list_code = $1 AND is_default AND archived_at IS NULL\n            AND (owner_user_id = $2 OR owner_user_id IS NULL)\n          ORDER BY owner_user_id IS NULL\n          LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "list_views",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9cf9bdde1615be0aebb155494c0b2efcfddf32242af67d846e7aebe2dd01e503"
+}

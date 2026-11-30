@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE company_grants SET group_id = $2, role_id = $3, starts_at = $4, ends_at = $5\n              WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4d4644f27496976780d76f7fb838f12993486e0dc3fcb73f57f7f0710afb77cb"
+}

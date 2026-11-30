@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO list_views (list_code, name, columns) VALUES ('users', 'x', $1::text::text[])",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6abd78545d2b009795e520c8f1420c4c577afba1bdf05228d3e8e1c2b8037cf8"
+}

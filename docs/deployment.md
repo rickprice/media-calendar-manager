@@ -7,6 +7,7 @@ use NixOS, but the steps are the same anywhere: Postgres, one binary, and its en
 
 - **PostgreSQL 15 or newer.** The migrations use the `btree_gist` extension, which ships with
   Postgres (NixOS includes it). The database owner can create it; no superuser is needed.
+  Saved list views use `UNIQUE ... NULLS NOT DISTINCT`, which is also new in 15.
 - **The binary**, `media-calendar-manager`, built from this repo.
 - **Environment:**
 
@@ -19,6 +20,11 @@ use NixOS, but the steps are the same anywhere: Postgres, one binary, and its en
 On start the app applies any migrations the database doesn't have yet (each in its own
 transaction, so a failed one leaves the database as it was), then creates its session table
 (schema `tower_sessions`) if missing.
+
+**People's browsers** load Pico.css, HTMX and (on pages with a diagram) Mermaid from
+`cdn.jsdelivr.net`, each at a pinned version with an integrity hash, so the browser refuses a
+file that was changed. The server itself fetches nothing. If your users sit behind a proxy that
+blocks jsDelivr, pages still work but look plain, and diagrams show as their text.
 
 ## NixOS
 
@@ -157,6 +163,14 @@ Stage 1 changes the `users` table. Accounts made on the old register page are ke
 login name becomes its email in lower case, its old password still works, and it must choose a
 new password at first sign-in. These accounts see no screens until an admin gives them access.
 The `admin` user is new. Run `bootstrap-admin` after the upgrade.
+
+### Upgrading to stage 2 (the CRUD toolkit)
+
+Nothing to do beyond the usual steps. Migration `0005_lists` adds the saved list views
+(`lists`, `list_views`, `list_view_filters`) and an empty Markdown `description` on groups and
+roles. Admins now manage users, groups, roles and grants in the app (Dashboard, Admin), so the
+`bootstrap-admin` command is only needed once, for the very first admin. Exports (CSV and Excel)
+are written to the audit log as `export.csv` and `export.xlsx`.
 
 ## Restoring a backup
 

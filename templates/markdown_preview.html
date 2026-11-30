@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+
+{% block title %}Preview{% endblock %}
+
+{% block head %}{% if has_diagram %}{% include "mermaid.html" %}{% endif %}{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<article>
+    <header>Preview. Close this tab to go back to your text; nothing has been saved.</header>
+    {{ html|safe }}
+</article>
+{% endblock %}

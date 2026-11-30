@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT column_key, op, vals FROM list_view_filters\n          WHERE view_id = $1 AND archived_at IS NULL\n          ORDER BY position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "column_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "list_view_filters",
+            "name": "column_key"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "op",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "list_view_filters",
+            "name": "op"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "vals",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "list_view_filters",
+            "name": "vals"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "ee3435c3fed021cbf9a199bf8752ac8cd3cdcff4fbf78ab7dd150e665c12a781"
+}

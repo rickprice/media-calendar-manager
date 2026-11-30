@@ -2,7 +2,8 @@
 
 A server-rendered app for running a company's video production calendar, built on
 `axum`, `askama` and `sqlx`: no JSON API, no custom JavaScript. The design is in
-[docs/data-model.md](docs/data-model.md). Stage 1 is built: people, access and the audit log.
+[docs/data-model.md](docs/data-model.md). Stages 1 and 2 are built: people, access and the audit log, and the CRUD toolkit
+(lists with saved views, filters, CSV and Excel export, safe Markdown) with the admin screens on it.
 
 ## Stack
 
@@ -12,7 +13,8 @@ A server-rendered app for running a company's video production calendar, built o
   for Postgres-backed sessions) — auth & session management
 - **password-auth** (Argon2) — password hashing
 - **askama** 0.16 — server-side templates
-- Pico.css + HTMX via CDN, zero custom JS
+- Pico.css, HTMX and Mermaid via pinned CDN URLs with integrity hashes, zero custom JS
+- `pulldown-cmark` + `ammonia` (Markdown), `csv` + `rust_xlsxwriter` (exports)
 
 ## Setup
 
@@ -70,7 +72,16 @@ cargo test
 | `/login` | GET, POST | Sign in with a login name and password |
 | `/logout` | POST | Sign out |
 | `/account/password` | GET, POST | Change your password (forced on first sign-in) |
-| `/dashboard` | GET | Who you are and which screens you can open |
+| `/dashboard` | GET | Who you are, which screens you can open, admin links |
+| `/admin/users`, `/admin/groups`, `/admin/roles`, `/admin/grants` | GET, POST | Admin lists (`?c=…&s=…&f=…&v=…` arranges them), new (`/new`), record pages (`/{id}`) |
+| `/admin/users/{id}/password`, `/lock`, `/unlock`, `/roles`, `/roles/{role_id}/end` | POST | Temporary password, locks, admin and auditor roles |
+| `/admin/groups/{id}/members`, `/members/{member_id}/end` | POST | Group membership |
+| `/admin/roles/{id}/permissions` | POST | A role's screens and permissions |
+| `/{list}/export/{csv,xlsx}` | GET | Download a list as shown (audit-logged, at most 50,000 rows) |
+| `/{list}/views`, `/{list}/views/{id}` | POST | Save, update, make default or remove a saved view |
+| `/{record}/tick?field=…` | POST | Tick a checklist item in a Markdown field (HTMX) |
+| `/activity` | GET | The audit log (admins, auditors, History roles) |
+| `/markdown/preview` | POST | Preview Markdown from any form |
 
 ## License
 

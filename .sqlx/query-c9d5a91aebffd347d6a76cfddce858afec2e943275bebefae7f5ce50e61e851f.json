@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE system_roles SET ends_at = now() WHERE user_id = (SELECT pkid FROM users WHERE login_name = 'admin')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "c9d5a91aebffd347d6a76cfddce858afec2e943275bebefae7f5ce50e61e851f"
+}

@@ -23,6 +23,14 @@ pub enum AppError {
     #[error("forbidden")]
     Forbidden,
 
+    /// No such row, or one normal pages don't show (archived).
+    #[error("not found")]
+    NotFound,
+
+    /// The request itself was malformed, such as an export format that doesn't exist.
+    #[error("bad request")]
+    BadRequest,
+
     #[error("internal server error")]
     Internal,
 }
@@ -38,8 +46,13 @@ impl From<axum_login::Error<Backend>> for AppError {
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
-        if let AppError::Forbidden = self {
-            return (StatusCode::FORBIDDEN, "forbidden").into_response();
+        match self {
+            AppError::Forbidden => return (StatusCode::FORBIDDEN, "forbidden").into_response(),
+            AppError::NotFound => return (StatusCode::NOT_FOUND, "not found").into_response(),
+            AppError::BadRequest => {
+                return (StatusCode::BAD_REQUEST, "bad request").into_response()
+            }
+            _ => {}
         }
 
         // Details go to the server log only; the page never shows database or session errors.

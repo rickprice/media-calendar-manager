@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (SELECT count(*) FROM system_roles WHERE user_id = $1 AND ends_at IS NULL)\n              + (SELECT count(*) FROM group_members WHERE user_id = $1 AND ends_at IS NULL)\n              AS \"n!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "2bee11dac2113b03cd5afcd0dc5f00b7cfa65cbf8bdaedd3259c595384178862"
+}

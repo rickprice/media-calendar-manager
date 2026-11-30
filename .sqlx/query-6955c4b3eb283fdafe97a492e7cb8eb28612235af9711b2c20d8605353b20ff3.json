@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users\n                SET display_name = $2, login_name = $3, email = $4, time_zone_id = $5,\n                    can_login = $6, password_hash = CASE WHEN $6 THEN password_hash END,\n                    started_at = $7, ended_at = $8\n              WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Uuid",
+        "Bool",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6955c4b3eb283fdafe97a492e7cb8eb28612235af9711b2c20d8605353b20ff3"
+}

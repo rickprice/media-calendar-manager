@@ -1,0 +1,97 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT pkid, name, owner_user_id IS NULL AS \"shared!\", is_default,\n                  columns, sort_keys, sort_desc\n             FROM list_views\n            WHERE pkid = $1 AND list_code = $2 AND archived_at IS NULL\n              AND (owner_user_id = $3 OR owner_user_id IS NULL)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "list_views",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "list_views",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "shared!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "is_default",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "list_views",
+            "name": "is_default"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "columns",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "list_views",
+            "name": "columns"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "sort_keys",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "list_views",
+            "name": "sort_keys"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "sort_desc",
+        "type_info": "BoolArray",
+        "origin": {
+          "Table": {
+            "table": "list_views",
+            "name": "sort_desc"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "2452d72c7a328c39d874e3af89fcd76e5493b304ad7857abc9861f16ab89e1c8"
+}
