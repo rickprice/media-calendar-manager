@@ -1,0 +1,103 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT v.working_title || ' on ' || ch.name AS \"heading!\",\n                      p.video_id::text AS \"video_id!\", p.channel_id::text AS \"channel_id!\",\n                      p.visibility_id::text AS \"visibility_id!\", p.is_premiere,\n                      coalesce(p.title, '') AS \"title!\", p.description,\n                      array_to_string(p.tags, ', ') AS \"tags!\",\n                      coalesce(p.platform_url, '') AS \"platform_url!\",\n                      coalesce(p.skip_reason, '') AS \"skip_reason!\",\n                      p.workflow_id::text AS \"workflow_id!\"\n                 FROM publications p\n                 JOIN videos v ON v.pkid = p.video_id\n                 JOIN channels ch ON ch.pkid = p.channel_id\n                WHERE p.pkid = $1 AND p.archived_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "heading!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "video_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "channel_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "visibility_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "is_premiere",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "publications",
+            "name": "is_premiere"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "title!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "publications",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "tags!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "platform_url!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "skip_reason!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "workflow_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      false,
+      null,
+      false,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "76a76622aae948b968fcb69ce347945e52b5e745bcfd00df29cd11e4721fb6a1"
+}

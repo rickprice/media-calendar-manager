@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE publications SET primary_channel_id = NULL WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "50d7cd0f68f39f7b65b6387f6eea7d7d0209b450f2b5d955a188422e5b893ab2"
+}

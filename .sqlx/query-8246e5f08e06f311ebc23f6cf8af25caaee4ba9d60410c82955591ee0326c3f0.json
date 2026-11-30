@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE publications p SET archived_at = now(), primary_channel_id = NULL\n           FROM workflow_states ws\n          WHERE p.channel_id = $1 AND p.archived_at IS NULL AND p.primary_channel_id <> $2\n            AND ws.pkid = p.state_id AND ws.code IN ('planned', 'not_needed')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8246e5f08e06f311ebc23f6cf8af25caaee4ba9d60410c82955591ee0326c3f0"
+}

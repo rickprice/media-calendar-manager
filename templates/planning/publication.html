@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block head %}{% if has_diagram %}{% include "mermaid.html" %}{% endif %}{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb"><ul><li><a href="{{ path }}">Publishing</a></li>{% if can_open_video %}<li><a href="/videos/{{ video_id }}">{{ video }}</a></li>{% endif %}<li>{{ channel }}</li></ul></nav>
+{% if let Some(notice) = notice %}<p role="status">{{ notice }}</p>{% endif %}
+
+<article>
+    <h1>{{ title }}</h1>
+    {% include "planning/steps.html" %}
+    <p>Goes live: <strong>{{ go_live }}</strong> your time ({{ your_zone }}), which is {{ channel_clock }}
+        on the primary channel's clock{% if is_primary %} (this is the primary channel){% endif %}.<br>
+        Upload by: <strong>{{ upload_by }}</strong> your time.
+        {% if !published.is_empty() %}<br>Went live: <strong>{{ published }}</strong> your time.{% endif %}</p>
+    <p><small>Moving the video's release moves both. Uploading it and going live are steps above;
+        a video can't be uploaded or go live while a release it needs is missing or expired.</small></p>
+</article>
+
+<article>
+    <h2>Details</h2>
+    {% include "crud/form.html" %}
+</article>
+{% endblock %}

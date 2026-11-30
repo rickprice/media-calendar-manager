@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT pkid::text AS \"pkid!\" FROM visibilities WHERE code = 'unlisted'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "2326b694eed549475b186bc2f89b8e5b851eb5de53ebde5d83fd9506de90bf09"
+}

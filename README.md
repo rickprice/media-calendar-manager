@@ -2,10 +2,12 @@
 
 A server-rendered app for running a company's video production calendar, built on
 `axum`, `askama` and `sqlx`: no JSON API, no custom JavaScript. The design is in
-[docs/data-model.md](docs/data-model.md). Stages 1 to 4 are built: people, access and the audit log; the CRUD toolkit
+[docs/data-model.md](docs/data-model.md). Stages 1 to 5 are built: people, access and the audit log; the CRUD toolkit
 (lists with saved views, filters, CSV and Excel export, safe Markdown) with the admin screens on it;
-the workflow crate (`crates/workflow`) with the Workflows screen; and calendars, channels, series,
-videos, their rundowns and milestones, with the calendar and the problems report.
+the workflow crate (`crates/workflow`) with the Workflows screen; calendars, channels, series,
+videos, their rundowns and milestones, with the calendar and the problems report; and the asset
+library, publications per channel, and clearances with the check that holds up publishing until
+they are signed.
 
 ## Stack
 
@@ -86,14 +88,30 @@ in Postgres, so moving the release moves everything:
 
 - `local_to_utc(clock, zone)` turns a clock time into a moment the way iCalendar does: a time the
   clocks skip uses the offset from before the jump, and a time that happens twice is the first.
-- `video_channel_times`: each channel goes live at the release plus its follow delay and needs the
-  video its upload lead before that, both counted on the primary channel's clock.
-- `planned_videos`: the release in UTC and the finish (the earliest upload deadline). Milestones
-  and stage deadlines count back from the finish, on the primary's clock too.
+- `publication_times`: each publication (one per video and channel, on the primary or one of its
+  followers) goes live at the release plus the channel's follow delay and needs the video its
+  upload lead before that, both counted on the primary channel's clock.
+- `planned_videos`: the release in UTC and the finish: the earliest upload deadline over the
+  publications that go out (skipped and taken-down ones don't count; with none, the release).
+  Milestones, asset needs and stage deadlines count back from the finish, on the primary's clock.
 - `calendar_entries` and `schedule_problems` feed the calendar and the problems report.
 
 `tests/release_times.rs` covers both sides of a clock change, skipped and repeated clock times,
-zero and one-day delays across a change, upload leads, the finish, and zone changes.
+zero and one-day delays across a change, upload leads on the primary and its followers, the finish
+with channels skipped, zone and delay changes, followers added or moved later, series moving to
+another primary, and the refusals.
+
+## Publishing
+
+A new video gets a Draft publication on its series' primary channel and each live follower of it;
+leaving a channel out is the Skip step. A follower added later gets Drafts for the videos still to
+come. Moving a series (or a video) to another primary swaps its Draft and Skipped publications for
+Drafts in the new group; once it is uploaded or live on a channel, the database refuses the move.
+A channel grant on the Publishing screen opens that channel's publications only.
+
+A video's clearances (location releases and content clearances) are listed on the Releases
+screen. While any is missing or expired, the database (`releases_in_hand`) refuses to move any of
+the video's publications to Scheduled (uploaded) or Published.
 
 `cargo test --workspace` runs the crate's own tests too. After changing a query, refresh the
 offline cache with `cargo sqlx prepare --workspace -- --all-targets`.
@@ -123,7 +141,11 @@ offline cache with `cargo sqlx prepare --workspace -- --all-targets`.
 | `/series`, `/videos`, `/segments`, `/milestones` | GET, POST | Series, Videos, Rundown and Milestones screens, on the calendars a person's grants cover |
 | `/videos/{id}/step`, `/segments/{id}/step` | POST | Move a video or segment one step along its workflow |
 | `/calendar` | GET | Everything due, day by day in your zone (`?from=YYYY-MM-DD&days=…&calendar=…`) |
-| `/problems` | GET | Late stages and overdue milestones, problems first |
+| `/assets`, `/video-assets`, `/segment-assets` | GET, POST | The asset library (with Where used on each asset) and the videos and segments using each |
+| `/publications` | GET, POST | Publishing: one per video and channel, with title, tags, visibility; channel grants see their channel's |
+| `/clearance-needs`, `/clearances` | GET, POST | Releases screen: the clearances each video needs and the signed copies |
+| `/assets/{id}/step`, `/publications/{id}/step` | POST | Move an asset or publication one step along its workflow |
+| `/problems` | GET | Late stages, overdue milestones, assets not ready, uploads due and releases missing or expiring, problems first |
 
 ## License
 

@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO clearances (calendar_id, need_id, holder, covers, file_url, signed_at,\n                                     expires_at)\n             SELECT n.calendar_id, n.pkid, $2, $3, $4, $5, $6 FROM clearance_needs n WHERE n.pkid = $1\n             RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "clearances",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4c839fd58e9a2f5ef06488d2df6682d120a79f9e97926d2451743adffa68abb7"
+}

@@ -247,7 +247,15 @@ impl Resource for Series {
 
     /// The calendar never changes here, so the database refuses a channel on another one.
     /// The episodes' copy of the primary channel follows (ON UPDATE CASCADE).
+    /// Moving a series to another primary channel carries its videos: their Draft and Skipped
+    /// publications give way to Drafts in the new group. A video already uploaded or live on
+    /// one of its channels keeps the move refused.
     async fn update(conn: &mut PgConnection, id: Uuid, input: &Input) -> Result<(), sqlx::Error> {
+        let videos = sqlx::query_scalar!("SELECT pkid FROM videos WHERE series_id = $1", id)
+            .fetch_all(&mut *conn)
+            .await?;
+        super::publications::clear_for_move(&mut *conn, &videos, input.id("primary_channel_id"))
+            .await?;
         sqlx::query!(
             "UPDATE series SET primary_channel_id = $2, title = $3, description = $4
               WHERE pkid = $1 AND archived_at IS NULL",
@@ -256,8 +264,9 @@ impl Resource for Series {
             input.text("title"),
             input.text("description"),
         )
-        .execute(conn)
+        .execute(&mut *conn)
         .await?;
+        super::publications::add_drafts(conn, &videos).await?;
         Ok(())
     }
 
@@ -276,6 +285,9 @@ impl Resource for Series {
             "series_title_unique" => "That calendar already has a series with that title.",
             "series_on_a_primary" => {
                 "A series releases on a primary channel of its own calendar, not a follower."
+            }
+            "publications_in_video_group" => {
+                "A video in this series is already uploaded or live on one of its channels, so the series can't move to another primary channel."
             }
             _ => return None,
         })

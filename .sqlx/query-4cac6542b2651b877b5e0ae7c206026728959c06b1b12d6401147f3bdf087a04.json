@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT covers FROM clearances WHERE pkid = $1 AND archived_at IS NULL FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "covers",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "clearances",
+            "name": "covers"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4cac6542b2651b877b5e0ae7c206026728959c06b1b12d6401147f3bdf087a04"
+}

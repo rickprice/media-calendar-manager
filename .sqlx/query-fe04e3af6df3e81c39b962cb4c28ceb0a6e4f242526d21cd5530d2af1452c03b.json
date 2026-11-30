@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO publications (calendar_id, video_id, channel_id, primary_channel_id,\n                                       workflow_id, state_id, visibility_id)\n             SELECT v.calendar_id, v.pkid, $2, v.primary_channel_id, w.pkid, u.state_id,\n                    (SELECT pkid FROM visibilities WHERE code = 'public')\n               FROM videos v, workflows w\n               JOIN workflow_state_usage u ON u.workflow_id = w.pkid AND u.is_initial\n              WHERE v.pkid = $1 AND w.kind = 'publication' AND w.is_default\n             RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "publications",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "fe04e3af6df3e81c39b962cb4c28ceb0a6e4f242526d21cd5530d2af1452c03b"
+}

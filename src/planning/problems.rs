@@ -1,9 +1,10 @@
 //! The problems report (`schedule_problems`): what needs someone's attention, problems first,
-//! then warnings, each in time order. Stage 4 brings the video rows: overdue milestones and
-//! videos still in a stage whose deadline has passed. Each row links to its video.
+//! then warnings, each in time order: overdue milestones, videos still in a stage whose
+//! deadline has passed, assets not ready in time, publications not uploaded near their upload
+//! deadline, and releases missing or expiring. Each row links to its video.
 //!
-//! It is a view of videos, so it needs the Videos screen on the row's calendar; milestone rows
-//! also need the Milestones screen there.
+//! It is a view of videos, so it needs the Videos screen on the row's calendar; each other kind
+//! of row also needs its own screen there (see [`ROW_SCREENS`]).
 
 use sqlx::{Postgres, QueryBuilder};
 
@@ -38,6 +39,10 @@ static COLUMNS: [Column; 6] = [
         label: "What",
         sql: "CASE p.problem WHEN 'milestone_due' THEN 'Milestone due'
                              WHEN 'stage_due' THEN 'Stage running late'
+                             WHEN 'asset_due' THEN 'Asset not ready'
+                             WHEN 'upload_due' THEN 'Not uploaded'
+                             WHEN 'release_missing' THEN 'Release missing'
+                             WHEN 'release_expiring' THEN 'Release expiring'
                              ELSE p.problem END",
         kind: Kind::Text,
         shown: true,
@@ -90,13 +95,25 @@ impl ListResource for Problems {
 
     fn restrict(access: &Access, qb: &mut QueryBuilder<Postgres>) {
         viewable(access, Screen::Videos).restrict("p.calendar_id", qb);
-        if let Calendars::Only(ids) = viewable(access, Screen::Milestones) {
-            qb.push(" AND (p.problem <> 'milestone_due' OR p.calendar_id = ANY(");
-            qb.push_bind(ids);
-            qb.push("))");
+        for (problems, screen) in ROW_SCREENS {
+            if let Calendars::Only(ids) = viewable(access, screen) {
+                qb.push(" AND (p.problem <> ALL(");
+                qb.push_bind(problems.iter().map(|p| p.to_string()).collect::<Vec<_>>());
+                qb.push(") OR p.calendar_id = ANY(");
+                qb.push_bind(ids);
+                qb.push("))");
+            }
         }
     }
 }
+
+/// The kinds of row that need a screen besides Videos, on the row's calendar.
+const ROW_SCREENS: [(&[&str], Screen); 4] = [
+    (&["milestone_due"], Screen::Milestones),
+    (&["asset_due"], Screen::Assets),
+    (&["upload_due"], Screen::Publications),
+    (&["release_missing", "release_expiring"], Screen::Releases),
+];
 
 #[cfg(test)]
 mod tests {
@@ -127,18 +144,35 @@ mod tests {
     }
 
     #[test]
-    fn milestone_rows_also_need_the_milestones_screen() {
+    fn each_kind_of_row_also_needs_its_own_screen() {
         let cal = Some(Uuid::from_u128(1));
+        let everywhere = |screens: &[Screen]| screens.iter().map(|s| row(None, *s)).collect();
         assert_eq!(
-            condition(vec![
-                row(None, Screen::Videos),
-                row(None, Screen::Milestones)
-            ]),
+            condition(everywhere(&[
+                Screen::Videos,
+                Screen::Milestones,
+                Screen::Assets,
+                Screen::Publications,
+                Screen::Releases,
+            ])),
             ""
         );
+        // Videos everywhere but nothing else: every other kind of row needs its screen.
         assert_eq!(
-            condition(vec![row(cal, Screen::Videos)]),
-            " AND p.calendar_id = ANY($1) AND (p.problem <> 'milestone_due' OR p.calendar_id = ANY($2))"
+            condition(everywhere(&[Screen::Videos, Screen::Assets])),
+            " AND (p.problem <> ALL($1) OR p.calendar_id = ANY($2))\
+             \x20AND (p.problem <> ALL($3) OR p.calendar_id = ANY($4))\
+             \x20AND (p.problem <> ALL($5) OR p.calendar_id = ANY($6))"
+        );
+        assert_eq!(
+            condition(vec![
+                row(cal, Screen::Videos),
+                row(None, Screen::Milestones),
+                row(None, Screen::Assets),
+                row(None, Screen::Publications),
+                row(cal, Screen::Releases),
+            ]),
+            " AND p.calendar_id = ANY($1) AND (p.problem <> ALL($2) OR p.calendar_id = ANY($3))"
         );
     }
 }

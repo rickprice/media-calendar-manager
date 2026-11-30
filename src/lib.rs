@@ -43,7 +43,7 @@ struct DashboardTemplate {
 }
 
 /// The planning pages, and the screen each needs on at least one calendar.
-const PLANNING: [(access::Screen, &str, &str, &str); 6] = [
+const PLANNING: [(access::Screen, &str, &str, &str); 12] = [
     (
         access::Screen::Videos,
         "/calendar",
@@ -54,7 +54,7 @@ const PLANNING: [(access::Screen, &str, &str, &str); 6] = [
         access::Screen::Videos,
         "/problems",
         "Problems",
-        "late stages and overdue milestones",
+        "late stages, overdue milestones, assets, uploads and releases",
     ),
     (
         access::Screen::Series,
@@ -79,6 +79,42 @@ const PLANNING: [(access::Screen, &str, &str, &str); 6] = [
         "/milestones",
         "Milestones",
         "points counted back from the finish",
+    ),
+    (
+        access::Screen::Assets,
+        "/assets",
+        "Assets",
+        "the calendar's asset library, and where each is used",
+    ),
+    (
+        access::Screen::Assets,
+        "/video-assets",
+        "Assets used by videos",
+        "each video's thumbnails, captions and other assets",
+    ),
+    (
+        access::Screen::Assets,
+        "/segment-assets",
+        "Assets used by segments",
+        "the clips and music each segment uses",
+    ),
+    (
+        access::Screen::Publications,
+        "/publications",
+        "Publishing",
+        "each video on each channel: go-live, upload deadline, title and tags",
+    ),
+    (
+        access::Screen::Releases,
+        "/clearance-needs",
+        "Clearances needed",
+        "location releases and content clearances each video needs",
+    ),
+    (
+        access::Screen::Releases,
+        "/clearances",
+        "Signed clearances",
+        "the signed copies, and when they expire",
     ),
 ];
 
@@ -141,7 +177,12 @@ async fn dashboard(
             .collect(),
         planning: PLANNING
             .iter()
-            .filter(|(screen, ..)| planning::can_open(&signed_in.access, *screen))
+            .filter(|(screen, ..)| {
+                !signed_in
+                    .access
+                    .reach(*screen, access::Permission::View)
+                    .is_empty()
+            })
             .map(|(_, path, name, about)| (*path, *name, *about))
             .collect(),
         csrf_token: csrf::token(&session).await?,

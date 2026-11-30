@@ -16,7 +16,7 @@ use tower_sessions::Session;
 use uuid::Uuid;
 
 use super::{
-    can_add, can_open, database_error, on,
+    can_add, can_open, database_error, on, publications,
     steps::{self, StageView, StepForm},
     viewable, workflow_choices,
 };
@@ -226,12 +226,36 @@ impl ListResource for Videos {
     }
 }
 
-/// Where each channel stands for one video.
+/// Where each channel stands for one video: its publication.
 struct ChannelRow {
+    /// The publication's page, when the person may open it.
+    link: Option<Uuid>,
     channel: String,
     is_primary: bool,
+    /// False when skipped or taken down.
+    goes_out: bool,
+    stage: String,
     go_live: String,
     upload_by: String,
+}
+
+struct AssetRow {
+    pkid: Uuid,
+    name: String,
+    kind: String,
+    stage: String,
+    segment: String,
+    needed: String,
+    /// Not ready yet.
+    waiting: bool,
+}
+
+struct ReleaseRow {
+    need_id: Uuid,
+    kind: String,
+    label: String,
+    status: &'static str,
+    expires: String,
 }
 
 struct SegmentRow {
@@ -272,6 +296,8 @@ struct VideoPage {
     can_step: bool,
     can_archive: bool,
     channels: Vec<ChannelRow>,
+    assets: Option<Vec<AssetRow>>,
+    releases: Option<Vec<ReleaseRow>>,
     segments: Option<Vec<SegmentRow>>,
     milestones: Option<Vec<MilestoneRow>>,
 }
@@ -376,12 +402,13 @@ impl Resource for Videos {
     }
 
     /// Starts in the first stage of the chosen workflow (or the default), on the series'
-    /// calendar and primary channel.
+    /// calendar and primary channel, with a Draft publication on the primary and each of its
+    /// followers.
     async fn insert(conn: &mut PgConnection, input: &Input) -> Result<Uuid, sqlx::Error> {
         let at = workflow::start(&mut *conn, &KIND, input.id("workflow_id"), None)
             .await
             .map_err(database_error)?;
-        sqlx::query_scalar!(
+        let id = sqlx::query_scalar!(
             "INSERT INTO videos (calendar_id, series_id, primary_channel_id, episode_number,
                                  working_title, release_local, format_id, workflow_id, state_id,
                                  brief, script)
@@ -398,13 +425,24 @@ impl Resource for Videos {
             input.text("brief"),
             input.text("script"),
         )
-        .fetch_one(conn)
-        .await
+        .fetch_one(&mut *conn)
+        .await?;
+        publications::add_drafts(conn, &[id]).await?;
+        Ok(id)
     }
 
     /// The calendar never changes here, so the database refuses a series on another calendar.
-    /// A new workflow version keeps the video's stage (the trigger checks it).
+    /// A new workflow version keeps the video's stage (the trigger checks it). A move to a
+    /// series on another primary channel swaps its Draft and Skipped publications for Drafts in
+    /// the new group; one already uploaded or live keeps the move refused.
     async fn update(conn: &mut PgConnection, id: Uuid, input: &Input) -> Result<(), sqlx::Error> {
+        let new_primary = sqlx::query_scalar!(
+            "SELECT primary_channel_id FROM series WHERE pkid = $1",
+            input.id("series_id")
+        )
+        .fetch_optional(&mut *conn)
+        .await?;
+        publications::clear_for_move(&mut *conn, &[id], new_primary).await?;
         sqlx::query!(
             "UPDATE videos v
                 SET series_id = s.pkid, primary_channel_id = s.primary_channel_id,
@@ -422,8 +460,9 @@ impl Resource for Videos {
             input.text("brief"),
             input.text("script"),
         )
-        .execute(conn)
+        .execute(&mut *conn)
         .await?;
+        publications::add_drafts(conn, &[id]).await?;
         Ok(())
     }
 
@@ -503,12 +542,21 @@ impl Resource for Videos {
         )
         .fetch_one(&mut *conn)
         .await?;
+        let access = &ctx.signed_in.access;
+        let scope = Scope::Calendar(v.calendar_id);
+        let publishing = access.reach(Screen::Publications, Permission::View);
         let channels = sqlx::query!(
-            r#"SELECT channel AS "channel!", is_primary AS "is_primary!",
-                      to_char(go_live_at AT TIME ZONE $2, $3) AS "go_live!",
-                      to_char(upload_by AT TIME ZONE $2, $3) AS "upload_by!"
-                 FROM video_channel_times WHERE video_id = $1
-                ORDER BY is_primary DESC, go_live_at, lower(channel)"#,
+            r#"SELECT t.publication_id AS "publication_id!", t.channel_id AS "channel_id!",
+                      t.channel AS "channel!", t.is_primary AS "is_primary!",
+                      t.goes_out AS "goes_out!", coalesce(u.label, ws.label) AS "stage!",
+                      to_char(t.go_live_at AT TIME ZONE $2, $3) AS "go_live!",
+                      to_char(t.upload_by AT TIME ZONE $2, $3) AS "upload_by!"
+                 FROM publication_times t
+                 JOIN publications p ON p.pkid = t.publication_id
+                 JOIN workflow_state_usage u ON u.workflow_id = p.workflow_id AND u.state_id = p.state_id
+                 JOIN workflow_states ws ON ws.pkid = p.state_id
+                WHERE t.video_id = $1
+                ORDER BY t.is_primary DESC, t.go_live_at, lower(t.channel)"#,
             ctx.id,
             zone,
             SHOW_TIME
@@ -517,15 +565,85 @@ impl Resource for Videos {
         .await?
         .into_iter()
         .map(|r| ChannelRow {
+            link: publishing
+                .covers(v.calendar_id, r.channel_id)
+                .then_some(r.publication_id),
             channel: r.channel,
             is_primary: r.is_primary,
+            goes_out: r.goes_out,
+            stage: r.stage,
             go_live: r.go_live,
             upload_by: r.upload_by,
         })
         .collect();
-
-        let access = &ctx.signed_in.access;
-        let scope = Scope::Calendar(v.calendar_id);
+        let assets = if access.allows(Screen::Assets, Permission::View, scope) {
+            Some(
+                sqlx::query!(
+                    r#"SELECT a.pkid, a.name, k.label AS kind, coalesce(su.label, ws.label) AS "stage!",
+                              coalesce(g.title, '') AS "segment!",
+                              to_char(u.needed_at AT TIME ZONE $2, $3) AS "needed!",
+                              ws.code NOT IN ('ready', 'approved', 'not_needed') AS "waiting!"
+                         FROM asset_uses u
+                         JOIN assets a ON a.pkid = u.asset_id
+                         JOIN asset_kinds k ON k.pkid = a.kind_id
+                         JOIN workflow_state_usage su ON su.workflow_id = a.workflow_id AND su.state_id = a.state_id
+                         JOIN workflow_states ws ON ws.pkid = a.state_id
+                         LEFT JOIN segments g ON g.pkid = u.segment_id
+                        WHERE u.video_id = $1
+                        ORDER BY u.needed_at, g.position NULLS FIRST, lower(a.name)"#,
+                    ctx.id,
+                    zone,
+                    SHOW_TIME
+                )
+                .fetch_all(&mut *conn)
+                .await?
+                .into_iter()
+                .map(|r| AssetRow {
+                    pkid: r.pkid,
+                    name: r.name,
+                    kind: r.kind,
+                    stage: r.stage,
+                    segment: r.segment,
+                    needed: r.needed,
+                    waiting: r.waiting,
+                })
+                .collect(),
+            )
+        } else {
+            None
+        };
+        let releases = if access.allows(Screen::Releases, Permission::View, scope) {
+            Some(
+                sqlx::query!(
+                    r#"SELECT r.need_id AS "need_id!", r.kind_label AS "kind!", r.label AS "label!",
+                              r.status AS "status!",
+                              coalesce(to_char(r.expires_at AT TIME ZONE $2, $3), '') AS "expires!"
+                         FROM video_releases r
+                        WHERE r.video_id = $1
+                        ORDER BY r.status <> 'ok' DESC, lower(r.label)"#,
+                    ctx.id,
+                    zone,
+                    SHOW_TIME
+                )
+                .fetch_all(&mut *conn)
+                .await?
+                .into_iter()
+                .map(|r| ReleaseRow {
+                    need_id: r.need_id,
+                    kind: r.kind,
+                    label: r.label,
+                    status: match r.status.as_str() {
+                        "ok" => "In hand",
+                        "expired" => "Expired",
+                        _ => "Missing",
+                    },
+                    expires: r.expires,
+                })
+                .collect(),
+            )
+        } else {
+            None
+        };
         let segments = if access.allows(Screen::Segments, Permission::View, scope) {
             Some(
                 sqlx::query!(
@@ -612,6 +730,8 @@ impl Resource for Videos {
             can_step: access.allows(SCREEN, Permission::Modify, scope),
             can_archive: access.allows(SCREEN, Permission::Delete, scope),
             channels,
+            assets,
+            releases,
             segments,
             milestones,
         })
@@ -623,6 +743,9 @@ pub fn explain(constraint: &str) -> Option<&'static str> {
         "videos_episode_unique" => "That series already has a video with that episode number.",
         "videos_episode_number_ok" => "Episode numbers start at 1.",
         "videos_series_on_calendar" => "A video can only move to a series on its own calendar.",
+        "publications_in_video_group" => {
+            "This video is already uploaded or live on one of its channels, so it can't move to a series on another primary channel."
+        }
         _ => return None,
     })
 }

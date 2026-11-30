@@ -882,6 +882,11 @@ CREATE TABLE segments (
         DEFERRABLE INITIALLY DEFERRED
 );
 
+-- Built in stage 5 (migrations/0008_assets_publishing.sql is the source of truth for assets,
+-- their uses, publications and clearances). One change from this draft: a publication's
+-- primary_channel_id is NULL once it is archived, so a video can move to another primary's
+-- series (its Draft and Skipped rows are archived, Drafts added in the new group) until it is
+-- uploaded or live somewhere.
 -- Assets belong to the calendar, not to one video, so the same intro music or logo can be
 -- used by many videos. Their state and rights describe the asset itself.
 CREATE TABLE assets (

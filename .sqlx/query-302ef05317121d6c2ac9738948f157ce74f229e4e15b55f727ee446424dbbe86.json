@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE publications\n                  SET visibility_id = $2, is_premiere = $3, title = $4, description = $5,\n                      tags = array_remove(regexp_split_to_array(btrim(coalesce($6, '')), '\\s*,\\s*'), ''),\n                      platform_url = $7, skip_reason = $8, workflow_id = coalesce($9, workflow_id)\n                WHERE pkid = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bool",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "302ef05317121d6c2ac9738948f157ce74f229e4e15b55f727ee446424dbbe86"
+}

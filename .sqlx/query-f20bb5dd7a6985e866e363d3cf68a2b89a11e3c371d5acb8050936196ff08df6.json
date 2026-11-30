@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO segment_assets (calendar_id, segment_id, asset_id, needed_before, notes)\n             SELECT g.calendar_id, g.pkid, $2, $3::text::interval, $4 FROM segments g WHERE g.pkid = $1\n             RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "segment_assets",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f20bb5dd7a6985e866e363d3cf68a2b89a11e3c371d5acb8050936196ff08df6"
+}

@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO assets (calendar_id, kind_id, name, workflow_id, state_id)\n         SELECT $1, (SELECT pkid FROM asset_kinds WHERE code = $3), $2, w.pkid, u.state_id\n           FROM workflows w JOIN workflow_state_usage u ON u.workflow_id = w.pkid AND u.is_initial\n          WHERE w.kind = 'asset' AND w.is_default\n         RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "assets",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7a8cf4ed076b9a3a62d2fd699164dc61f6f0047fcb2abb459cf5644f110c30e8"
+}

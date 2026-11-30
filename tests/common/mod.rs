@@ -12,6 +12,7 @@ use http_body_util::BodyExt;
 use media_calendar_manager::{
     audit::{self, RequestMeta},
     build_router,
+    planning::publications,
 };
 use password_auth::generate_hash;
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
@@ -275,14 +276,15 @@ pub async fn add_series(
 }
 
 /// A video in `series_id` on the default video workflow's first stage, released at the clock
-/// time `release_local` ('2026-03-07 10:00') on the series' primary channel.
+/// time `release_local` ('2026-03-07 10:00') on the series' primary channel, with a Draft
+/// publication on each live channel of its group, as the Videos screen adds it.
 pub async fn add_video(
     conn: &mut PgConnection,
     series_id: Uuid,
     title: &str,
     release_local: &str,
 ) -> Uuid {
-    sqlx::query_scalar!(
+    let video = sqlx::query_scalar!(
         "INSERT INTO videos (calendar_id, series_id, primary_channel_id, working_title, format_id,
                              workflow_id, state_id, release_local)
          SELECT s.calendar_id, s.pkid, s.primary_channel_id, $2,
@@ -295,6 +297,96 @@ pub async fn add_video(
         series_id,
         title,
         release_local
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    publications::add_drafts(conn, &[video]).await.unwrap();
+    video
+}
+
+/// The live publication of `video` on `channel`.
+pub async fn publication(conn: &mut PgConnection, video: Uuid, channel: Uuid) -> Uuid {
+    sqlx::query_scalar!(
+        "SELECT pkid FROM publications WHERE video_id = $1 AND channel_id = $2 AND archived_at IS NULL",
+        video,
+        channel
+    )
+    .fetch_one(conn)
+    .await
+    .unwrap()
+}
+
+/// Moves a live row of `table` (videos, segments, assets, publications) to the state with
+/// `code`, as a step would.
+pub async fn move_to(
+    conn: &mut PgConnection,
+    table: &str,
+    id: Uuid,
+    code: &str,
+) -> Result<(), sqlx::Error> {
+    let sql = format!(
+        "UPDATE {table} SET state_id = (SELECT pkid FROM workflow_states WHERE code = $2) WHERE pkid = $1"
+    );
+    sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(id)
+        .bind(code)
+        .execute(conn)
+        .await
+        .map(|_| ())
+}
+
+/// A clearance need on `video`, of kind `kind` ('location' or 'content').
+pub async fn add_clearance_need(
+    conn: &mut PgConnection,
+    video: Uuid,
+    name: &str,
+    kind: &str,
+) -> Uuid {
+    sqlx::query_scalar!(
+        "INSERT INTO clearance_needs (calendar_id, video_id, kind_id, name)
+         SELECT v.calendar_id, v.pkid, (SELECT pkid FROM clearance_kinds WHERE code = $3), $2
+           FROM videos v WHERE v.pkid = $1
+         RETURNING pkid",
+        video,
+        name,
+        kind
+    )
+    .fetch_one(conn)
+    .await
+    .unwrap()
+}
+
+/// The signed clearance for `need`, signed a day ago, expiring at `expires_at` (None: never).
+pub async fn file_clearance(
+    conn: &mut PgConnection,
+    need: Uuid,
+    expires_at: Option<DateTime<Utc>>,
+) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar!(
+        "INSERT INTO clearances (calendar_id, need_id, holder, covers, file_url, signed_at, expires_at)
+         SELECT n.calendar_id, n.pkid, 'Owner', 'Use in this video, worldwide, forever.',
+                'https://files.example/signed.pdf', now() - interval '1 day', $2
+           FROM clearance_needs n WHERE n.pkid = $1
+         RETURNING pkid",
+        need,
+        expires_at
+    )
+    .fetch_one(conn)
+    .await
+}
+
+/// An asset in `calendar`'s library, of kind `kind`, at the default asset workflow's start.
+pub async fn add_asset(conn: &mut PgConnection, calendar: Uuid, name: &str, kind: &str) -> Uuid {
+    sqlx::query_scalar!(
+        "INSERT INTO assets (calendar_id, kind_id, name, workflow_id, state_id)
+         SELECT $1, (SELECT pkid FROM asset_kinds WHERE code = $3), $2, w.pkid, u.state_id
+           FROM workflows w JOIN workflow_state_usage u ON u.workflow_id = w.pkid AND u.is_initial
+          WHERE w.kind = 'asset' AND w.is_default
+         RETURNING pkid",
+        calendar,
+        name,
+        kind
     )
     .fetch_one(conn)
     .await

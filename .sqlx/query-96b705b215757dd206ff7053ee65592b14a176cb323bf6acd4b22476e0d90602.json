@@ -1,0 +1,67 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT x.video_id AS \"video_id!\", x.video AS \"video!\",\n                              x.segment AS \"segment!\", x.stage AS \"stage!\", x.notes AS \"notes!\",\n                              to_char(x.needed_at AT TIME ZONE $2, $3) AS \"needed!\",\n                              x.archived AS \"archived!\"\n                         FROM (SELECT v.pkid AS video_id, v.working_title AS video, '' AS segment,\n                                      coalesce(su.label, ws.label) AS stage, va.notes,\n                                      local_to_utc(v.finish_local - va.needed_before, v.zone) AS needed_at,\n                                      (va.archived_at IS NOT NULL OR v.archived_at IS NOT NULL) AS archived\n                                 FROM video_assets va\n                                 JOIN planned_videos v ON v.pkid = va.video_id\n                                 JOIN workflow_state_usage su ON su.workflow_id = v.workflow_id AND su.state_id = v.state_id\n                                 JOIN workflow_states ws ON ws.pkid = v.state_id\n                                WHERE va.asset_id = $1\n                               UNION ALL\n                               SELECT v.pkid, v.working_title, s.title, coalesce(su.label, ws.label),\n                                      sa.notes, local_to_utc(v.finish_local - sa.needed_before, v.zone),\n                                      (sa.archived_at IS NOT NULL OR s.archived_at IS NOT NULL\n                                       OR v.archived_at IS NOT NULL)\n                                 FROM segment_assets sa\n                                 JOIN segments s ON s.pkid = sa.segment_id\n                                 JOIN planned_videos v ON v.pkid = s.video_id\n                                 JOIN workflow_state_usage su ON su.workflow_id = v.workflow_id AND su.state_id = v.state_id\n                                 JOIN workflow_states ws ON ws.pkid = v.state_id\n                                WHERE sa.asset_id = $1) x\n                        ORDER BY x.archived, x.needed_at, lower(x.video)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "video_id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "video!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "segment!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "stage!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "notes!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "needed!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "archived!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "96b705b215757dd206ff7053ee65592b14a176cb323bf6acd4b22476e0d90602"
+}
