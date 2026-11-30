@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT name, kind_id::text AS \"kind_id!\", notes FROM equipment_models\n                WHERE pkid = $1 AND archived_at IS NULL",
+  "query": "SELECT name, kind_id::text AS \"kind_id!\", notes,\n                      coalesce(thumbnail_path, '') AS \"thumbnail_path!\"\n                 FROM equipment_models\n                WHERE pkid = $1 AND archived_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -30,6 +30,12 @@
             "name": "notes"
           }
         }
+      },
+      {
+        "ordinal": 3,
+        "name": "thumbnail_path!",
+        "type_info": "Text",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -40,8 +46,9 @@
     "nullable": [
       false,
       null,
-      false
+      false,
+      null
     ]
   },
-  "hash": "56329cb47e164d9008f22971dee4ee3c792b0fab9789cd4ff3b225f733174534"
+  "hash": "c92c24730ad0a07ee4329e89c1d69ec732119d9dc6f4aeab6269f2f1674e00ee"
 }

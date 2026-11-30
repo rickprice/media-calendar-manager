@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block head %}{% if has_diagram %}{% include "mermaid.html" %}{% endif %}{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb"><ul><li><a href="{{ path }}">Equipment models</a></li><li>{{ title }}</li></ul></nav>
+{% if let Some(notice) = notice %}<p role="status">{{ notice }}</p>{% endif %}
+<article>
+    <h1>{{ title }}</h1>
+    {% if has_thumbnail %}
+    <figure>
+        <a href="{{ path }}/{{ id }}/thumbnail" target="_blank" rel="noopener">
+            <img src="{{ path }}/{{ id }}/thumbnail" alt="{{ title }}" width="240">
+        </a>
+    </figure>
+    {% endif %}
+    {% include "crud/form.html" %}
+</article>
+{% if can_archive %}
+<form method="post" action="{{ path }}/{{ id }}/archive">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="secondary">Archive</button>
+</form>
+{% endif %}
+{% endblock %}

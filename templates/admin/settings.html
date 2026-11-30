@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+
+{% block title %}Settings{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+{% if let Some(notice) = notice %}<p role="status">{{ notice }}</p>{% endif %}
+<article>
+    <h1>Settings</h1>
+    <h2>File root</h2>
+    <p>The folder on the server where the company's media lives, such as a mounted share.
+       Asset files and model thumbnails are kept as paths inside it, so if the share moves
+       only this changes. People open the files through the app; their own computers don't
+       need the share mounted.</p>
+    {% if let Some(env_root) = env_root %}
+    <p>The server's <code>FILE_ROOT</code> setting is <code>{{ env_root }}</code>, and it is used
+       instead of the folder saved below. Remove it from the server's environment to set the
+       root here.</p>
+    {% endif %}
+    {% if let Some(found) = root_found %}{% if !found %}
+    <p role="alert">The server can't find that folder, or can't read it. Files won't open until it can.</p>
+    {% endif %}{% endif %}
+    {% if let Some(error) = error %}<p role="alert"><strong>{{ error }}</strong></p>{% endif %}
+    <form method="post" action="/admin/settings">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label for="f_file_root">File root on the server</label>
+        <input type="text" id="f_file_root" name="file_root" value="{{ saved_root }}" maxlength="1000"
+               placeholder="/srv/media" {% if error.is_some() %}aria-invalid="true"{% endif %}>
+        <small>A full path starting with /. Leave empty for none.</small>
+        <button type="submit">Save</button>
+    </form>
+</article>
+{% endblock %}

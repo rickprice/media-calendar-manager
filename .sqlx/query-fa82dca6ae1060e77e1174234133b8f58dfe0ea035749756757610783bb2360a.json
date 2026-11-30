@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT pkid::text AS \"pkid!\" FROM equipment_kinds WHERE code = 'gear'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "fa82dca6ae1060e77e1174234133b8f58dfe0ea035749756757610783bb2360a"
+}

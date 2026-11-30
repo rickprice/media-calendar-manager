@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE equipment_models m\n                SET name = $2, kind_id = k.pkid, nest_rank = k.nest_rank, is_tagged = k.is_tagged,\n                    notes = $4, thumbnail_path = $5\n               FROM equipment_kinds k\n              WHERE m.pkid = $1 AND m.archived_at IS NULL AND k.pkid = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bfaa604c5878912b516d2bbb468de9e28647a6a1e92e8bfc1d6f7773cb586490"
+}

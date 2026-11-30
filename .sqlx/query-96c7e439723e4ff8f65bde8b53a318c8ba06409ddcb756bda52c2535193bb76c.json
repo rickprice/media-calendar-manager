@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO equipment_models (name, kind_id, nest_rank, is_tagged, notes)\n             SELECT $1, k.pkid, k.nest_rank, k.is_tagged, $3 FROM equipment_kinds k WHERE k.pkid = $2\n             RETURNING pkid",
+  "query": "INSERT INTO equipment_models (name, kind_id, nest_rank, is_tagged, notes, thumbnail_path)\n             SELECT $1, k.pkid, k.nest_rank, k.is_tagged, $3, $4 FROM equipment_kinds k WHERE k.pkid = $2\n             RETURNING pkid",
   "describe": {
     "columns": [
       {
@@ -19,6 +19,7 @@
       "Left": [
         "Text",
         "Uuid",
+        "Text",
         "Text"
       ]
     },
@@ -26,5 +27,5 @@
       false
     ]
   },
-  "hash": "7102676199f91ad57467a73e8a602425d043e42d9ca4bb493ec1a53a340a278a"
+  "hash": "96c7e439723e4ff8f65bde8b53a318c8ba06409ddcb756bda52c2535193bb76c"
 }

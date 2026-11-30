@@ -7,9 +7,9 @@ use std::collections::HashMap;
 
 use askama::Template;
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Request, State},
     response::Response,
-    routing::post,
+    routing::{get, post},
     Form, Router,
 };
 use serde::Deserialize;
@@ -32,6 +32,7 @@ use crate::{
         ListResource, PageContext, Record, Resource,
     },
     error::{render, AppError},
+    files,
     planning::{
         choice, database_error,
         steps::{self, StageView, Stepped},
@@ -51,6 +52,58 @@ pub fn routes() -> Router<AppState> {
         )
         .route(&format!("{}/{{id}}/put-in", Items::PATH), post(put_in))
         .route(&format!("{}/{{id}}/take-out", Items::PATH), post(take_out))
+        .route(
+            &format!("{}/{{id}}/thumbnail", Models::PATH),
+            get(model_thumbnail),
+        )
+}
+
+/// Sends a model's thumbnail from the file root, to anyone who can see the Equipment screen.
+async fn model_thumbnail(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    Path(id): Path<Uuid>,
+    request: Request,
+) -> Result<Response, AppError> {
+    if !can_view(&signed_in.access) {
+        return Err(AppError::Forbidden);
+    }
+    let mut conn = state.pool.acquire().await?;
+    let path = sqlx::query_scalar!(
+        "SELECT thumbnail_path FROM equipment_models WHERE pkid = $1 AND archived_at IS NULL",
+        id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .flatten()
+    .ok_or(AppError::NotFound)?;
+    files::send(&mut conn, &path, request).await
+}
+
+/// The typed thumbnail path, made relative to the file root where it can be.
+async fn thumbnail_path(
+    conn: &mut PgConnection,
+    input: &Input,
+) -> Result<Option<String>, sqlx::Error> {
+    let root = files::root(conn).await?;
+    Ok(files::tidy(
+        input.opt_text("thumbnail_path"),
+        root.as_ref().map(|r| r.path.as_str()),
+    ))
+}
+
+#[derive(Template)]
+#[template(path = "gear/model.html")]
+struct ModelPage {
+    title: String,
+    path: &'static str,
+    id: Uuid,
+    form: FormView,
+    has_diagram: bool,
+    has_thumbnail: bool,
+    can_archive: bool,
+    notice: Option<&'static str>,
+    csrf_token: String,
 }
 
 fn need(permission: Permission, scope: Scope) -> Need {
@@ -104,7 +157,7 @@ static MODEL_DEF: ListDef = ListDef {
     sort: &[("name", false)],
 };
 
-static MODEL_FIELDS: [Field; 3] = [
+static MODEL_FIELDS: [Field; 4] = [
     Field {
         name: "name",
         label: "Name",
@@ -126,6 +179,14 @@ static MODEL_FIELDS: [Field; 3] = [
         kind: FieldKind::Markdown,
         required: false,
         help: "Markdown: manuals, settings, what to pack with it.",
+    },
+    Field {
+        name: "thumbnail_path",
+        label: "Thumbnail (optional)",
+        kind: FieldKind::Text(1000),
+        required: false,
+        help: "A picture in the company file root, such as Gear/fx3.jpg (PNG, JPEG, GIF, WebP \
+               or AVIF). A full path inside the root is shortened for you.",
     },
 ];
 
@@ -171,7 +232,9 @@ impl Resource for Models {
         _zone: &str,
     ) -> Result<Option<Record>, sqlx::Error> {
         let row = sqlx::query!(
-            r#"SELECT name, kind_id::text AS "kind_id!", notes FROM equipment_models
+            r#"SELECT name, kind_id::text AS "kind_id!", notes,
+                      coalesce(thumbnail_path, '') AS "thumbnail_path!"
+                 FROM equipment_models
                 WHERE pkid = $1 AND archived_at IS NULL"#,
             id
         )
@@ -183,18 +246,21 @@ impl Resource for Models {
                 ("name".into(), r.name),
                 ("kind_id".into(), r.kind_id),
                 ("notes".into(), r.notes),
+                ("thumbnail_path".into(), r.thumbnail_path),
             ]),
         }))
     }
 
     async fn insert(conn: &mut PgConnection, input: &Input) -> Result<Uuid, sqlx::Error> {
+        let thumbnail = thumbnail_path(&mut *conn, input).await?;
         sqlx::query_scalar!(
-            "INSERT INTO equipment_models (name, kind_id, nest_rank, is_tagged, notes)
-             SELECT $1, k.pkid, k.nest_rank, k.is_tagged, $3 FROM equipment_kinds k WHERE k.pkid = $2
+            "INSERT INTO equipment_models (name, kind_id, nest_rank, is_tagged, notes, thumbnail_path)
+             SELECT $1, k.pkid, k.nest_rank, k.is_tagged, $3, $4 FROM equipment_kinds k WHERE k.pkid = $2
              RETURNING pkid",
             input.text("name"),
             input.id("kind_id"),
             input.text("notes"),
+            thumbnail,
         )
         .fetch_one(conn)
         .await
@@ -204,16 +270,18 @@ impl Resource for Models {
     /// refuses it where they no longer fit (a piece holding something of its new rank, or
     /// tagged pieces of a model turned into a consumable).
     async fn update(conn: &mut PgConnection, id: Uuid, input: &Input) -> Result<(), sqlx::Error> {
+        let thumbnail = thumbnail_path(&mut *conn, input).await?;
         sqlx::query!(
             "UPDATE equipment_models m
                 SET name = $2, kind_id = k.pkid, nest_rank = k.nest_rank, is_tagged = k.is_tagged,
-                    notes = $4
+                    notes = $4, thumbnail_path = $5
                FROM equipment_kinds k
               WHERE m.pkid = $1 AND m.archived_at IS NULL AND k.pkid = $3",
             id,
             input.text("name"),
             input.id("kind_id"),
             input.text("notes"),
+            thumbnail,
         )
         .execute(conn)
         .await?;
@@ -227,6 +295,27 @@ impl Resource for Models {
     }
 
     markdown_fields!("equipment_models", "notes");
+
+    async fn page(ctx: PageContext<'_>) -> Result<Response, AppError> {
+        render(ModelPage {
+            title: ctx.record.title,
+            path: Self::PATH,
+            id: ctx.id,
+            has_diagram: ctx.form.has_diagram(),
+            has_thumbnail: ctx
+                .record
+                .values
+                .get("thumbnail_path")
+                .is_some_and(|p| !p.is_empty()),
+            form: ctx.form,
+            can_archive: ctx
+                .signed_in
+                .access
+                .allows(SCREEN, Permission::Delete, ctx.scope),
+            notice: ctx.notice,
+            csrf_token: ctx.csrf_token.to_string(),
+        })
+    }
 }
 
 // ===== Storage locations =====
@@ -537,6 +626,8 @@ struct ItemPage {
     csrf_token: String,
     asset_tag: i64,
     model: String,
+    /// The model, when it has a thumbnail to show.
+    thumbnail: Option<Uuid>,
     kind: String,
     holders: String,
     location: String,
@@ -662,6 +753,7 @@ impl Resource for Items {
         let zone = ctx.signed_in.user.time_zone.as_str();
         let i = sqlx::query!(
             r#"SELECT i.asset_tag, m.name AS model, k.label AS kind, i.workflow_id, i.state_id,
+                      m.pkid AS model_id, m.thumbnail_path IS NOT NULL AS "has_thumbnail!",
                       coalesce(w.holders, '') AS "holders!", coalesce(w.location, '') AS "location!"
                  FROM equipment_items i
                  JOIN equipment_models m ON m.pkid = i.model_id
@@ -800,6 +892,7 @@ impl Resource for Items {
             csrf_token: ctx.csrf_token.to_string(),
             asset_tag: i.asset_tag,
             model: i.model,
+            thumbnail: i.has_thumbnail.then_some(i.model_id),
             kind: i.kind,
             holders: i.holders,
             location: i.location,
@@ -1152,6 +1245,10 @@ pub async fn piece_choices(conn: &mut PgConnection) -> Result<Vec<Choice>, sqlx:
 pub fn explain(constraint: &str) -> Option<&'static str> {
     Some(match constraint {
         "equipment_models_name_unique" => "There is already a model with that name.",
+        "equipment_models_thumbnail_ok" => {
+            "Give a picture inside the file root, such as Gear/fx3.jpg: no leading /, no . or \
+             .. parts, ending in .png, .jpg, .jpeg, .gif, .webp or .avif."
+        }
         "storage_locations_name_unique" => "There is already a storage location with that name.",
         "equipment_items_tagged" | "equipment_items_model_tagged" => {
             "Consumables are counted, not tagged: pick a model of another kind, or keep tagged \

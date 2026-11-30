@@ -10,6 +10,7 @@ pub mod channels;
 pub mod grants;
 pub mod groups;
 pub mod roles;
+pub mod settings;
 pub mod users;
 
 use axum::Router;
@@ -33,6 +34,7 @@ pub fn router() -> Router<AppState> {
         .merge(crud::resource_routes::<calendar_grants::CalendarGrants>())
         .merge(crud::resource_routes::<calendar_grants::ChannelGrants>())
         .merge(crud::resource_routes::<auditor_calendars::AuditorCalendars>())
+        .merge(settings::routes())
         .merge(crud::list_routes::<activity::Activity>())
         .merge(crud::preview_routes())
 }

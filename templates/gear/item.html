@@ -12,6 +12,9 @@
 
 <article>
     <h1>{{ title }}</h1>
+    {% if let Some(model_id) = thumbnail %}
+    <img src="/equipment-models/{{ model_id }}/thumbnail" alt="{{ model }}" width="160">
+    {% endif %}
     <p>Asset tag <strong>{{ asset_tag }}</strong> · {{ model }} · {{ kind }}</p>
     <p>{% if !holders.is_empty() %}Inside {{ holders }}. {% endif %}{% if location.is_empty() %}No storage location set.{% else %}Kept at <strong>{{ location }}</strong>.{% endif %}</p>
     {% if let Some((need_id, need)) = rental %}
