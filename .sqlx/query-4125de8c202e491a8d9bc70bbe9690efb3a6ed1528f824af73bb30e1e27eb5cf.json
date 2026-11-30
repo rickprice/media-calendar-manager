@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO video_kits (calendar_id, video_id, package_template_id)\n         SELECT v.calendar_id, v.pkid, k.package_template_id\n           FROM videos v\n           JOIN video_template_kits k ON k.video_template_id = $1 AND k.archived_at IS NULL\n           JOIN package_templates p ON p.pkid = k.package_template_id AND p.archived_at IS NULL\n          WHERE v.pkid = ANY($2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4125de8c202e491a8d9bc70bbe9690efb3a6ed1528f824af73bb30e1e27eb5cf"
+}

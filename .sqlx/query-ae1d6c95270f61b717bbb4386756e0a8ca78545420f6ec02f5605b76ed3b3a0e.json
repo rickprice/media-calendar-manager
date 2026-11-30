@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE publications p\n            SET visibility_id = t.visibility_id, is_premiere = t.is_premiere, title = t.title,\n                description = t.description, tags = t.tags\n           FROM publication_templates t\n          WHERE t.video_template_id = $1 AND t.archived_at IS NULL\n            AND t.channel_id = p.channel_id AND p.video_id = ANY($2) AND p.archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ae1d6c95270f61b717bbb4386756e0a8ca78545420f6ec02f5605b76ed3b3a0e"
+}

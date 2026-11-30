@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE video_template_segments\n                SET video_template_id = $2, segment_template_id = $3, position = $4\n              WHERE pkid = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b52a15fe79006a2e7ea0d6ff319a8880b0dafc889d7fd836cd13fc8c2f732a7d"
+}

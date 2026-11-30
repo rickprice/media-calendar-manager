@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE videos v SET release_local = v.release_local + $2::text::interval\n           FROM videos this\n          WHERE this.pkid = $1 AND this.archived_at IS NULL\n            AND v.series_id = this.series_id AND v.archived_at IS NULL\n            AND v.release_local >= this.release_local",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "803cb6d9db83e66cc7df5abdea486d5a29936135b8e602d1db46650bf7d6173b"
+}

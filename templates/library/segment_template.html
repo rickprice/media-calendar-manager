@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block head %}{% if has_diagram %}{% include "mermaid.html" %}{% endif %}{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb"><ul><li><a href="{{ path }}">Segment library</a></li><li>{{ title }}</li></ul></nav>
+{% if let Some(notice) = notice %}<p role="status">{{ notice }}</p>{% endif %}
+
+<article>
+    <h1>{{ title }}</h1>
+    {% include "crud/form.html" %}
+</article>
+
+<article>
+    <h2>Assets it always uses</h2>
+    {% if assets.is_empty() %}<p>None.</p>{% else %}
+    <ul>{% for a in assets %}<li><a href="/segment-template-assets/{{ a.pkid }}">{{ a.name }}</a>, {{ a.needed_before }} before finish</li>{% endfor %}</ul>
+    {% endif %}
+    <p><a href="/segment-template-assets/new">Add an asset</a></p>
+</article>
+
+{% if let Some(videos) = videos %}
+<article>
+    <h2>Add to a video</h2>
+    {% if videos.is_empty() %}
+    <p>No videos on this calendar yet.</p>
+    {% else %}
+    <form method="post" action="{{ path }}/{{ id }}/add-to-video">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label for="av_video">Video *</label>
+        <select id="av_video" name="video_id" required>
+            {% for v in videos %}<option value="{{ v.value }}">{{ v.label }}</option>{% endfor %}
+        </select>
+        <small>It goes at the end of the video's rundown, with the assets it always uses.</small>
+        <button type="submit">Add it</button>
+    </form>
+    {% endif %}
+</article>
+{% endif %}
+
+{% if can_archive %}
+<form method="post" action="{{ path }}/{{ id }}/archive">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="secondary">Archive</button>
+</form>
+{% endif %}
+{% endblock %}

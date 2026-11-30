@@ -1,0 +1,83 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.pkid, r.position, g.pkid AS segment_id, g.name, k.label AS kind,\n                      coalesce(g.planned_seconds::text, '') AS \"seconds!\"\n                 FROM video_template_segments r\n                 JOIN segment_templates g ON g.pkid = r.segment_template_id\n                 JOIN segment_kinds k ON k.pkid = g.kind_id\n                WHERE r.video_template_id = $1 AND r.archived_at IS NULL AND g.archived_at IS NULL\n                ORDER BY r.position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "video_template_segments",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "position",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "video_template_segments",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "segment_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "segment_templates",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "segment_templates",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "segment_kinds",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "seconds!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "ca61c896d5d303a7b13e9786374a99d449a985612cfb8dd391f259de93ef6f0d"
+}

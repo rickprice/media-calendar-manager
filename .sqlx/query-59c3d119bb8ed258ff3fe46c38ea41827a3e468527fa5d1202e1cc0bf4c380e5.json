@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO publication_templates (calendar_id, video_template_id, channel_id,\n                                            visibility_id, title, tags)\n         VALUES ($1, $2, $3, (SELECT pkid FROM visibilities WHERE code = 'unlisted'),\n                 'Standard title', '{weekly,show}')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "59c3d119bb8ed258ff3fe46c38ea41827a3e468527fa5d1202e1cc0bf4c380e5"
+}

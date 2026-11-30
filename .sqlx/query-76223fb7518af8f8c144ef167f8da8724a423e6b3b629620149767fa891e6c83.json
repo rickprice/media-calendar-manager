@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.pkid, t.calendar_id, c.name || ': ' || t.name AS \"label!\"\n             FROM video_templates t\n             JOIN calendars c ON c.pkid = t.calendar_id AND c.archived_at IS NULL\n            WHERE t.archived_at IS NULL\n            ORDER BY lower(c.name), lower(t.name)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "video_templates",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "calendar_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "video_templates",
+            "name": "calendar_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "label!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "76223fb7518af8f8c144ef167f8da8724a423e6b3b629620149767fa891e6c83"
+}

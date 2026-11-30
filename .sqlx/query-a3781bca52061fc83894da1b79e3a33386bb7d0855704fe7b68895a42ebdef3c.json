@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO video_templates (calendar_id, name, format_id, workflow_id, brief)\n         SELECT $1, $2, (SELECT pkid FROM video_formats WHERE code = 'long_form'), w.pkid,\n                'The usual brief'\n           FROM workflows w WHERE w.kind = 'video' AND w.is_default\n         RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "video_templates",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a3781bca52061fc83894da1b79e3a33386bb7d0855704fe7b68895a42ebdef3c"
+}

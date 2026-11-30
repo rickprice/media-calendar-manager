@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT segment_template_id FROM segment_template_assets\n              WHERE pkid = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "segment_template_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "segment_template_assets",
+            "name": "segment_template_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "74f294b19066707259c69c755f73e8fc4135be1db94074713d6104de0c6b70b9"
+}

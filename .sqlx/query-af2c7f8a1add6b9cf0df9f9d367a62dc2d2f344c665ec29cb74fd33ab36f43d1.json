@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO milestones (calendar_id, video_id, name, before_finish)\n         SELECT v.calendar_id, v.pkid, m.name, m.before_finish\n           FROM videos v\n           JOIN milestone_templates m ON m.video_template_id = $1 AND m.archived_at IS NULL\n          WHERE v.pkid = ANY($2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "af2c7f8a1add6b9cf0df9f9d367a62dc2d2f344c665ec29cb74fd33ab36f43d1"
+}

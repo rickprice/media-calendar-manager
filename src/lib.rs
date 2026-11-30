@@ -7,6 +7,7 @@ pub mod crud;
 pub mod csrf;
 pub mod error;
 pub mod gear;
+pub mod library;
 pub mod markdown;
 pub mod models;
 pub mod password;
@@ -45,7 +46,7 @@ struct DashboardTemplate {
 }
 
 /// The planning pages, and the screen each needs on at least one calendar.
-const PLANNING: [(access::Screen, &str, &str, &str); 34] = [
+const PLANNING: [(access::Screen, &str, &str, &str); 45] = [
     (
         access::Screen::Videos,
         "/calendar",
@@ -65,6 +66,12 @@ const PLANNING: [(access::Screen, &str, &str, &str); 34] = [
         "every video belongs to one",
     ),
     (
+        access::Screen::Series,
+        "/series/wizard",
+        "New series wizard",
+        "a new show or season with its cadence and a run of episode slots",
+    ),
+    (
         access::Screen::Videos,
         "/videos",
         "Videos",
@@ -81,6 +88,66 @@ const PLANNING: [(access::Screen, &str, &str, &str); 34] = [
         "/milestones",
         "Milestones",
         "points counted back from the finish",
+    ),
+    (
+        access::Screen::Videos,
+        "/video-kits",
+        "Video kits",
+        "the kit lists each video's shoots will need",
+    ),
+    (
+        access::Screen::Templates,
+        "/video-templates",
+        "Video templates",
+        "starting points for new videos: rundown, assets, milestones, kits and publishing",
+    ),
+    (
+        access::Screen::Templates,
+        "/segment-templates",
+        "Segment library",
+        "standard intros, sponsor reads and other reusable segments",
+    ),
+    (
+        access::Screen::Templates,
+        "/series-templates",
+        "Series templates",
+        "starting points for new shows and seasons",
+    ),
+    (
+        access::Screen::Templates,
+        "/template-rundown",
+        "Template rundowns",
+        "the library segments in each video template, in order",
+    ),
+    (
+        access::Screen::Templates,
+        "/template-assets",
+        "Template assets",
+        "assets each video template always uses",
+    ),
+    (
+        access::Screen::Templates,
+        "/segment-template-assets",
+        "Library segment assets",
+        "assets each library segment always uses",
+    ),
+    (
+        access::Screen::Templates,
+        "/template-milestones",
+        "Template milestones",
+        "milestones each video template brings, counted back from the finish",
+    ),
+    (
+        access::Screen::Templates,
+        "/template-kits",
+        "Template kits",
+        "kit lists each video template brings",
+    ),
+    (
+        access::Screen::Templates,
+        "/publishing-defaults",
+        "Publishing defaults",
+        "each video template's channels, visibility, title and tags",
     ),
     (
         access::Screen::Assets,
@@ -283,6 +350,7 @@ pub async fn build_router(pool: sqlx::PgPool, secure_cookies: bool) -> Result<Ro
         .merge(planning::router())
         .merge(shoots::router())
         .merge(gear::router())
+        .merge(library::router())
         .route("/", get(root))
         .with_state(state)
         .layer(auth_layer);

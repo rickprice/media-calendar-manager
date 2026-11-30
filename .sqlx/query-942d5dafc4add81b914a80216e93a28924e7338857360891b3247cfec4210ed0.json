@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE series_cadences SET archived_at = now()\n          WHERE series_id = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "942d5dafc4add81b914a80216e93a28924e7338857360891b3247cfec4210ed0"
+}
