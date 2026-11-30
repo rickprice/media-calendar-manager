@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO shoot_needs (workflow_id, state_id, workflow_subtype, calendar_id,\n                                  appointment_id, period, appointment_live, name, needed_offset)\n         SELECT w.pkid, u.state_id, $3, a.calendar_id, a.pkid, a.period, a.is_live, $2,\n                $4::text::interval\n           FROM appointments a, workflows w\n           JOIN workflow_state_usage u ON u.workflow_id = w.pkid AND u.is_initial\n          WHERE a.pkid = $1 AND w.kind = 'shoot_need'\n            AND w.name = coalesce($5, (SELECT w2.name FROM workflow_subtype_usage t\n                                          JOIN workflows w2 ON w2.pkid = t.workflow_id\n                                         WHERE t.subtype = $3 LIMIT 1))\n         RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shoot_needs",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a198750d45812f8e5b124ee7fdb9fc1cc5c3d9d6477fd761b9983e62037adfbb"
+}

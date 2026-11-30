@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO appointment_resources (calendar_id, appointment_id, resource_id, period,\n                                                appointment_live)\n             SELECT a.calendar_id, a.pkid, $2, a.period, a.is_live FROM appointments a\n              WHERE a.pkid = $1\n             RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "appointment_resources",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f9d68588d7299575b046c586eb4f6536d783bacfa39ed12e61ae84e3092b218c"
+}

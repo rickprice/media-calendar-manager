@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE appointments SET location = 'Park' WHERE pkid = ANY($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "30d38bb83c058404f8f2f5e7bbc73db439154dd6e0c487d09d594352f10e6519"
+}

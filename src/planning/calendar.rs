@@ -81,6 +81,8 @@ fn kind_label(kind: &str) -> &'static str {
         "upload" => "Upload by",
         "milestone" => "Milestone",
         "stage" => "Stage deadline",
+        "appointment" => "Appointment",
+        "shoot_need" => "Shoot need deadline",
         _ => "Other",
     }
 }
@@ -106,6 +108,8 @@ async fn page(
     }
     let (all_videos, video_ids) = binds(&videos);
     let (all_milestones, milestone_ids) = binds(&viewable(access, Screen::Milestones));
+    let (all_appointments, appointment_ids) = binds(&viewable(access, Screen::Appointments));
+    let (all_needs, need_ids) = binds(&viewable(access, Screen::ShootNeeds));
     let zone = signed_in.user.time_zone.clone();
     let days = query.days.unwrap_or(DEFAULT_DAYS).clamp(1, MAX_DAYS);
     let only = query
@@ -138,6 +142,8 @@ async fn page(
               AND ($4 OR e.calendar_id = ANY($5))
               AND (e.kind <> 'milestone' OR $6 OR e.calendar_id = ANY($7))
               AND ($8::uuid IS NULL OR e.calendar_id = $8)
+              AND (e.kind <> 'appointment' OR $9 OR e.calendar_id = ANY($10))
+              AND (e.kind <> 'shoot_need' OR $11 OR e.calendar_id = ANY($12))
             ORDER BY e.due_at, v.working_title, e.kind
             LIMIT 2000"#,
         zone,
@@ -148,6 +154,10 @@ async fn page(
         all_milestones,
         &milestone_ids,
         only,
+        all_appointments,
+        &appointment_ids,
+        all_needs,
+        &need_ids,
     )
     .fetch_all(&mut *conn)
     .await?;

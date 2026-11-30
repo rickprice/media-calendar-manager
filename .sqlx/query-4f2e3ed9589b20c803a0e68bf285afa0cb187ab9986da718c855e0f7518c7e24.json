@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE appointment_resources SET archived_at = now() WHERE appointment_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4f2e3ed9589b20c803a0e68bf285afa0cb187ab9986da718c855e0f7518c7e24"
+}

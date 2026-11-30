@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.display_name || ' on ' || cr.name AS \"title!\",\n                      m.crew_id::text AS \"crew_id!\", m.user_id::text AS \"user_id!\",\n                      to_char(m.starts_at AT TIME ZONE $2, $3) AS \"starts_at!\",\n                      coalesce(to_char(m.ends_at AT TIME ZONE $2, $3), '') AS \"ends_at!\",\n                      m.is_lead\n                 FROM crew_members m\n                 JOIN crews cr ON cr.pkid = m.crew_id\n                 JOIN users u ON u.pkid = m.user_id\n                WHERE m.pkid = $1 AND cr.archived_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "title!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "crew_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "user_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "starts_at!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "ends_at!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "is_lead",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "crew_members",
+            "name": "is_lead"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      false
+    ]
+  },
+  "hash": "3aba152e54ed5e5250d0b835a796b423785e36c0dd1b89dfbb2ab19eb8242804"
+}

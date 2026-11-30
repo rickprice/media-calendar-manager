@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE shoot_needs n\n                SET appointment_id = a.pkid, period = a.period, appointment_live = a.is_live,\n                    workflow_subtype = $3, name = $4, details = $5, vendor_id = $6,\n                    reference = $7, needed_offset = $8::text::interval,\n                    workflow_id = coalesce($9, n.workflow_id)\n               FROM appointments a\n              WHERE n.pkid = $1 AND n.archived_at IS NULL AND a.pkid = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4e78154ae9a49c6d158b55f1ce0ae313dbb5946054050c1fa36d1f6e0826c974"
+}

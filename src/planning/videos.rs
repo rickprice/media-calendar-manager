@@ -251,11 +251,19 @@ struct AssetRow {
 }
 
 struct ReleaseRow {
-    need_id: Uuid,
+    /// Where the release is filed: a clearance need, or a talent booking.
+    link: String,
     kind: String,
     label: String,
     status: &'static str,
     expires: String,
+}
+
+struct AppointmentRow {
+    pkid: Uuid,
+    name: String,
+    when: String,
+    too_late: bool,
 }
 
 struct SegmentRow {
@@ -300,6 +308,8 @@ struct VideoPage {
     releases: Option<Vec<ReleaseRow>>,
     segments: Option<Vec<SegmentRow>>,
     milestones: Option<Vec<MilestoneRow>>,
+    /// None when the person can't see the calendar's appointments.
+    appointments: Option<Vec<AppointmentRow>>,
 }
 
 impl Resource for Videos {
@@ -615,7 +625,8 @@ impl Resource for Videos {
         let releases = if access.allows(Screen::Releases, Permission::View, scope) {
             Some(
                 sqlx::query!(
-                    r#"SELECT r.need_id AS "need_id!", r.kind_label AS "kind!", r.label AS "label!",
+                    r#"SELECT r.need_id AS "need_id!", r.kind AS "code!", r.kind_label AS "kind!",
+                              r.label AS "label!",
                               r.status AS "status!",
                               coalesce(to_char(r.expires_at AT TIME ZONE $2, $3), '') AS "expires!"
                          FROM video_releases r
@@ -629,7 +640,11 @@ impl Resource for Videos {
                 .await?
                 .into_iter()
                 .map(|r| ReleaseRow {
-                    need_id: r.need_id,
+                    link: if r.code == "talent" {
+                        format!("/talent-bookings/{}", r.need_id)
+                    } else {
+                        format!("/clearance-needs/{}", r.need_id)
+                    },
                     kind: r.kind,
                     label: r.label,
                     status: match r.status.as_str() {
@@ -702,6 +717,35 @@ impl Resource for Videos {
         } else {
             None
         };
+        let appointments = if access.allows(Screen::Appointments, Permission::View, scope) {
+            Some(
+                sqlx::query!(
+                    r#"SELECT a.pkid, a.name,
+                              to_char(a.starts_at AT TIME ZONE $2, $3) || ' to '
+                                || to_char(a.ends_at AT TIME ZONE $2, $3) AS "when!",
+                              a.ends_at > local_to_utc(v.finish_local - a.needed_before, v.zone)
+                                AS "too_late!"
+                         FROM appointments a JOIN planned_videos v ON v.pkid = a.video_id
+                        WHERE a.video_id = $1 AND a.archived_at IS NULL
+                        ORDER BY a.starts_at"#,
+                    ctx.id,
+                    zone,
+                    SHOW_TIME
+                )
+                .fetch_all(&mut *conn)
+                .await?
+                .into_iter()
+                .map(|r| AppointmentRow {
+                    pkid: r.pkid,
+                    name: r.name,
+                    when: r.when,
+                    too_late: r.too_late,
+                })
+                .collect(),
+            )
+        } else {
+            None
+        };
         let stage = steps::stage_view(
             &mut conn,
             &workflow::At {
@@ -734,6 +778,7 @@ impl Resource for Videos {
             releases,
             segments,
             milestones,
+            appointments,
         })
     }
 }

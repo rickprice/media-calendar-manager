@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT r.need_id AS \"need_id!\", r.kind_label AS \"kind!\", r.label AS \"label!\",\n                              r.status AS \"status!\",\n                              coalesce(to_char(r.expires_at AT TIME ZONE $2, $3), '') AS \"expires!\"\n                         FROM video_releases r\n                        WHERE r.video_id = $1\n                        ORDER BY r.status <> 'ok' DESC, lower(r.label)",
+  "query": "SELECT r.need_id AS \"need_id!\", r.kind AS \"code!\", r.kind_label AS \"kind!\",\n                              r.label AS \"label!\",\n                              r.status AS \"status!\",\n                              coalesce(to_char(r.expires_at AT TIME ZONE $2, $3), '') AS \"expires!\"\n                         FROM video_releases r\n                        WHERE r.video_id = $1\n                        ORDER BY r.status <> 'ok' DESC, lower(r.label)",
   "describe": {
     "columns": [
       {
@@ -16,6 +16,17 @@
       },
       {
         "ordinal": 1,
+        "name": "code!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "video_releases",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
         "name": "kind!",
         "type_info": "Text",
         "origin": {
@@ -26,7 +37,7 @@
         }
       },
       {
-        "ordinal": 2,
+        "ordinal": 3,
         "name": "label!",
         "type_info": "Text",
         "origin": {
@@ -37,7 +48,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "status!",
         "type_info": "Text",
         "origin": {
@@ -48,7 +59,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "expires!",
         "type_info": "Text",
         "origin": "Expression"
@@ -66,8 +77,9 @@
       true,
       true,
       true,
+      true,
       null
     ]
   },
-  "hash": "1a483248dea20a827860077fa5c23c4acffdf23e48c7e0ef324a7a2626047231"
+  "hash": "e2814b1052b2110a3b8c0b290a3c843b269549e877aa61eb2aed2f3ff664df3f"
 }

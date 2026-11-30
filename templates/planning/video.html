@@ -37,7 +37,7 @@
 <article>
     <h2>Releases</h2>
     {% if releases.is_empty() %}
-    <p>No clearances listed for this video.</p>
+    <p>No clearances listed and no talent booked for this video.</p>
     {% else %}
     <table>
         <thead><tr><th>Kind</th><th>For</th><th>Status</th><th>Expires (your time)</th></tr></thead>
@@ -45,7 +45,7 @@
         {% for r in releases %}
         <tr>
             <td>{{ r.kind }}</td>
-            <td><a href="/clearance-needs/{{ r.need_id }}">{{ r.label }}</a></td>
+            <td><a href="{{ r.link }}">{{ r.label }}</a></td>
             <td>{% if r.status == "In hand" %}{{ r.status }}{% else %}<strong>{{ r.status }}</strong>{% endif %}</td>
             <td>{{ r.expires }}</td>
         </tr>
@@ -133,6 +133,29 @@
     </table>
     {% endif %}
     <p><a href="/milestones/new">Add a milestone</a></p>
+</article>
+{% endif %}
+
+{% if let Some(appointments) = appointments %}
+<article>
+    <h2>Appointments</h2>
+    {% if appointments.is_empty() %}
+    <p>No shoots or other appointments yet.</p>
+    {% else %}
+    <table>
+        <thead><tr><th>Appointment</th><th>When (your time)</th><th></th></tr></thead>
+        <tbody>
+        {% for a in appointments %}
+        <tr>
+            <td><a href="/appointments/{{ a.pkid }}">{{ a.name }}</a></td>
+            <td>{{ a.when }}</td>
+            <td>{% if a.too_late %}<strong>Ends too late for the finish</strong>{% endif %}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+    <p><a href="/appointments/new">Add an appointment</a></p>
 </article>
 {% endif %}
 

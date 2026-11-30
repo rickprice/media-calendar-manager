@@ -65,7 +65,7 @@ pub fn can_add(access: &Access, screen: Screen) -> bool {
     !access.calendars(screen, Permission::Insert).is_empty()
 }
 
-fn choice(value: impl ToString, label: impl Into<String>) -> Choice {
+pub(crate) fn choice(value: impl ToString, label: impl Into<String>) -> Choice {
     Choice {
         value: value.to_string(),
         label: label.into(),
@@ -73,7 +73,7 @@ fn choice(value: impl ToString, label: impl Into<String>) -> Choice {
 }
 
 /// Only the choices on calendars in `calendars`.
-fn on(calendars: &Calendars, rows: Vec<(Uuid, Uuid, String)>) -> Vec<Choice> {
+pub(crate) fn on(calendars: &Calendars, rows: Vec<(Uuid, Uuid, String)>) -> Vec<Choice> {
     rows.into_iter()
         .filter(|(_, calendar_id, _)| calendars.contains(*calendar_id))
         .map(|(pkid, _, label)| choice(pkid, label))
@@ -149,7 +149,7 @@ pub async fn workflow_choices(
 
 /// A workflow error inside a statement that can only fail in the database: a refusal there
 /// means the form offered something that is no longer offered, which reads as a missing row.
-fn database_error(err: workflow::Error) -> sqlx::Error {
+pub(crate) fn database_error(err: workflow::Error) -> sqlx::Error {
     match err {
         workflow::Error::Database(err) => err,
         workflow::Error::NotFound | workflow::Error::Refused(_) => sqlx::Error::RowNotFound,

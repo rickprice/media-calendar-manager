@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE appointments\n                SET video_id = $2, name = $3, starts_at = $4, ends_at = $5, location = $6,\n                    needed_before = $7::text::interval, notes = $8, done_at = $9\n              WHERE pkid = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Timestamptz",
+        "Timestamptz",
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f8f151bd4f6ece121a5cc06e41b2933e06c27e655b7ed10cf9758bed970d62b7"
+}

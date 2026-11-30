@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE crew_members m\n                SET crew_id = $2, user_id = u.pkid, employment = u.employment, starts_at = $4,\n                    ends_at = $5, is_lead = $6\n               FROM users u\n              WHERE m.pkid = $1 AND u.pkid = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ae25a3df403da06e246fdd53d3027c52bf7f276731d0cf21790400004fd78eff"
+}

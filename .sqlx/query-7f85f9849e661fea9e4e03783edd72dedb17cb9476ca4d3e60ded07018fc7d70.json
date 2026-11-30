@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT e.kind AS \"kind!\", e.label AS \"label!\", e.video_id AS \"video_id!\",\n                  v.working_title, c.name AS calendar,\n                  to_char(e.due_at AT TIME ZONE $1, 'YYYY-MM-DD Dy') AS \"day!\",\n                  to_char(e.due_at AT TIME ZONE $1, 'HH24:MI') AS \"time!\",\n                  coalesce(to_char(e.done_at AT TIME ZONE $1, 'YYYY-MM-DD HH24:MI'), '') AS \"done!\"\n             FROM calendar_entries e\n             JOIN videos v ON v.pkid = e.video_id\n             JOIN series s ON s.pkid = v.series_id AND s.archived_at IS NULL\n             JOIN calendars c ON c.pkid = e.calendar_id AND c.archived_at IS NULL\n            WHERE e.due_at >= local_to_utc($2::date::timestamp, $1)\n              AND e.due_at <  local_to_utc(($2::date + $3::int)::timestamp, $1)\n              AND ($4 OR e.calendar_id = ANY($5))\n              AND (e.kind <> 'milestone' OR $6 OR e.calendar_id = ANY($7))\n              AND ($8::uuid IS NULL OR e.calendar_id = $8)\n            ORDER BY e.due_at, v.working_title, e.kind\n            LIMIT 2000",
+  "query": "SELECT e.kind AS \"kind!\", e.label AS \"label!\", e.video_id AS \"video_id!\",\n                  v.working_title, c.name AS calendar,\n                  to_char(e.due_at AT TIME ZONE $1, 'YYYY-MM-DD Dy') AS \"day!\",\n                  to_char(e.due_at AT TIME ZONE $1, 'HH24:MI') AS \"time!\",\n                  coalesce(to_char(e.done_at AT TIME ZONE $1, 'YYYY-MM-DD HH24:MI'), '') AS \"done!\"\n             FROM calendar_entries e\n             JOIN videos v ON v.pkid = e.video_id\n             JOIN series s ON s.pkid = v.series_id AND s.archived_at IS NULL\n             JOIN calendars c ON c.pkid = e.calendar_id AND c.archived_at IS NULL\n            WHERE e.due_at >= local_to_utc($2::date::timestamp, $1)\n              AND e.due_at <  local_to_utc(($2::date + $3::int)::timestamp, $1)\n              AND ($4 OR e.calendar_id = ANY($5))\n              AND (e.kind <> 'milestone' OR $6 OR e.calendar_id = ANY($7))\n              AND ($8::uuid IS NULL OR e.calendar_id = $8)\n              AND (e.kind <> 'appointment' OR $9 OR e.calendar_id = ANY($10))\n              AND (e.kind <> 'shoot_need' OR $11 OR e.calendar_id = ANY($12))\n            ORDER BY e.due_at, v.working_title, e.kind\n            LIMIT 2000",
   "describe": {
     "columns": [
       {
@@ -86,7 +86,11 @@
         "UuidArray",
         "Bool",
         "UuidArray",
-        "Uuid"
+        "Uuid",
+        "Bool",
+        "UuidArray",
+        "Bool",
+        "UuidArray"
       ]
     },
     "nullable": [
@@ -100,5 +104,5 @@
       null
     ]
   },
-  "hash": "10b7c0324668b925e690896625622eb8b2e10621e3884be0020649de6f494577"
+  "hash": "7f85f9849e661fea9e4e03783edd72dedb17cb9476ca4d3e60ded07018fc7d70"
 }

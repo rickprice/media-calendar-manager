@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO appointment_people (calendar_id, appointment_id, user_id, period,\n                                         appointment_live, employment)\n         SELECT a.calendar_id, a.pkid, u.pkid, a.period, a.is_live, u.employment\n           FROM appointments a, users u WHERE a.pkid = $1 AND u.pkid = $2\n         RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "appointment_people",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2a264b2f111f7d29ed316d3ec8ac8065fd254b67407797993bdd58d1511230fa"
+}
