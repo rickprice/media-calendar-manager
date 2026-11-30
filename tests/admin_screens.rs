@@ -693,12 +693,13 @@ async fn activity_shows_each_reader_only_their_rows(pool: PgPool) {
     assert!(page.body.contains("<td>groups.insert</td>"));
     assert!(!page.body.contains("<td>auth.login</td>"));
     assert!(page.body.contains("Ada"));
-    let page = admin.get("/activity?c=action").await;
+    // Newest first: the migrations' own rows (workflow seeds) come before these by id.
+    let page = admin.get("/activity?c=action&s=-occurred_at").await;
     assert!(page.body.contains("videos.update"));
 
     let mut aud = Browser::new(&pool).await;
     aud.sign_in("aud", GOOD_PASSWORD).await;
-    let page = aud.get("/activity?c=action").await;
+    let page = aud.get("/activity?c=action&s=-occurred_at").await;
     assert_eq!(page.status, StatusCode::OK);
     assert!(page.body.contains("groups.insert"));
     assert!(!page.body.contains("videos.update"));

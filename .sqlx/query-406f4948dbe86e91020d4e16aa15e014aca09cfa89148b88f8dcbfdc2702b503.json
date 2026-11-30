@@ -1,0 +1,90 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.pkid, t.from_state_id, t.to_state_id,\n                  coalesce(fu.label, fs.label) AS \"from_label!\",\n                  coalesce(tu.label, ts.label) AS \"to_label!\",\n                  t.label, t.sort_order\n             FROM workflow_transitions t\n             JOIN workflow_state_usage fu ON fu.workflow_id = t.workflow_id AND fu.state_id = t.from_state_id\n             JOIN workflow_states fs ON fs.pkid = t.from_state_id\n             JOIN workflow_state_usage tu ON tu.workflow_id = t.workflow_id AND tu.state_id = t.to_state_id\n             JOIN workflow_states ts ON ts.pkid = t.to_state_id\n            WHERE t.workflow_id = $1\n            ORDER BY fu.sort_order, t.sort_order",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "workflow_transitions",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "from_state_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "workflow_transitions",
+            "name": "from_state_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "to_state_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "workflow_transitions",
+            "name": "to_state_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "from_label!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "to_label!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "workflow_transitions",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "sort_order",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "workflow_transitions",
+            "name": "sort_order"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null,
+      true,
+      false
+    ]
+  },
+  "hash": "406f4948dbe86e91020d4e16aa15e014aca09cfa89148b88f8dcbfdc2702b503"
+}

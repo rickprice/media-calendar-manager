@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM workflow_subtype_usage\n                           WHERE workflow_id = $1 AND subtype = $2) AS \"tagged!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "tagged!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "253992496245a33de7b29961c1b47b16dbba6c994636c8f1a14811ecc28788c1"
+}

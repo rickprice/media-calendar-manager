@@ -1,0 +1,102 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.state_id, s.code, coalesce(u.label, s.label) AS \"label!\",\n                  u.label AS own_label, u.sort_order, u.is_initial, u.due_before,\n                  u.due_before::text AS due_before_text\n             FROM workflow_state_usage u JOIN workflow_states s ON s.pkid = u.state_id\n            WHERE u.workflow_id = $1\n            ORDER BY u.sort_order",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "state_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "workflow_state_usage",
+            "name": "state_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "code",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "workflow_states",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "label!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "own_label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "workflow_state_usage",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "sort_order",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "workflow_state_usage",
+            "name": "sort_order"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "is_initial",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "workflow_state_usage",
+            "name": "is_initial"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "due_before",
+        "type_info": "Interval",
+        "origin": {
+          "Table": {
+            "table": "workflow_state_usage",
+            "name": "due_before"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "due_before_text",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      true,
+      false,
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "f3006de04b08863d856e6a9daab26d8449b06e45270dde623d9c422c0259f570"
+}

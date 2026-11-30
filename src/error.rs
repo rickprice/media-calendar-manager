@@ -44,6 +44,18 @@ impl From<axum_login::Error<Backend>> for AppError {
     }
 }
 
+/// A workflow refusal reaching a handler unhandled is a bad request; screens that can say why
+/// catch `workflow::Error::Refused` first and show its message.
+impl From<workflow::Error> for AppError {
+    fn from(err: workflow::Error) -> Self {
+        match err {
+            workflow::Error::Database(err) => AppError::Database(err),
+            workflow::Error::NotFound => AppError::NotFound,
+            workflow::Error::Refused(_) => AppError::BadRequest,
+        }
+    }
+}
+
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         match self {
@@ -118,6 +130,16 @@ mod tests {
     fn axum_login_backend_error_converts_to_database_variant() {
         let err: AppError = axum_login::Error::<Backend>::Backend(sqlx::Error::RowNotFound).into();
         assert!(matches!(err, AppError::Database(_)));
+    }
+
+    #[test]
+    fn workflow_errors_convert_by_kind() {
+        let db: AppError = workflow::Error::Database(sqlx::Error::RowNotFound).into();
+        assert!(matches!(db, AppError::Database(_)));
+        let missing: AppError = workflow::Error::NotFound.into();
+        assert!(matches!(missing, AppError::NotFound));
+        let refused: AppError = workflow::Error::Refused("no".into()).into();
+        assert!(matches!(refused, AppError::BadRequest));
     }
 
     #[test]

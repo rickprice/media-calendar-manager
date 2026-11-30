@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO workflow_subtype_usage (workflow_id, workflow_kind, subtype)\n         VALUES ($1, $2, $3) ON CONFLICT (workflow_id, subtype) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a45ff3751d3cd6e7fd4f9d7a3556b0e390ec8109fbb95d238216c5c88228969e"
+}

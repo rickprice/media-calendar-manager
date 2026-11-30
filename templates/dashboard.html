@@ -19,6 +19,15 @@
     </ul>
     {% endif %}
 </article>
+{% if can_open_workflows %}
+<article>
+    <h2>Company-wide</h2>
+    <ul>
+        <li><a href="/workflows">Workflows</a>: the stages and steps videos, assets, gear and shoot needs follow</li>
+        <li><a href="/workflows/states">Workflow states</a>: the shared list stages are picked from</li>
+    </ul>
+</article>
+{% endif %}
 {% if is_admin || can_read_activity %}
 <article>
     <h2>{% if is_admin %}Admin{% else %}Audit{% endif %}</h2>

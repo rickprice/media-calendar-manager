@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO workflow_transitions (workflow_id, from_state_id, to_state_id, label, sort_order)\n         SELECT $2, from_state_id, to_state_id, label, sort_order\n           FROM workflow_transitions\n          WHERE workflow_id = $1 AND pkid IS DISTINCT FROM $4\n            AND from_state_id IS DISTINCT FROM $3 AND to_state_id IS DISTINCT FROM $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d2603401a4b51a357e24f8083f3c4df2685854e841caa5d25301692e1abb94c5"
+}

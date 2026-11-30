@@ -10,6 +10,7 @@ pub mod markdown;
 pub mod models;
 pub mod password;
 pub mod tz;
+pub mod workflows;
 
 use askama::Template;
 use axum::{response::Redirect, routing::get, Router};
@@ -33,6 +34,7 @@ struct DashboardTemplate {
     display_name: String,
     is_admin: bool,
     can_read_activity: bool,
+    can_open_workflows: bool,
     screens: Vec<&'static str>,
     csrf_token: String,
 }
@@ -64,6 +66,7 @@ pub async fn build_router(pool: sqlx::PgPool, secure_cookies: bool) -> Result<Ro
         .route("/dashboard", get(dashboard))
         .merge(auth::router())
         .merge(admin::router())
+        .merge(workflows::router())
         .route("/", get(root))
         .with_state(state)
         .layer(auth_layer);
@@ -85,6 +88,7 @@ async fn dashboard(
         can_read_activity: <admin::activity::Activity as crud::ListResource>::can_view(
             &signed_in.access,
         ),
+        can_open_workflows: workflows::allows(&signed_in.access, access::Permission::View),
         screens: signed_in
             .access
             .viewable_screens()

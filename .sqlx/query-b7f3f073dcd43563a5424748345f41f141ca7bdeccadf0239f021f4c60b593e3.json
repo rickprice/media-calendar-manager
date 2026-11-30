@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO workflow_transitions (workflow_id, from_state_id, to_state_id, label, sort_order)\n         SELECT $1, $2, $3, $4, coalesce(max(sort_order), 0) + 10\n           FROM workflow_transitions WHERE workflow_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b7f3f073dcd43563a5424748345f41f141ca7bdeccadf0239f021f4c60b593e3"
+}

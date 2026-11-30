@@ -1,0 +1,39 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (to_w.published_at IS NOT NULL AND to_w.archived_at IS NULL) AS \"offered!\",\n                  to_w.kind = from_w.kind AS \"same_kind!\",\n                  EXISTS (SELECT 1 FROM workflow_state_usage\n                           WHERE workflow_id = to_w.pkid AND state_id = $3) AS \"has_stage!\"\n             FROM workflows to_w, workflows from_w\n            WHERE to_w.pkid = $2 AND from_w.pkid = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "offered!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "same_kind!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "has_stage!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "5d838f1a90e88d0bafd6511db641ddbcc37b51eebbf1a7e5a2bbd07bc7c6d3e9"
+}

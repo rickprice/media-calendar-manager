@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE workflow_state_usage SET is_initial = FALSE\n              WHERE workflow_id = $1 AND is_initial AND state_id <> $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "33bb1aacbfd38faa45d59cf5727283ce9c058aafde2a4feb37de9871ea3632fb"
+}

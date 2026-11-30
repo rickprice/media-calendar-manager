@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO workflow_state_usage\n             (workflow_id, state_id, label, sort_order, is_initial, due_before)\n         SELECT $2, state_id, label, sort_order, is_initial, due_before\n           FROM workflow_state_usage\n          WHERE workflow_id = $1 AND state_id IS DISTINCT FROM $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ecd567441ab80fa32b3eabc3e47e523ea63596d843bb82ef7c43953b1d28f392"
+}

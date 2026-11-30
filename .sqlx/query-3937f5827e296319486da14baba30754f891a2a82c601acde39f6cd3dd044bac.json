@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM workflows\n                           WHERE kind = $1 AND lower(name) = lower($2)\n                             AND (published_at IS NOT NULL OR archived_at IS NULL)) AS \"taken!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "taken!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "3937f5827e296319486da14baba30754f891a2a82c601acde39f6cd3dd044bac"
+}

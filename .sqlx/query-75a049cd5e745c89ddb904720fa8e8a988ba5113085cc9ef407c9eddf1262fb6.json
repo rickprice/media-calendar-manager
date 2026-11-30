@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE workflows SET is_default = FALSE WHERE kind = $1 AND is_default AND pkid <> $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "75a049cd5e745c89ddb904720fa8e8a988ba5113085cc9ef407c9eddf1262fb6"
+}
