@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+
+{% block title %}My file folder{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+{% if let Some(notice) = notice %}<p role="status">{{ notice }}</p>{% endif %}
+<article>
+    <h1>Where the company files are on my computer</h1>
+    <p>Asset pages show each file's full path for you to copy into your own app or file
+       manager. Say where the company's file share is on this computer, and those paths start
+       there.</p>
+    {% if let Some(server_root) = server_root %}
+    <p>On the server it is <code>{{ server_root }}</code>. Leave this empty if it is at the
+       same place on your computer.</p>
+    {% else %}
+    <p>An admin hasn't set the file root yet, so files can't be opened through the app.</p>
+    {% endif %}
+    {% if let Some(error) = error %}<p role="alert"><strong>{{ error }}</strong></p>{% endif %}
+    <form method="post" action="/account/file-folder">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label for="f_folder">The share's folder on my computer</label>
+        <input type="text" id="f_folder" name="folder" value="{{ folder }}" maxlength="1000"
+               placeholder="Z:\Media or /Volumes/Media" {% if error.is_some() %}aria-invalid="true"{% endif %}>
+        <small>Such as <code>Z:\Media</code> on Windows or <code>/Volumes/Media</code> on a Mac.</small>
+        <button type="submit">Save</button>
+    </form>
+</article>
+{% endblock %}

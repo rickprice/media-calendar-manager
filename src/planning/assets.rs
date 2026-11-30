@@ -6,7 +6,12 @@
 use std::collections::HashMap;
 
 use askama::Template;
-use axum::{response::Response, routing::post, Router};
+use axum::{
+    extract::{Path, Request, State},
+    response::Response,
+    routing::{get, post},
+    Router,
+};
 use sqlx::{PgConnection, Postgres, QueryBuilder};
 use uuid::Uuid;
 
@@ -18,6 +23,7 @@ use super::{
 use crate::{
     access::{Access, Permission, Scope, Screen},
     admin::{INPUT_TIME, SHOW_TIME},
+    auth::SignedIn,
     crud::{
         form::{Choice, Field, FieldKind, FormView, Input},
         list::{Column, Kind, ListDef},
@@ -25,7 +31,7 @@ use crate::{
         ListResource, PageContext, Record, Resource,
     },
     error::{render, AppError},
-    AppState,
+    files, AppState,
 };
 
 pub struct Assets;
@@ -34,13 +40,36 @@ pub const KIND: workflow::Kind = workflow::Kind("asset");
 const SCREEN: Screen = Screen::Assets;
 
 pub fn routes() -> Router<AppState> {
-    Router::new().route(
-        &format!("{}/{{id}}/step", Assets::PATH),
-        post(steps::step::<Assets>),
-    )
+    Router::new()
+        .route(
+            &format!("{}/{{id}}/step", Assets::PATH),
+            post(steps::step::<Assets>),
+        )
+        .route(&format!("{}/{{id}}/file", Assets::PATH), get(open_file))
 }
 
-static COLUMNS: [Column; 9] = [
+/// Sends the asset's file from the file root, to anyone who can see the asset.
+async fn open_file(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    Path(id): Path<Uuid>,
+    request: Request,
+) -> Result<Response, AppError> {
+    let mut conn = state.pool.acquire().await?;
+    let scope = asset_scope(&mut conn, Some(id))
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if !signed_in.access.allows(SCREEN, Permission::View, scope) {
+        return Err(AppError::Forbidden);
+    }
+    let path = sqlx::query_scalar!("SELECT file_path FROM assets WHERE pkid = $1", id)
+        .fetch_one(&mut *conn)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    files::send(&mut conn, &path, request).await
+}
+
+static COLUMNS: [Column; 10] = [
     Column {
         key: "calendar",
         label: "Calendar",
@@ -84,6 +113,13 @@ static COLUMNS: [Column; 9] = [
         shown: true,
     },
     Column {
+        key: "file_path",
+        label: "File",
+        sql: "a.file_path",
+        kind: Kind::Text,
+        shown: false,
+    },
+    Column {
         key: "location",
         label: "Location",
         sql: "a.location",
@@ -120,7 +156,7 @@ static DEF: ListDef = ListDef {
     sort: &[("needed_at", false), ("name", false)],
 };
 
-static FIELDS: [Field; 9] = [
+static FIELDS: [Field; 10] = [
     Field {
         name: "calendar_id",
         label: "Calendar",
@@ -143,11 +179,19 @@ static FIELDS: [Field; 9] = [
         help: "Such as Intro music, or Episode 12 thumbnail.",
     },
     Field {
-        name: "location",
-        label: "Location (optional)",
+        name: "file_path",
+        label: "File (optional)",
         kind: FieldKind::Text(1000),
         required: false,
-        help: "A link or a path to the file. The app keeps no files.",
+        help: "Where it is in the company file root, such as Music/intro.wav. A full path \
+               inside the root is shortened for you. The asset's page links to it.",
+    },
+    Field {
+        name: "location",
+        label: "Other location (optional)",
+        kind: FieldKind::Text(1000),
+        required: false,
+        help: "A web link, or where else to find it.",
     },
     Field {
         name: "notes",
@@ -229,6 +273,11 @@ struct AssetPage {
     can_step: bool,
     can_archive: bool,
     your_zone: String,
+    /// The asset's file in the file root, opened through `/assets/{id}/file`.
+    file_path: Option<String>,
+    /// Its full path on the person's own computer (or the server's, if they haven't said),
+    /// for them to copy. None when no root is known.
+    copy_path: Option<String>,
     /// None when the person can't see the calendar's videos.
     uses: Option<Vec<UseRow>>,
 }
@@ -335,6 +384,7 @@ impl Resource for Assets {
     ) -> Result<Option<Record>, sqlx::Error> {
         let row = sqlx::query!(
             r#"SELECT name, calendar_id::text AS "calendar_id!", kind_id::text AS "kind_id!",
+                      coalesce(file_path, '') AS "file_path!",
                       coalesce(location, '') AS "location!", notes,
                       coalesce(license_source, '') AS "license_source!",
                       coalesce(license_terms, '') AS "license_terms!",
@@ -353,6 +403,7 @@ impl Resource for Assets {
                 ("calendar_id".into(), r.calendar_id),
                 ("kind_id".into(), r.kind_id),
                 ("name".into(), r.name),
+                ("file_path".into(), r.file_path),
                 ("location".into(), r.location),
                 ("notes".into(), r.notes),
                 ("license_source".into(), r.license_source),
@@ -364,13 +415,14 @@ impl Resource for Assets {
     }
 
     async fn insert(conn: &mut PgConnection, input: &Input) -> Result<Uuid, sqlx::Error> {
+        let file_path = file_path(&mut *conn, input).await?;
         let at = workflow::start(&mut *conn, &KIND, input.id("workflow_id"), None)
             .await
             .map_err(database_error)?;
         sqlx::query_scalar!(
             "INSERT INTO assets (calendar_id, kind_id, name, workflow_id, state_id, location, notes,
-                                 license_source, license_terms, license_expires_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                                 license_source, license_terms, license_expires_at, file_path)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
              RETURNING pkid",
             input.id("calendar_id"),
             input.id("kind_id"),
@@ -382,6 +434,7 @@ impl Resource for Assets {
             input.opt_text("license_source"),
             input.opt_text("license_terms"),
             input.time("license_expires_at"),
+            file_path,
         )
         .fetch_one(conn)
         .await
@@ -390,11 +443,12 @@ impl Resource for Assets {
     /// The calendar stays as it is: the access check was made there, and every use of the
     /// asset is on that calendar.
     async fn update(conn: &mut PgConnection, id: Uuid, input: &Input) -> Result<(), sqlx::Error> {
+        let file_path = file_path(&mut *conn, input).await?;
         sqlx::query!(
             "UPDATE assets
                 SET kind_id = $2, name = $3, location = $4, notes = $5, license_source = $6,
                     license_terms = $7, license_expires_at = $8,
-                    workflow_id = coalesce($9, workflow_id)
+                    workflow_id = coalesce($9, workflow_id), file_path = $10
               WHERE pkid = $1 AND archived_at IS NULL",
             id,
             input.id("kind_id"),
@@ -405,6 +459,7 @@ impl Resource for Assets {
             input.opt_text("license_terms"),
             input.time("license_expires_at"),
             input.id("workflow_id"),
+            file_path,
         )
         .execute(conn)
         .await?;
@@ -428,6 +483,10 @@ impl Resource for Assets {
                 "Licence terms and an expiry need the source the licence is from."
             }
             "assets_location_ok" | "assets_license_source_ok" => "Leave it empty or fill it in.",
+            "assets_file_path_ok" => {
+                "Give a path inside the file root, such as Music/intro.wav: no leading /, \
+                 and no . or .. parts."
+            }
             _ => return None,
         })
     }
@@ -466,7 +525,7 @@ impl Resource for Assets {
         let mut conn = ctx.pool.acquire().await?;
         let zone = ctx.signed_in.user.time_zone.as_str();
         let a = sqlx::query!(
-            "SELECT a.calendar_id, c.name AS calendar, a.workflow_id, a.state_id
+            "SELECT a.calendar_id, c.name AS calendar, a.workflow_id, a.state_id, a.file_path
                FROM assets a JOIN calendars c ON c.pkid = a.calendar_id
               WHERE a.pkid = $1",
             ctx.id
@@ -526,6 +585,12 @@ impl Resource for Assets {
         } else {
             None
         };
+        let copy_path = match &a.file_path {
+            Some(path) => files::local_root(&mut conn, ctx.signed_in.user.pkid)
+                .await?
+                .map(|root| files::local_path(&root, path)),
+            None => None,
+        };
         let stage = steps::stage_view(
             &mut conn,
             &workflow::At {
@@ -547,9 +612,20 @@ impl Resource for Assets {
             can_step: access.allows(SCREEN, Permission::Modify, scope),
             can_archive: access.allows(SCREEN, Permission::Delete, scope),
             your_zone: zone.to_string(),
+            copy_path,
+            file_path: a.file_path,
             uses,
         })
     }
+}
+
+/// The typed file path, made relative to the file root where it can be.
+async fn file_path(conn: &mut PgConnection, input: &Input) -> Result<Option<String>, sqlx::Error> {
+    let root = files::root(conn).await?;
+    Ok(files::tidy(
+        input.opt_text("file_path"),
+        root.as_ref().map(|r| r.path.as_str()),
+    ))
 }
 
 impl Stepped for Assets {

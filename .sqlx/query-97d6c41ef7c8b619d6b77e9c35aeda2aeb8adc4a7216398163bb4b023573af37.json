@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.calendar_id, c.name AS calendar, a.workflow_id, a.state_id\n               FROM assets a JOIN calendars c ON c.pkid = a.calendar_id\n              WHERE a.pkid = $1",
+  "query": "SELECT a.calendar_id, c.name AS calendar, a.workflow_id, a.state_id, a.file_path\n               FROM assets a JOIN calendars c ON c.pkid = a.calendar_id\n              WHERE a.pkid = $1",
   "describe": {
     "columns": [
       {
@@ -46,6 +46,17 @@
             "name": "state_id"
           }
         }
+      },
+      {
+        "ordinal": 4,
+        "name": "file_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "assets",
+            "name": "file_path"
+          }
+        }
       }
     ],
     "parameters": {
@@ -57,8 +68,9 @@
       false,
       false,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "07f6833dedf53b73257700a7d71e1faaa2787a513309d75690be6b8fcd886b19"
+  "hash": "97d6c41ef7c8b619d6b77e9c35aeda2aeb8adc4a7216398163bb4b023573af37"
 }

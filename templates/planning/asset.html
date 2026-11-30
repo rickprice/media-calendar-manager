@@ -13,6 +13,18 @@
 <article>
     <h1>{{ title }}</h1>
     <p>{{ calendar }}'s asset library</p>
+    {% if let Some(file_path) = file_path %}
+    <p><strong>File:</strong> {{ file_path }}</p>
+    <div role="group">
+        <a href="{{ path }}/{{ id }}/file" target="_blank" rel="noopener" role="button">Open</a>
+        {% if let Some(copy_path) = copy_path %}
+        <input type="text" readonly value="{{ copy_path }}" aria-label="Full path to copy">
+        {% endif %}
+    </div>
+    <small>Open shows it in the browser, or downloads a copy for your own app. To work on the file
+        itself, copy the path into your app or file manager. <a href="/account/file-folder">Where is
+        the share on my computer?</a></small>
+    {% endif %}
     {% include "planning/steps.html" %}
 </article>
 

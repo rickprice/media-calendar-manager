@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE app_settings SET file_root = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ff97e62daac398cc4c83a04b1ed6fdae73624bcb4876f8285ba0fb3e692aa63e"
+}

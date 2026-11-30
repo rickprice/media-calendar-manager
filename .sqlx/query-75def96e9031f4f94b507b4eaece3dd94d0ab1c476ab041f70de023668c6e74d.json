@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT i.asset_tag, m.name AS model, k.label AS kind, i.workflow_id, i.state_id,\n                      coalesce(w.holders, '') AS \"holders!\", coalesce(w.location, '') AS \"location!\"\n                 FROM equipment_items i\n                 JOIN equipment_models m ON m.pkid = i.model_id\n                 JOIN equipment_kinds k ON k.pkid = m.kind_id\n                 LEFT JOIN equipment_whereabouts w ON w.item_id = i.pkid\n                WHERE i.pkid = $1",
+  "query": "SELECT i.asset_tag, m.name AS model, k.label AS kind, i.workflow_id, i.state_id,\n                      m.pkid AS model_id, m.thumbnail_path IS NOT NULL AS \"has_thumbnail!\",\n                      coalesce(w.holders, '') AS \"holders!\", coalesce(w.location, '') AS \"location!\"\n                 FROM equipment_items i\n                 JOIN equipment_models m ON m.pkid = i.model_id\n                 JOIN equipment_kinds k ON k.pkid = m.kind_id\n                 LEFT JOIN equipment_whereabouts w ON w.item_id = i.pkid\n                WHERE i.pkid = $1",
   "describe": {
     "columns": [
       {
@@ -60,12 +60,29 @@
       },
       {
         "ordinal": 5,
+        "name": "model_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "equipment_models",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "has_thumbnail!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
         "name": "holders!",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 6,
+        "ordinal": 8,
         "name": "location!",
         "type_info": "Text",
         "origin": "Expression"
@@ -82,9 +99,11 @@
       false,
       false,
       false,
+      false,
+      null,
       null,
       null
     ]
   },
-  "hash": "12ada96a60fd1b5ae157b62acc855eda3189d01d850045235267fb704e73a81c"
+  "hash": "75def96e9031f4f94b507b4eaece3dd94d0ab1c476ab041f70de023668c6e74d"
 }

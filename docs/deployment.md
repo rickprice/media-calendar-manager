@@ -15,7 +15,14 @@ use NixOS, but the steps are the same anywhere: Postgres, one binary, and its en
   | --- | --- | --- |
   | `DATABASE_URL` | yes | e.g. `postgres:///media_calendar?host=/run/postgresql` (Unix socket, peer auth) |
   | `TLS_CERT_PATH`, `TLS_KEY_PATH` | no | PEM files. With both set the app serves HTTPS on port 443; without them, plain HTTP on port 3000 (put a TLS proxy such as Caddy or nginx in front). |
+  | `FILE_ROOT` | no | The folder where the company's media share is mounted on the server, e.g. `/mnt/media`. Asset files and equipment thumbnails are paths inside it. When set it wins over the root an admin saves under Admin > Settings. |
   | `RUST_LOG` | no | Log level, e.g. `info` |
+
+**The media share** (optional): mount the NAS read-only on the server (on NixOS, a
+`fileSystems."/mnt/media"` entry) and point the file root at it, with `FILE_ROOT` or on the
+settings page. The app reads files from it to send them to people who may see them, and
+never writes there. Each person can say where the same share is on their own computer
+(Dashboard > My file folder), so the full paths the app shows them to copy work there.
 
 On start the app applies any migrations the database doesn't have yet (each in its own
 transaction, so a failed one leaves the database as it was), then creates its session table
