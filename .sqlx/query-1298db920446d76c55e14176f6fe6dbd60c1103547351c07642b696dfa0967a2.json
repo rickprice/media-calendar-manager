@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE segment_templates\n                SET name = $2, kind_id = $3, title = $4, planned_seconds = $5, project_url = $6,\n                    script = $7\n              WHERE pkid = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Text",
+        "Int4",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1298db920446d76c55e14176f6fe6dbd60c1103547351c07642b696dfa0967a2"
+}

@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT calendar_id, video_template_id, default_slots, description\n               FROM series_templates WHERE pkid = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "calendar_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "series_templates",
+            "name": "calendar_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "video_template_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "series_templates",
+            "name": "video_template_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "default_slots",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "series_templates",
+            "name": "default_slots"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "series_templates",
+            "name": "description"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "d0577f44c78bbbd6e66fdbb5d42ad9c8fabb28b0481686d575277d852b877710"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO publication_templates (calendar_id, video_template_id, channel_id,\n                                            visibility_id, is_premiere, title, description, tags)\n         SELECT p.calendar_id, $2, p.channel_id, p.visibility_id, p.is_premiere, p.title,\n                p.description, p.tags\n           FROM publications p\n           JOIN workflow_states ws ON ws.pkid = p.state_id\n          WHERE p.video_id = $1 AND p.archived_at IS NULL\n            AND ws.code NOT IN ('not_needed', 'removed')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cdfea4a1b8e9b238da38ca1a1e66040c8325d061e544b3a0cccd8f3c8df7da41"
+}

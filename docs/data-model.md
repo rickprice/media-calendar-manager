@@ -802,30 +802,37 @@ CREATE TABLE series (
 );
 CREATE UNIQUE INDEX ON series (calendar_id, lower(title)) WHERE archived_at IS NULL;   -- no twin series
 
--- A series' rhythm: a cycle (a week, two weeks, a month) and one or more release times inside it,
--- so 'Tuesdays and Thursdays at 10:00' is a 7-day cycle starting Monday 00:00 with times at
--- '1 day 10:00' and '3 days 10:00'. A series with no row here has no rhythm (e.g. 'One-offs').
--- Used only when the app lays out slots; each slot is then an ordinary video row of its own.
+-- A series' rhythm: a cycle (a week, two weeks, a month) and one or more release times inside it.
+-- Every cycle counts from one fixed clock time, Monday 1 January 2001 00:00 on the primary
+-- channel's clock, so 'Tuesdays and Thursdays at 10:00' is a 7-day cycle with times at
+-- '1 day 10:00' and '3 days 10:00', and a cadence has no stored moment that could drift with
+-- daylight saving or a change of zone. A series with no live row here has no rhythm (e.g.
+-- 'One-offs'). Changing the cadence archives the old row and adds a new one; slots already laid
+-- out never move. Used only when the app lays out slots; each slot is an ordinary video row.
 CREATE TABLE series_cadences (
     pkid         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    series_id    UUID NOT NULL UNIQUE REFERENCES series(pkid),   -- at most one per series
+    calendar_id  UUID NOT NULL REFERENCES calendars(pkid),
+    series_id    UUID NOT NULL,
     cycle        INTERVAL NOT NULL CHECK (cycle > INTERVAL '0'), -- '7 days', '14 days', '1 month'
-    starts_at    TIMESTAMPTZ NOT NULL,     -- start of the first cycle, e.g. a Monday 00:00;
-                                           -- cycles follow the primary channel's clock, so 10:00
-                                           -- stays 10:00 across daylight saving
-    UNIQUE (pkid, cycle)
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    archived_at  TIMESTAMPTZ,
+    UNIQUE (pkid, calendar_id, cycle),
+    FOREIGN KEY (series_id, calendar_id) REFERENCES series (pkid, calendar_id)
 );
+CREATE UNIQUE INDEX ON series_cadences (series_id) WHERE archived_at IS NULL;  -- one live cadence
 
 CREATE TABLE cadence_times (
     pkid            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    cadence_id      UUID NOT NULL REFERENCES series_cadences(pkid),
+    calendar_id     UUID NOT NULL REFERENCES calendars(pkid),
+    cadence_id      UUID NOT NULL,
     cycle           INTERVAL NOT NULL,     -- copy of the cadence's cycle, kept equal by the key below
     offset_in_cycle INTERVAL NOT NULL CHECK (offset_in_cycle >= INTERVAL '0'),  -- '1 day 10:00'
-    archived_at     TIMESTAMPTZ,
-    FOREIGN KEY (cadence_id, cycle) REFERENCES series_cadences (pkid, cycle) ON UPDATE CASCADE,
-    CHECK (offset_in_cycle < cycle)        -- every release time falls inside its cycle
+    CHECK (offset_in_cycle < cycle),       -- every release time falls inside its cycle
+    CHECK ((extract(year FROM cycle) = 0 AND extract(month FROM cycle) = 0)
+           OR offset_in_cycle < INTERVAL '28 days'),   -- monthly: days 1 to 28, so every month has it
+    FOREIGN KEY (cadence_id, calendar_id, cycle) REFERENCES series_cadences (pkid, calendar_id, cycle)
 );
-CREATE UNIQUE INDEX ON cadence_times (cadence_id, offset_in_cycle) WHERE archived_at IS NULL;
+CREATE UNIQUE INDEX ON cadence_times (cadence_id, offset_in_cycle);
 
 CREATE TABLE videos (
     pkid              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -2308,34 +2315,32 @@ A series can have a **cadence**: a cycle, such as a week, two weeks or a month, 
 After that the slots are just rows. Moving one episode's release moves only that episode and everything tied to it; the screen also offers "move this and every later episode" for when the whole run slips (guess). Changing the cadence never rewrites existing slots; it only sets the dates of slots added later. A series template carries a default number of slots; the wizard asks for the cadence.
 
 ```sql
--- Lays out clock times on the primary channel (cycle start in its zone, plus whole cycles and offsets),
--- so 10:00 stays 10:00 when the clocks change. Adds $4 slots to series $1, using format $2 and workflow $5
--- (both from the chosen video template), at the first release times on or after $3.
-INSERT INTO videos (calendar_id, series_id, episode_number, working_title,
-                    format_id, workflow_id, state_id, release_local, primary_channel_id)
-SELECT s.calendar_id, s.pkid, x.n, 'Episode ' || x.n, $2, $5,
-       (SELECT state_id FROM workflow_state_usage WHERE workflow_id = $5 AND is_initial),
-       x.release_local, s.primary_channel_id
+-- The start of the cycle holding clock time `at`, counted from Monday 1 January 2001 00:00.
+CREATE FUNCTION cadence_cycle_start(at TIMESTAMP, cycle INTERVAL) RETURNS TIMESTAMP ...;
+
+-- The first $4 release times at or after the clock time $3: each cycle's start plus each offset.
+CREATE FUNCTION cadence_slots(cycle INTERVAL, offsets INTERVAL[], from_local TIMESTAMP, how_many INT)
+RETURNS SETOF TIMESTAMP LANGUAGE sql IMMUTABLE AS $$
+    SELECT r FROM (SELECT DISTINCT cadence_cycle_start(from_local, cycle) + k * cycle + o AS r
+                     FROM generate_series(0, how_many) k CROSS JOIN unnest(offsets) o) x
+     WHERE r >= from_local ORDER BY r LIMIT how_many
+$$;
+
+-- Adds $4 slots to series $1 from template $2, numbered on from its highest live episode.
+INSERT INTO videos (calendar_id, series_id, primary_channel_id, episode_number, working_title,
+                    release_local, format_id, workflow_id, state_id, brief, script)
+SELECT s.calendar_id, s.pkid, s.primary_channel_id, e.top + slot.n, 'Episode ' || (e.top + slot.n),
+       slot.release_local, t.format_id, t.workflow_id, <first stage>, t.brief, t.script
   FROM series s
-  JOIN channels lc   ON lc.pkid = s.primary_channel_id
-  JOIN time_zones tz ON tz.pkid = lc.time_zone_id
-  CROSS JOIN LATERAL (
-      SELECT f.release_local,
-             COALESCE((SELECT max(episode_number) FROM videos WHERE series_id = s.pkid), 0)
-               + row_number() OVER (ORDER BY f.release_local) AS n
-        FROM (SELECT (c.starts_at AT TIME ZONE tz.code) + k * c.cycle + t.offset_in_cycle
-                     AS release_local
-                FROM series_cadences c
-                JOIN cadence_times t ON t.cadence_id = c.pkid AND t.archived_at IS NULL
-                CROSS JOIN LATERAL (SELECT greatest(0, floor(extract(epoch FROM $3 - (c.starts_at AT TIME ZONE tz.code))
-                                       / extract(epoch FROM c.cycle))::int - 1) AS k0) z
-                CROSS JOIN LATERAL generate_series(z.k0, z.k0 + $4 + 1) AS k
-               WHERE c.series_id = s.pkid) f
-       WHERE f.release_local >= $3
-       ORDER BY f.release_local
-       LIMIT $4) x
+  JOIN video_templates t ON t.pkid = $2 AND t.calendar_id = s.calendar_id
+ CROSS JOIN (SELECT coalesce(max(episode_number), 0) AS top FROM videos
+              WHERE series_id = $1 AND archived_at IS NULL) e
+ CROSS JOIN (SELECT r AS release_local, row_number() OVER (ORDER BY r) AS n
+               FROM <the live cadence> c, cadence_slots(c.cycle, c.offsets, $3, $4) r) slot
  WHERE s.pkid = $1;
 ```
+
+The wizard asks for release times as example clock times on the primary channel ("2027-01-05 10:00" in a 7-day cycle is every Tuesday at 10:00; in a monthly cycle it is the 5th), and the app stores each one's place in its cycle.
 
 New series are made with a wizard: pick a series template or start blank, name the series, choose the video template its episodes start from, set the cadence, the first release date and the number of slots, then review the laid-out dates and confirm. On confirm, one transaction creates the series and every slot video, copying each slot's segments, asset links, milestones and publications from the chosen video template. That copy happens once, at creation; later edits to the template do not change the episodes, and more slots added later go through the same step.
 

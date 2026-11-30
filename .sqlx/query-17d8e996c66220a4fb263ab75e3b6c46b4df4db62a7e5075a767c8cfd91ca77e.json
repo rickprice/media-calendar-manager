@@ -1,0 +1,56 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.name || ' in ' || g.name AS \"heading!\",\n                      x.segment_template_id::text AS \"segment!\", x.asset_id::text AS \"asset!\",\n                      x.needed_before::text AS \"needed_before!\", x.notes\n                 FROM segment_template_assets x\n                 JOIN segment_templates g ON g.pkid = x.segment_template_id\n                 JOIN assets a ON a.pkid = x.asset_id\n                WHERE x.pkid = $1 AND x.archived_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "heading!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "segment!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "asset!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "needed_before!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "notes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "segment_template_assets",
+            "name": "notes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      false
+    ]
+  },
+  "hash": "17d8e996c66220a4fb263ab75e3b6c46b4df4db62a7e5075a767c8cfd91ca77e"
+}

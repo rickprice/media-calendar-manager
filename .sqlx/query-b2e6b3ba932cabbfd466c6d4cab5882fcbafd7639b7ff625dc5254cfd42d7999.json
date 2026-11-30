@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO video_template_kits (calendar_id, video_template_id, package_template_id)\n             SELECT t.calendar_id, t.pkid, $2 FROM video_templates t WHERE t.pkid = $1\n             RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "video_template_kits",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b2e6b3ba932cabbfd466c6d4cab5882fcbafd7639b7ff625dc5254cfd42d7999"
+}

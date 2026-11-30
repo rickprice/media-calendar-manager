@@ -18,6 +18,7 @@ pub mod publications;
 pub mod segments;
 pub mod series;
 pub mod steps;
+pub mod video_kits;
 pub mod videos;
 
 use axum::Router;
@@ -38,6 +39,7 @@ pub fn router() -> Router<AppState> {
         .merge(crud::resource_routes::<segments::Segments>())
         .merge(segments::routes())
         .merge(crud::resource_routes::<milestones::Milestones>())
+        .merge(crud::resource_routes::<video_kits::VideoKits>())
         .merge(crud::resource_routes::<assets::Assets>())
         .merge(assets::routes())
         .merge(crud::resource_routes::<asset_uses::VideoAssets>())

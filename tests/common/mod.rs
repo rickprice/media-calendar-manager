@@ -772,3 +772,43 @@ pub async fn pack(conn: &mut PgConnection, package: Uuid, item: Uuid) -> Result<
     .fetch_one(conn)
     .await
 }
+
+// ===== Templates (stage 8) =====
+
+/// A video template on `calendar` with the long-form format and the default video workflow.
+pub async fn add_video_template(conn: &mut PgConnection, calendar: Uuid, name: &str) -> Uuid {
+    sqlx::query_scalar!(
+        "INSERT INTO video_templates (calendar_id, name, format_id, workflow_id, brief)
+         SELECT $1, $2, (SELECT pkid FROM video_formats WHERE code = 'long_form'), w.pkid,
+                'The usual brief'
+           FROM workflows w WHERE w.kind = 'video' AND w.is_default
+         RETURNING pkid",
+        calendar,
+        name
+    )
+    .fetch_one(conn)
+    .await
+    .unwrap()
+}
+
+/// A library segment on `calendar` titled `title`, of kind `kind` ('intro', 'main').
+pub async fn add_segment_template(
+    conn: &mut PgConnection,
+    calendar: Uuid,
+    name: &str,
+    title: &str,
+    kind: &str,
+) -> Uuid {
+    sqlx::query_scalar!(
+        "INSERT INTO segment_templates (calendar_id, name, kind_id, title, planned_seconds)
+         VALUES ($1, $2, (SELECT pkid FROM segment_kinds WHERE code = $4), $3, 30)
+         RETURNING pkid",
+        calendar,
+        name,
+        title,
+        kind
+    )
+    .fetch_one(conn)
+    .await
+    .unwrap()
+}

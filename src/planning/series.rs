@@ -20,6 +20,7 @@ use crate::{
         ListResource, PageContext, Record, Resource,
     },
     error::{render, AppError},
+    library::wizard::{cadence_view, slot_template_choices, CadenceView},
 };
 
 pub struct Series;
@@ -147,6 +148,10 @@ struct SeriesPage {
     time_zone: String,
     episodes: Vec<EpisodeRow>,
     can_see_videos: bool,
+    cadence: Option<CadenceView>,
+    can_set_cadence: bool,
+    /// The video templates new slots can start from, when the person may add them.
+    slot_templates: Option<Vec<Choice>>,
 }
 
 impl Resource for Series {
@@ -372,6 +377,16 @@ impl Resource for Series {
         } else {
             Vec::new()
         };
+        let cadence = cadence_view(&mut conn, ctx.id).await?;
+        let slot_templates = match scope {
+            Scope::Calendar(calendar_id)
+                if access.allows(Screen::Videos, Permission::Insert, scope)
+                    && access.allows(Screen::Templates, Permission::View, scope) =>
+            {
+                Some(slot_template_choices(&mut conn, calendar_id).await?)
+            }
+            _ => None,
+        };
         render(SeriesPage {
             title: ctx.record.title,
             path: Self::PATH,
@@ -384,6 +399,9 @@ impl Resource for Series {
             time_zone,
             episodes,
             can_see_videos,
+            cadence,
+            can_set_cadence: access.allows(SCREEN, Permission::Modify, scope),
+            slot_templates,
         })
     }
 }

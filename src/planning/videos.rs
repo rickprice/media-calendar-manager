@@ -275,6 +275,11 @@ struct SegmentRow {
     planned_seconds: String,
 }
 
+struct KitRow {
+    pkid: Uuid,
+    name: String,
+}
+
 struct MilestoneRow {
     pkid: Uuid,
     name: String,
@@ -310,6 +315,8 @@ struct VideoPage {
     milestones: Option<Vec<MilestoneRow>>,
     /// None when the person can't see the calendar's appointments.
     appointments: Option<Vec<AppointmentRow>>,
+    kits: Vec<KitRow>,
+    can_save_template: bool,
 }
 
 impl Resource for Videos {
@@ -746,6 +753,21 @@ impl Resource for Videos {
         } else {
             None
         };
+        let kits = sqlx::query!(
+            "SELECT x.pkid, p.name FROM video_kits x
+               JOIN package_templates p ON p.pkid = x.package_template_id
+              WHERE x.video_id = $1 AND x.archived_at IS NULL AND p.archived_at IS NULL
+              ORDER BY lower(p.name)",
+            ctx.id
+        )
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .map(|r| KitRow {
+            pkid: r.pkid,
+            name: r.name,
+        })
+        .collect();
         let stage = steps::stage_view(
             &mut conn,
             &workflow::At {
@@ -779,6 +801,8 @@ impl Resource for Videos {
             segments,
             milestones,
             appointments,
+            kits,
+            can_save_template: access.allows(Screen::Templates, Permission::Insert, scope),
         })
     }
 }

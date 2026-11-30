@@ -159,6 +159,40 @@
 </article>
 {% endif %}
 
+<article>
+    <h2>Kits</h2>
+    {% if kits.is_empty() %}<p>No kit lists yet.</p>{% else %}
+    <ul>{% for k in kits %}<li><a href="/video-kits/{{ k.pkid }}">{{ k.name }}</a></li>{% endfor %}</ul>
+    {% endif %}
+    <p><a href="/video-kits/new">Add a kit list</a></p>
+</article>
+
+{% if can_step %}
+<article>
+    <h2>Move this and every later episode</h2>
+    <form method="post" action="{{ path }}/{{ id }}/shift-later">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label for="sh_by">By *</label>
+        <input id="sh_by" name="by" required maxlength="100" placeholder="7 days">
+        <small>For when the whole run slips: moves this video and every later one in {{ series }} by the same time on the primary channel's clock. -2 days moves them earlier.</small>
+        <button type="submit" class="secondary">Move them</button>
+    </form>
+</article>
+{% endif %}
+
+{% if can_save_template %}
+<article>
+    <h2>Save as template</h2>
+    <form method="post" action="{{ path }}/{{ id }}/save-as-template">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label for="st_name">Template name *</label>
+        <input id="st_name" name="name" required maxlength="200">
+        <small>Copies its format, workflow, brief, script, rundown (each segment joins the library), assets, milestones, kits and the channels it goes out on. Dates are kept as offsets from the release.</small>
+        <button type="submit" class="secondary">Save as template</button>
+    </form>
+</article>
+{% endif %}
+
 {% if can_archive %}
 <form method="post" action="{{ path }}/{{ id }}/archive">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

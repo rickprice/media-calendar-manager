@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO video_template_segments (calendar_id, video_template_id,\n                                                  segment_template_id, position)\n             SELECT t.calendar_id, t.pkid, $2, $3 FROM video_templates t WHERE t.pkid = $1\n             RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "video_template_segments",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ae3c041969f6022e5d78c16c6e962c19f050c208efdbfa082f60acf36957fb1d"
+}

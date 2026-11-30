@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.name || ' #' || x.position || ': ' || g.name AS \"heading!\",\n                      x.video_template_id::text AS \"template!\",\n                      x.segment_template_id::text AS \"segment!\", x.position::text AS \"position!\"\n                 FROM video_template_segments x\n                 JOIN video_templates t ON t.pkid = x.video_template_id\n                 JOIN segment_templates g ON g.pkid = x.segment_template_id\n                WHERE x.pkid = $1 AND x.archived_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "heading!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "template!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "segment!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "position!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "996652736b623a628b6328d7bc401e00b8a45569cb5d9cb0d8283071ad29a49e"
+}

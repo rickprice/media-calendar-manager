@@ -1,0 +1,82 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.name || ' on ' || ch.name AS \"heading!\",\n                      x.video_template_id::text AS \"template!\", x.channel_id::text AS \"channel!\",\n                      x.visibility_id::text AS \"visibility!\", x.is_premiere,\n                      coalesce(x.title, '') AS \"title!\", x.description,\n                      array_to_string(x.tags, ', ') AS \"tags!\"\n                 FROM publication_templates x\n                 JOIN video_templates t ON t.pkid = x.video_template_id\n                 JOIN channels ch ON ch.pkid = x.channel_id\n                WHERE x.pkid = $1 AND x.archived_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "heading!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "template!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "channel!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "visibility!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "is_premiere",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "publication_templates",
+            "name": "is_premiere"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "title!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "publication_templates",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "tags!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      false,
+      null,
+      false,
+      null
+    ]
+  },
+  "hash": "88be01af29957a519464496c769d8513074aed3fc4aa8279339937085cb6df51"
+}

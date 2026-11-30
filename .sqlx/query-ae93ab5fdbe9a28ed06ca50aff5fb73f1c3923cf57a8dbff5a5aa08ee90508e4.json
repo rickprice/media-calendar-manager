@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO segments (calendar_id, video_id, position, title, kind_id,\n                                   planned_seconds, project_url, workflow_id, state_id, script)\n             SELECT g.calendar_id, v.pkid,\n                    coalesce((SELECT max(position) FROM segments\n                               WHERE video_id = v.pkid AND archived_at IS NULL), 0) + 1,\n                    g.title, g.kind_id, g.planned_seconds, g.project_url, $3, $4, g.script\n               FROM segment_templates g, videos v\n              WHERE g.pkid = $1 AND v.pkid = $2 AND v.archived_at IS NULL\n             RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "segments",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ae93ab5fdbe9a28ed06ca50aff5fb73f1c3923cf57a8dbff5a5aa08ee90508e4"
+}

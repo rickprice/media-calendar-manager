@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH c AS (\n               SELECT c.cycle, array_agg(t.offset_in_cycle) AS offsets\n                 FROM series_cadences c\n                 JOIN cadence_times t ON t.cadence_id = c.pkid\n                WHERE c.series_id = $1 AND c.archived_at IS NULL\n                GROUP BY c.pkid, c.cycle),\n           slot AS (\n               SELECT r AS release_local, row_number() OVER (ORDER BY r)::int AS n\n                 FROM c CROSS JOIN cadence_slots(c.cycle, c.offsets, $3, $4) r)\n           INSERT INTO videos (calendar_id, series_id, primary_channel_id, episode_number,\n                               working_title, release_local, format_id, workflow_id, state_id,\n                               brief, script)\n           SELECT s.calendar_id, s.pkid, s.primary_channel_id, e.top + slot.n,\n                  'Episode ' || (e.top + slot.n), slot.release_local, t.format_id, $5, $6,\n                  t.brief, t.script\n             FROM series s\n             JOIN video_templates t ON t.pkid = $2 AND t.calendar_id = s.calendar_id\n            CROSS JOIN (SELECT coalesce(max(episode_number), 0) AS top FROM videos\n                         WHERE series_id = $1 AND archived_at IS NULL) e\n            CROSS JOIN slot\n            WHERE s.pkid = $1 AND s.archived_at IS NULL\n            ORDER BY slot.n\n           RETURNING pkid, release_local",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "release_local",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "release_local"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamp",
+        "Int4",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "b5f609f653b1ee80b977f1a81563e1631cb79645231890255737916565137ebb"
+}

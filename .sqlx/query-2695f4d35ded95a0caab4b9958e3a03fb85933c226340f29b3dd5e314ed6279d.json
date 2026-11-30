@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO series_cadences (calendar_id, series_id, cycle)\n         SELECT calendar_id, pkid, $2::text::interval FROM series WHERE pkid = $1\n         RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "series_cadences",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2695f4d35ded95a0caab4b9958e3a03fb85933c226340f29b3dd5e314ed6279d"
+}

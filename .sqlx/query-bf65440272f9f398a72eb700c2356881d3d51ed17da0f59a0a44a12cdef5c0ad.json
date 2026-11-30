@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) = count(DISTINCT o) AS \"distinct!\",\n                  coalesce(bool_and((extract(year FROM c) = 0 AND extract(month FROM c) = 0)\n                                    OR o < INTERVAL '28 days'), TRUE) AS \"monthly_ok!\"\n             FROM (SELECT $1::text::interval AS c) i\n            CROSS JOIN LATERAL (SELECT t - cadence_cycle_start(t, i.c) AS o\n                                  FROM unnest($2::timestamp[]) t) x",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "distinct!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "monthly_ok!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TimestampArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "bf65440272f9f398a72eb700c2356881d3d51ed17da0f59a0a44a12cdef5c0ad"
+}

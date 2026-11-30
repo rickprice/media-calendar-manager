@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO cadence_times (calendar_id, cadence_id, cycle, offset_in_cycle)\n         SELECT DISTINCT c.calendar_id, c.pkid, c.cycle, t - cadence_cycle_start(t, c.cycle)\n           FROM series_cadences c CROSS JOIN unnest($2::timestamp[]) t\n          WHERE c.pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TimestampArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bf6d3e2601f197b919ce875c7d4a1afc6894864b701f125971dad8a26cc7f157"
+}

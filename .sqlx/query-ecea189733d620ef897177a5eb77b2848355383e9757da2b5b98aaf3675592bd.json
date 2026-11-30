@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO video_template_kits (calendar_id, video_template_id, package_template_id)\n         SELECT calendar_id, $2, package_template_id\n           FROM video_kits WHERE video_id = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ecea189733d620ef897177a5eb77b2848355383e9757da2b5b98aaf3675592bd"
+}

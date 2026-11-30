@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO segments (calendar_id, video_id, position, title, kind_id, planned_seconds,\n                               project_url, workflow_id, state_id, script)\n         SELECT v.calendar_id, v.pkid, l.n, l.title, l.kind_id, l.planned_seconds, l.project_url,\n                $3, $4, l.script\n           FROM videos v\n          CROSS JOIN (SELECT (row_number() OVER (ORDER BY r.position))::int AS n, g.*\n                        FROM video_template_segments r\n                        JOIN segment_templates g ON g.pkid = r.segment_template_id\n                                                AND g.archived_at IS NULL\n                       WHERE r.video_template_id = $1 AND r.archived_at IS NULL) l\n          WHERE v.pkid = ANY($2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8259a8717fb1ae620c6559139ef5bfcf246f80aea2dc2659e0ab7c4284e00965"
+}
