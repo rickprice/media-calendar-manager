@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT code IN ('returned', 'not_needed') AS \"gone!\" FROM workflow_states WHERE pkid = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "gone!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "e14b49b3f67d5e3bbc067558b6236204e7352bad024564c63e7b67df56ab9ba9"
+}

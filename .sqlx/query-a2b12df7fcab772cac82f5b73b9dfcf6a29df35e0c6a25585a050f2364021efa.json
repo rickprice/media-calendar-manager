@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT asset_tag FROM equipment_items WHERE pkid = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "asset_tag",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "equipment_items",
+            "name": "asset_tag"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a2b12df7fcab772cac82f5b73b9dfcf6a29df35e0c6a25585a050f2364021efa"
+}

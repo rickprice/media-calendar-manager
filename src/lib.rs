@@ -6,6 +6,7 @@ pub mod bootstrap;
 pub mod crud;
 pub mod csrf;
 pub mod error;
+pub mod gear;
 pub mod markdown;
 pub mod models;
 pub mod password;
@@ -44,7 +45,7 @@ struct DashboardTemplate {
 }
 
 /// The planning pages, and the screen each needs on at least one calendar.
-const PLANNING: [(access::Screen, &str, &str, &str); 23] = [
+const PLANNING: [(access::Screen, &str, &str, &str); 34] = [
     (
         access::Screen::Videos,
         "/calendar",
@@ -55,7 +56,7 @@ const PLANNING: [(access::Screen, &str, &str, &str); 23] = [
         access::Screen::Videos,
         "/problems",
         "Problems",
-        "late stages, overdue milestones, assets, uploads and releases",
+        "late stages, overdue milestones, assets, uploads, releases, shoots and gear",
     ),
     (
         access::Screen::Series,
@@ -154,6 +155,72 @@ const PLANNING: [(access::Screen, &str, &str, &str); 23] = [
         "what each person on a shoot signed, and when it expires",
     ),
     (
+        access::Screen::Packages,
+        "/packages",
+        "Packages",
+        "gear packed for each appointment: ticked, checked out and back in",
+    ),
+    (
+        access::Screen::Packages,
+        "/package-needs",
+        "Package needs",
+        "what each package should hold, by model",
+    ),
+    (
+        access::Screen::Packages,
+        "/packed-items",
+        "Packed gear",
+        "every tagged piece in a package, and whether it is out or back",
+    ),
+    (
+        access::Screen::Packages,
+        "/package-supplies",
+        "Packed supplies",
+        "batteries, tape and other consumables, counted",
+    ),
+    (
+        access::Screen::Equipment,
+        "/equipment",
+        "Equipment",
+        "company-wide: every tagged piece, its state and where it is kept",
+    ),
+    (
+        access::Screen::Equipment,
+        "/equipment-models",
+        "Equipment models",
+        "company-wide: kinds of gear, such as Sony FX3",
+    ),
+    (
+        access::Screen::Equipment,
+        "/storage-locations",
+        "Storage locations",
+        "company-wide: rooms, shelves and cages gear lives in",
+    ),
+    (
+        access::Screen::Equipment,
+        "/equipment-issues",
+        "Wear and damage",
+        "company-wide: what was found wrong with each piece",
+    ),
+    (
+        access::Screen::Kits,
+        "/kits",
+        "Kits",
+        "company-wide: crates that keep their gear between jobs",
+    ),
+    (
+        access::Screen::Kits,
+        "/kit-lists",
+        "Kit lists",
+        "company-wide: what a kind of job needs, by model",
+    ),
+    (
+        access::Screen::Kits,
+        "/kit-list-items",
+        "Kit list lines",
+        "company-wide: each model on each kit list",
+    ),
+    (
         access::Screen::Resources,
         "/rooms",
         "Rooms and studios",
@@ -215,6 +282,7 @@ pub async fn build_router(pool: sqlx::PgPool, secure_cookies: bool) -> Result<Ro
         .merge(workflows::router())
         .merge(planning::router())
         .merge(shoots::router())
+        .merge(gear::router())
         .route("/", get(root))
         .with_state(state)
         .layer(auth_layer);

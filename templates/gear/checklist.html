@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+
+{% block title %}Checklist: {{ title }}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb"><ul><li><a href="{{ path }}/{{ id }}">{{ title }}</a></li><li>Checklist</li></ul></nav>
+<h1>{{ title }}</h1>
+<p>{{ appointment }}, {{ when }} ({{ your_zone }})</p>
+
+<h2>Gear</h2>
+<table>
+    <thead><tr><th>Packed</th><th>Out</th><th>Back</th><th>Tag</th><th>Piece</th><th>Inside</th></tr></thead>
+    <tbody>
+    {% for i in items %}
+    <tr>
+        <td>{% if i.packed %}&#9745;{% else %}&#9744;{% endif %}</td>
+        <td>{% if i.out %}&#9745;{% else %}&#9744;{% endif %}</td>
+        <td>{% if i.back %}&#9745;{% else %}&#9744;{% endif %}</td>
+        <td>{{ i.tag }}</td>
+        <td>{{ i.label }}</td>
+        <td>{{ i.inside }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table>
+
+{% if !supplies.is_empty() %}
+<h2>Supplies</h2>
+<table>
+    <thead><tr><th>Packed</th><th>Supply</th><th>How many</th></tr></thead>
+    <tbody>
+    {% for s in supplies %}
+    <tr><td>&#9745;</td><td>{{ s.model }}</td><td>{{ s.quantity }}</td></tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% endif %}
+
+{% if !needs.is_empty() %}
+<h2>Should hold</h2>
+<table>
+    <thead><tr><th>Model</th><th>Needs</th><th>In it</th></tr></thead>
+    <tbody>
+    {% for n in needs %}
+    <tr><td>{{ n.model }}</td><td>{{ n.quantity }}</td><td>{{ n.have }}</td></tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% endif %}
+{% endblock %}

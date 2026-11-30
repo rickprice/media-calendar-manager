@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block head %}{% if has_diagram %}{% include "mermaid.html" %}{% endif %}{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb"><ul><li><a href="{{ path }}">Equipment</a></li><li>{{ title }}</li></ul></nav>
+{% if let Some(notice) = notice %}<p role="status">{{ notice }}</p>{% endif %}
+
+<article>
+    <h1>{{ title }}</h1>
+    <p>Asset tag <strong>{{ asset_tag }}</strong> · {{ model }} · {{ kind }}</p>
+    <p>{% if !holders.is_empty() %}Inside {{ holders }}. {% endif %}{% if location.is_empty() %}No storage location set.{% else %}Kept at <strong>{{ location }}</strong>.{% endif %}</p>
+    {% if let Some((need_id, need)) = rental %}
+    <p>Rented, on {% if need_id.is_nil() %}{{ need }}{% else %}<a href="/shoot-needs/{{ need_id }}">{{ need }}</a>{% endif %}.</p>
+    {% endif %}
+    {% include "planning/steps.html" %}
+</article>
+
+<article>
+    <h2>Inside and holds</h2>
+    {% if let Some(h) = holder %}
+    <p>Inside or on <a href="{{ path }}/{{ h.pkid }}">{{ h.label }}</a>.</p>
+    {% if can_step %}
+    <form method="post" action="{{ path }}/{{ id }}/take-out">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="secondary">Take it out</button>
+    </form>
+    {% endif %}
+    {% endif %}
+    {% if can_step %}
+    <form method="post" action="{{ path }}/{{ id }}/put-in">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div role="group">
+            <input type="text" name="container_tag" inputmode="numeric" placeholder="Asset tag of the case, crate or camera" aria-label="Asset tag of what holds it" required>
+            <button type="submit">Put it inside</button>
+        </div>
+    </form>
+    {% endif %}
+    {% if holds.is_empty() %}
+    <p>It holds nothing.</p>
+    {% else %}
+    <p>It holds:</p>
+    <ul>
+        {% for p in holds %}
+        <li><a href="{{ path }}/{{ p.pkid }}">{{ p.label }}</a></li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+</article>
+
+<article>
+    <h2>Wear and damage</h2>
+    {% if issues.is_empty() %}
+    <p>No open reports.</p>
+    {% else %}
+    <ul>
+        {% for r in issues %}
+        <li><a href="/equipment-issues/{{ r.pkid }}">{{ r.description }}</a> <small>(reported {{ r.reported }})</small></li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+    <p><a href="/equipment-issues/new">Report wear or damage</a></p>
+</article>
+
+{% if !packed.is_empty() %}
+<article>
+    <h2>Where it has been packed</h2>
+    <table>
+        <thead><tr><th>Package</th><th>Starts (your time)</th><th>Status</th></tr></thead>
+        <tbody>
+        {% for p in packed %}
+        <tr><td><a href="/packages/{{ p.package_id }}">{{ p.package }}</a></td><td>{{ p.when }}</td><td>{{ p.status }}</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</article>
+{% endif %}
+
+<article>
+    <h2>Details</h2>
+    {% include "crud/form.html" %}
+</article>
+
+{% if can_archive %}
+<form method="post" action="{{ path }}/{{ id }}/archive">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="secondary">Retire (sold, written off or gone)</button>
+</form>
+{% endif %}
+{% endblock %}

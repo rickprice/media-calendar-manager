@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block head %}{% if has_diagram %}{% include "mermaid.html" %}{% endif %}{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb"><ul><li><a href="{{ path }}">Packages</a></li><li><a href="/appointments/{{ appointment_id }}">{{ appointment }}</a></li><li>{{ title }}</li></ul></nav>
+{% if let Some(notice) = notice %}<p role="status">{{ notice }}</p>{% endif %}
+
+<article>
+    <h1>{{ title }}</h1>
+    <p>{{ calendar }} · <a href="/appointments/{{ appointment_id }}">{{ appointment }}</a>, <strong>{{ when }}</strong> your time ({{ your_zone }}){% if let Some(kit) = kit %} · booked from the kit {{ kit }}{% endif %}</p>
+    <p><a href="{{ path }}/{{ id }}/checklist">Print the checklist</a></p>
+</article>
+
+<article>
+    <h2>What it needs</h2>
+    {% if needs.is_empty() %}
+    <p>No needs listed.</p>
+    {% else %}
+    <table>
+        <thead><tr><th>Model</th><th>Needs</th><th>In it</th></tr></thead>
+        <tbody>
+        {% for n in needs %}
+        <tr><td><a href="/package-needs/{{ n.pkid }}">{{ n.model }}</a></td><td>{{ n.quantity }}</td><td>{% if n.have < n.quantity as i64 %}<strong>{{ n.have }} (short)</strong>{% else %}{{ n.have }}{% endif %}</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+    {% if can_add %}<p><a href="/package-needs/new">Add a need</a></p>{% endif %}
+</article>
+
+<article>
+    <h2>Gear</h2>
+    {% if can_add %}
+    <form method="post" action="{{ path }}/{{ id }}/add-item">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div role="group">
+            <input type="text" name="asset_tag" inputmode="numeric" placeholder="Asset tag" aria-label="Asset tag to add" required>
+            <button type="submit">Add it</button>
+        </div>
+        <small>Adds the piece and everything inside it now. Only Ready gear can be added, and a piece can't be packed for two appointments at once.</small>
+    </form>
+    {% endif %}
+    {% if items.is_empty() %}
+    <p>No gear added yet.</p>
+    {% else %}
+    <table>
+        <thead><tr><th>Tag</th><th>Piece</th><th>Inside</th><th>State</th><th>Packed</th><th>Out</th><th>Back</th>{% if can_remove %}<th></th>{% endif %}</tr></thead>
+        <tbody>
+        {% for i in items %}
+        <tr>
+            <td>{{ i.tag }}</td>
+            <td>{% if sees_equipment %}<a href="/equipment/{{ i.item_id }}">{{ i.label }}</a>{% else %}{{ i.label }}{% endif %}</td>
+            <td>{{ i.inside }}</td>
+            <td>{{ i.state }}</td>
+            <td>{% if i.packed %}Yes{% else %}{% if can_modify %}
+                <form method="post" action="{{ path }}/{{ id }}/packed">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <input type="hidden" name="row_id" value="{{ i.pkid }}">
+                    <button type="submit" class="outline">Packed</button>
+                </form>{% else %}No{% endif %}{% endif %}</td>
+            <td>{% if i.out %}Yes{% else %}No{% endif %}</td>
+            <td>{% if i.back %}Yes{% else %}No{% endif %}</td>
+            {% if can_remove %}<td>{% if !i.out || i.back %}
+                <form method="post" action="{{ path }}/{{ id }}/remove-item">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <input type="hidden" name="row_id" value="{{ i.pkid }}">
+                    <button type="submit" class="secondary outline">Take out</button>
+                </form>{% endif %}</td>{% endif %}
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+    {% if can_modify && !items.is_empty() %}
+    <h3>Check out and in</h3>
+    <form method="post" action="{{ path }}/{{ id }}/check-out">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div role="group">
+            <input type="text" name="asset_tag" inputmode="numeric" placeholder="Asset tag (empty: everything packed)" aria-label="Asset tag to check out">
+            <button type="submit">Check out</button>
+        </div>
+        <small>Scanning a case or crate checks out everything inside it too.</small>
+    </form>
+    <form method="post" action="{{ path }}/{{ id }}/check-in">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div role="group">
+            <input type="text" name="asset_tag" inputmode="numeric" placeholder="Asset tag (empty: everything out)" aria-label="Asset tag to check in">
+            <select name="outcome" aria-label="How it came back">
+                <option value="ready">All good</option>
+                <option value="needs_cleaning">Needs cleaning</option>
+                <option value="needs_restock">Needs restocking</option>
+                <option value="damaged">Damaged</option>
+            </select>
+            <button type="submit">Check in</button>
+        </div>
+        <input type="text" name="issue" placeholder="What's wrong (optional; filed on the scanned piece)" aria-label="What's wrong">
+    </form>
+    {% endif %}
+</article>
+
+<article>
+    <h2>Supplies</h2>
+    {% if supplies.is_empty() %}
+    <p>No supplies packed.</p>
+    {% else %}
+    <ul>
+        {% for s in supplies %}
+        <li><a href="/package-supplies/{{ s.pkid }}">{{ s.model }}: {{ s.quantity }}</a></li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+    {% if can_add %}<p><a href="/package-supplies/new">Add supplies</a></p>{% endif %}
+    <p><small>Batteries, tape and other consumables are counted, not tagged, and not checked back in.</small></p>
+</article>
+
+<article>
+    <h2>Details</h2>
+    {% include "crud/form.html" %}
+</article>
+
+{% if can_remove %}
+<form method="post" action="{{ path }}/{{ id }}/archive">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="secondary">Archive (frees its gear)</button>
+</form>
+{% endif %}
+{% endblock %}

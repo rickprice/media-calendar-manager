@@ -7,7 +7,7 @@ mod common;
 
 use axum::http::StatusCode;
 use common::*;
-use sqlx::{PgConnection, PgPool};
+use sqlx::PgPool;
 use uuid::Uuid;
 
 async fn submit(
@@ -25,51 +25,6 @@ async fn submit(
 fn id_from(location: &str) -> Uuid {
     let tail = location.rsplit('/').next().unwrap();
     Uuid::parse_str(tail.split('?').next().unwrap()).unwrap()
-}
-
-/// A role with `screens` (all four permissions each), granted company-wide to a new group
-/// holding `user_id`.
-async fn grant_company_wide(conn: &mut PgConnection, user_id: Uuid, screens: &[&str]) {
-    let group = sqlx::query_scalar!(
-        "INSERT INTO groups (name) VALUES ('Group ' || gen_random_uuid()) RETURNING pkid"
-    )
-    .fetch_one(&mut *conn)
-    .await
-    .unwrap();
-    let role = sqlx::query_scalar!(
-        "INSERT INTO roles (name) VALUES ('Role ' || gen_random_uuid()) RETURNING pkid"
-    )
-    .fetch_one(&mut *conn)
-    .await
-    .unwrap();
-    let screens: Vec<String> = screens.iter().map(|s| s.to_string()).collect();
-    sqlx::query!(
-        "INSERT INTO role_permissions (role_id, screen_id, can_insert, can_modify, can_delete)
-         SELECT $1, pkid, TRUE, TRUE, TRUE FROM screens WHERE code = ANY($2)",
-        role,
-        &screens
-    )
-    .execute(&mut *conn)
-    .await
-    .unwrap();
-    sqlx::query!(
-        "INSERT INTO group_members (group_id, user_id, starts_at, employment)
-         SELECT $1, pkid, started_at, employment FROM users WHERE pkid = $2",
-        group,
-        user_id
-    )
-    .execute(&mut *conn)
-    .await
-    .unwrap();
-    sqlx::query!(
-        "INSERT INTO company_grants (group_id, role_id, starts_at)
-         VALUES ($1, $2, now() - interval '1 day')",
-        group,
-        role
-    )
-    .execute(&mut *conn)
-    .await
-    .unwrap();
 }
 
 /// Two calendars with a video each, far in the future.

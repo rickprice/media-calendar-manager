@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.name || ': ' || m.name AS \"title!\",\n                          x.package_id::text AS \"package_id!\", x.model_id::text AS \"model_id!\",\n                          x.quantity::text AS \"quantity!\"\n                     FROM package_supplies x\n                     JOIN packages p ON p.pkid = x.package_id\n                     JOIN equipment_models m ON m.pkid = x.model_id\n                    WHERE x.pkid = $1 AND x.archived_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "title!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "package_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "model_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "quantity!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "d4659915b29c7edb8440ba06ce2ff2e79c59c49d121910dc8e5b9cbc3878c644"
+}

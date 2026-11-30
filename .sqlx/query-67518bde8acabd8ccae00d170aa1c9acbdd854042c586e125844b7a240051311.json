@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO package_supplies (calendar_id, package_id, model_id, quantity)\n         SELECT calendar_id, pkid, $2, 4 FROM packages WHERE pkid = $1 RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "package_supplies",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "67518bde8acabd8ccae00d170aa1c9acbdd854042c586e125844b7a240051311"
+}

@@ -446,6 +446,51 @@ pub async fn grant_on_calendar(
     .unwrap();
 }
 
+/// A role with `screens` (all four permissions each), granted company-wide to a new group
+/// holding `user_id`.
+pub async fn grant_company_wide(conn: &mut PgConnection, user_id: Uuid, screens: &[&str]) {
+    let group = sqlx::query_scalar!(
+        "INSERT INTO groups (name) VALUES ('Group ' || gen_random_uuid()) RETURNING pkid"
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    let role = sqlx::query_scalar!(
+        "INSERT INTO roles (name) VALUES ('Role ' || gen_random_uuid()) RETURNING pkid"
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    let screens: Vec<String> = screens.iter().map(|s| s.to_string()).collect();
+    sqlx::query!(
+        "INSERT INTO role_permissions (role_id, screen_id, can_insert, can_modify, can_delete)
+         SELECT $1, pkid, TRUE, TRUE, TRUE FROM screens WHERE code = ANY($2)",
+        role,
+        &screens
+    )
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    sqlx::query!(
+        "INSERT INTO group_members (group_id, user_id, starts_at, employment)
+         SELECT $1, pkid, started_at, employment FROM users WHERE pkid = $2",
+        group,
+        user_id
+    )
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    sqlx::query!(
+        "INSERT INTO company_grants (group_id, role_id, starts_at)
+         VALUES ($1, $2, now() - interval '1 day')",
+        group,
+        role
+    )
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+}
+
 // ===== Shoots (stage 6) =====
 
 /// An appointment on `video` from `starts` to `ends` (UTC text, such as '2027-03-15 14:00Z'),
@@ -607,6 +652,122 @@ pub async fn file_talent_release(
          RETURNING pkid",
         booking,
         expires_at
+    )
+    .fetch_one(conn)
+    .await
+}
+
+// ===== Gear (stage 7) =====
+
+/// A model of the kind with `kind_code` ('crate', 'case', 'gear', 'accessory', 'consumable').
+pub async fn add_model(conn: &mut PgConnection, name: &str, kind_code: &str) -> Uuid {
+    sqlx::query_scalar!(
+        "INSERT INTO equipment_models (name, kind_id, nest_rank, is_tagged)
+         SELECT $1, pkid, nest_rank, is_tagged FROM equipment_kinds WHERE code = $2
+         RETURNING pkid",
+        name,
+        kind_code
+    )
+    .fetch_one(conn)
+    .await
+    .unwrap()
+}
+
+/// A piece of `model`, Ready on the default gear workflow.
+pub async fn add_item(conn: &mut PgConnection, model: Uuid) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar!(
+        "INSERT INTO equipment_items (workflow_id, state_id, model_id, nest_rank, is_tagged)
+         SELECT w.pkid, u.state_id, m.pkid, m.nest_rank, m.is_tagged
+           FROM equipment_models m, workflows w
+           JOIN workflow_state_usage u ON u.workflow_id = w.pkid AND u.is_initial
+          WHERE m.pkid = $1 AND w.kind = 'equipment' AND w.is_default
+         RETURNING pkid",
+        model
+    )
+    .fetch_one(conn)
+    .await
+}
+
+pub async fn asset_tag(conn: &mut PgConnection, item: Uuid) -> i64 {
+    sqlx::query_scalar!(
+        "SELECT asset_tag FROM equipment_items WHERE pkid = $1",
+        item
+    )
+    .fetch_one(conn)
+    .await
+    .unwrap()
+}
+
+/// Puts `item` inside (or onto) `container` from now on.
+pub async fn put_inside(
+    conn: &mut PgConnection,
+    item: Uuid,
+    container: Uuid,
+) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar!(
+        "INSERT INTO equipment_contents (item_id, item_rank, container_id, container_rank)
+         SELECT i.pkid, i.nest_rank, c.pkid, c.nest_rank
+           FROM equipment_items i, equipment_items c WHERE i.pkid = $1 AND c.pkid = $2
+         RETURNING pkid",
+        item,
+        container
+    )
+    .fetch_one(conn)
+    .await
+}
+
+/// Steps `item` to the state with `code` (the workflow trigger checks the step).
+pub async fn set_gear_state(
+    conn: &mut PgConnection,
+    item: Uuid,
+    code: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE equipment_items SET state_id = (SELECT pkid FROM workflow_states WHERE code = $2)
+          WHERE pkid = $1",
+        item,
+        code
+    )
+    .execute(conn)
+    .await
+    .map(|_| ())
+}
+
+pub async fn gear_state(conn: &mut PgConnection, item: Uuid) -> String {
+    sqlx::query_scalar!(
+        "SELECT ws.code FROM equipment_items i JOIN workflow_states ws ON ws.pkid = i.state_id
+          WHERE i.pkid = $1",
+        item
+    )
+    .fetch_one(conn)
+    .await
+    .unwrap()
+}
+
+pub async fn add_package(
+    conn: &mut PgConnection,
+    appointment: Uuid,
+    name: &str,
+) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar!(
+        "INSERT INTO packages (calendar_id, appointment_id, name, period, appointment_live)
+         SELECT a.calendar_id, a.pkid, $2, a.period, a.is_live FROM appointments a WHERE a.pkid = $1
+         RETURNING pkid",
+        appointment,
+        name
+    )
+    .fetch_one(conn)
+    .await
+}
+
+/// Adds `item` (just that piece) to `package`.
+pub async fn pack(conn: &mut PgConnection, package: Uuid, item: Uuid) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar!(
+        "INSERT INTO package_items (calendar_id, package_id, item_id, period, package_live)
+         SELECT p.calendar_id, p.pkid, $2, p.period, p.is_live FROM packages p WHERE p.pkid = $1
+         RETURNING pkid",
+        package,
+        item
     )
     .fetch_one(conn)
     .await

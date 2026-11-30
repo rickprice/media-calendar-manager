@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT k.pkid, k.name || ' (crate #' || i.asset_tag || ')' AS \"label!\"\n             FROM kits k JOIN equipment_items i ON i.pkid = k.container_id\n            WHERE k.archived_at IS NULL\n            ORDER BY lower(k.name)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "kits",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "label!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "24b4dc06d1343c7a1de5d4b4c171e04c1c04aeb42c1572a5260150fc31d76356"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE package_items SET packed_at = now()\n          WHERE pkid = $1 AND package_id = $2 AND archived_at IS NULL AND packed_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cf22533abc2c697aac1b7f3a277bf5c05d256b6dbc7e6aec9a7119d89d908482"
+}

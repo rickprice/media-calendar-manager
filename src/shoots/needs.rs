@@ -261,6 +261,11 @@ struct NeedPage {
     can_step: bool,
     can_archive: bool,
     your_zone: String,
+    /// The rented pieces, on a rental need.
+    rented: Option<Vec<crate::gear::equipment::Piece>>,
+    /// Tagged models, for entering a rented piece.
+    models: Vec<Choice>,
+    sees_equipment: bool,
 }
 
 /// The vendor a form picked, or the one its new name adds (or matches).
@@ -493,7 +498,7 @@ impl Resource for ShootNeeds {
             "shoot_needs_on_appointment" => {
                 "A need can only move to a shoot on its own calendar."
             }
-            _ => return None,
+            other => return crate::gear::equipment::explain(other),
         })
     }
 
@@ -537,7 +542,8 @@ impl Resource for ShootNeeds {
         let n = sqlx::query!(
             r#"SELECT n.appointment_id, a.name AS appointment, st.label AS need_type,
                       to_char(t.due_at AT TIME ZONE $2, $3) AS "due!",
-                      coalesce(vd.name, 'In-house') AS "vendor!", n.workflow_id, n.state_id
+                      coalesce(vd.name, 'In-house') AS "vendor!", n.workflow_id, n.state_id,
+                      n.workflow_subtype
                  FROM shoot_needs n
                  JOIN shoot_need_times t ON t.need_id = n.pkid
                  JOIN appointments a ON a.pkid = n.appointment_id
@@ -588,6 +594,17 @@ impl Resource for ShootNeeds {
         )
         .await?;
         let access = &ctx.signed_in.access;
+        let can_step = access.allows(SCREEN, Permission::Modify, ctx.scope);
+        let rented = if n.workflow_subtype == "rental" {
+            Some(crate::gear::rentals::rented(&mut conn, ctx.id).await?)
+        } else {
+            None
+        };
+        let models = if rented.is_some() && can_step {
+            crate::gear::model_choices(&mut conn, Some(true)).await?
+        } else {
+            Vec::new()
+        };
         render(NeedPage {
             title: ctx.record.title,
             path: Self::PATH,
@@ -603,9 +620,12 @@ impl Resource for ShootNeeds {
             vendor: n.vendor,
             stage,
             deadlines,
-            can_step: access.allows(SCREEN, Permission::Modify, ctx.scope),
+            can_step,
             can_archive: access.allows(SCREEN, Permission::Delete, ctx.scope),
             your_zone: zone.to_string(),
+            rented,
+            models,
+            sees_equipment: access.allows(Screen::Equipment, Permission::View, Scope::Company),
         })
     }
 }
@@ -632,8 +652,9 @@ impl Stepped for ShootNeeds {
             id,
             to_state_id
         )
-        .execute(conn)
+        .execute(&mut *conn)
         .await?;
-        Ok(())
+        // A returned or cancelled hire sends its rented pieces back.
+        crate::gear::rentals::after_step(conn, id, to_state_id).await
     }
 }

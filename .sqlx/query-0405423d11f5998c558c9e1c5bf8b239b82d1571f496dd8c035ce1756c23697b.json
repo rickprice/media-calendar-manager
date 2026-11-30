@@ -1,0 +1,94 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT pi.pkid, i.pkid AS item_id, i.asset_tag,\n                  m.name || coalesce(' (' || i.nickname || ')', '') AS \"label!\",\n                  coalesce(w.holders, '') AS \"inside!\",\n                  coalesce(su.label, ws.label) AS \"state!\",\n                  pi.packed_at IS NOT NULL AS \"packed!\", pi.checked_out_at IS NOT NULL AS \"out!\",\n                  pi.checked_in_at IS NOT NULL AS \"back!\"\n             FROM package_items pi\n             JOIN equipment_items i ON i.pkid = pi.item_id\n             JOIN equipment_models m ON m.pkid = i.model_id\n             JOIN workflow_state_usage su ON su.workflow_id = i.workflow_id AND su.state_id = i.state_id\n             JOIN workflow_states ws ON ws.pkid = i.state_id\n             LEFT JOIN equipment_whereabouts w ON w.item_id = i.pkid\n            WHERE pi.package_id = $1 AND pi.archived_at IS NULL\n            ORDER BY i.nest_rank, lower(m.name), i.asset_tag",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "package_items",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "item_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "equipment_items",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "asset_tag",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "equipment_items",
+            "name": "asset_tag"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "label!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "inside!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "state!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "packed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "out!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "back!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "0405423d11f5998c558c9e1c5bf8b239b82d1571f496dd8c035ce1756c23697b"
+}

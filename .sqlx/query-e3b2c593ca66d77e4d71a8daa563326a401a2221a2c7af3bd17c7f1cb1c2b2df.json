@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.pkid, m.name || ' (' || k.label || ')' AS \"label!\"\n             FROM equipment_models m JOIN equipment_kinds k ON k.pkid = m.kind_id\n            WHERE m.archived_at IS NULL AND ($1::bool IS NULL OR m.is_tagged = $1)\n            ORDER BY lower(m.name)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "equipment_models",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "label!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "e3b2c593ca66d77e4d71a8daa563326a401a2221a2c7af3bd17c7f1cb1c2b2df"
+}

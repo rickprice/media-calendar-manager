@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE equipment_contents SET removed_at = now()\n              WHERE item_id = $1 AND removed_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f1d9a0e004b776bd6c67f290dda0ace30149b892d4b06fcf1edce11c8fe5f266"
+}

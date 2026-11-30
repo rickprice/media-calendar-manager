@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO equipment_items (workflow_id, state_id, model_id, nest_rank, is_tagged)\n         SELECT w.pkid, u.state_id, m.pkid, m.nest_rank, m.is_tagged\n           FROM equipment_models m, workflows w\n           JOIN workflow_state_usage u ON u.workflow_id = w.pkid AND u.is_initial\n          WHERE m.pkid = $1 AND w.kind = 'equipment' AND w.is_default\n         RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "equipment_items",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a1427d827fd86a605a42271f438ddaed0818c17a9c63baf1007a74e780952a23"
+}

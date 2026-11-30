@@ -257,6 +257,7 @@ struct AppointmentPage {
     talent: Vec<Booked>,
     /// None when the person can't see the calendar's shoot needs.
     needs: Option<Vec<NeedRow>>,
+    packages: Option<Vec<Booked>>,
     crews: Vec<Choice>,
     can_book: bool,
     can_archive: bool,
@@ -541,6 +542,30 @@ impl Resource for Appointments {
         } else {
             None
         };
+        let packages = if access.allows(Screen::Packages, Permission::View, ctx.scope) {
+            Some(
+                sqlx::query!(
+                    r#"SELECT p.pkid, p.name,
+                              (SELECT count(*) FROM package_items pi
+                                WHERE pi.package_id = p.pkid AND pi.archived_at IS NULL) AS "pieces!"
+                         FROM packages p
+                        WHERE p.appointment_id = $1 AND p.archived_at IS NULL
+                        ORDER BY lower(p.name)"#,
+                    ctx.id
+                )
+                .fetch_all(&mut *conn)
+                .await?
+                .into_iter()
+                .map(|p| Booked {
+                    pkid: p.pkid,
+                    name: p.name,
+                    note: format!("{} pieces", p.pieces),
+                })
+                .collect(),
+            )
+        } else {
+            None
+        };
         let crews = sqlx::query!(
             "SELECT pkid, name FROM crews WHERE archived_at IS NULL ORDER BY lower(name)"
         )
@@ -569,6 +594,7 @@ impl Resource for Appointments {
             rooms,
             talent,
             needs,
+            packages,
             crews,
             can_book: write::allowed(access, Need::Screen(SCREEN, Permission::Insert, ctx.scope)),
             can_archive: write::allowed(

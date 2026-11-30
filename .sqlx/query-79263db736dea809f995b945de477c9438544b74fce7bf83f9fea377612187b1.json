@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT n.appointment_id, a.name AS appointment, st.label AS need_type,\n                      to_char(t.due_at AT TIME ZONE $2, $3) AS \"due!\",\n                      coalesce(vd.name, 'In-house') AS \"vendor!\", n.workflow_id, n.state_id\n                 FROM shoot_needs n\n                 JOIN shoot_need_times t ON t.need_id = n.pkid\n                 JOIN appointments a ON a.pkid = n.appointment_id\n                 JOIN workflow_subtypes st ON st.kind = n.workflow_kind AND st.code = n.workflow_subtype\n                 LEFT JOIN vendors vd ON vd.pkid = n.vendor_id\n                WHERE n.pkid = $1",
+  "query": "SELECT n.appointment_id, a.name AS appointment, st.label AS need_type,\n                      to_char(t.due_at AT TIME ZONE $2, $3) AS \"due!\",\n                      coalesce(vd.name, 'In-house') AS \"vendor!\", n.workflow_id, n.state_id,\n                      n.workflow_subtype\n                 FROM shoot_needs n\n                 JOIN shoot_need_times t ON t.need_id = n.pkid\n                 JOIN appointments a ON a.pkid = n.appointment_id\n                 JOIN workflow_subtypes st ON st.kind = n.workflow_kind AND st.code = n.workflow_subtype\n                 LEFT JOIN vendors vd ON vd.pkid = n.vendor_id\n                WHERE n.pkid = $1",
   "describe": {
     "columns": [
       {
@@ -69,6 +69,17 @@
             "name": "state_id"
           }
         }
+      },
+      {
+        "ordinal": 7,
+        "name": "workflow_subtype",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "shoot_needs",
+            "name": "workflow_subtype"
+          }
+        }
       }
     ],
     "parameters": {
@@ -85,8 +96,9 @@
       null,
       null,
       false,
+      false,
       false
     ]
   },
-  "hash": "a33d07a32f2a52e94c1e189339d876d371883650d00643d81d5564bda94611f6"
+  "hash": "79263db736dea809f995b945de477c9438544b74fce7bf83f9fea377612187b1"
 }

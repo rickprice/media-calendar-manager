@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"n!\" FROM audit_events\n            WHERE object_type = 'package_items' AND actor_user_id = $1 AND calendar_id = $2\n              AND changes ? 'checked_out_at'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "532da1e5b42ee86c922430876471e5d62a0a3c8680899df8eb3422a4a282c300"
+}

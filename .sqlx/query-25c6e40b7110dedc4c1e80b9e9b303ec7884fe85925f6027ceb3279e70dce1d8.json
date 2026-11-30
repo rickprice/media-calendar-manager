@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH RECURSIVE tree AS (\n               SELECT $1::uuid AS item_id\n               UNION ALL\n               SELECT c.item_id FROM equipment_contents c JOIN tree t ON c.container_id = t.item_id\n                WHERE c.removed_at IS NULL)\n           SELECT m.name || ' #' || i.asset_tag AS \"label!\", coalesce(su.label, ws.label) AS \"state!\"\n             FROM tree t\n             JOIN equipment_items i ON i.pkid = t.item_id AND i.archived_at IS NULL\n             JOIN equipment_models m ON m.pkid = i.model_id\n             JOIN workflow_state_usage su ON su.workflow_id = i.workflow_id AND su.state_id = i.state_id\n             JOIN workflow_states ws ON ws.pkid = i.state_id\n            WHERE ws.code <> 'ready'\n            LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "label!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "state!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "25c6e40b7110dedc4c1e80b9e9b303ec7884fe85925f6027ceb3279e70dce1d8"
+}

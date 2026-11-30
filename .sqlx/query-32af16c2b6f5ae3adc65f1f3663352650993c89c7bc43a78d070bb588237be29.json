@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE equipment_items i\n                SET model_id = m.pkid, nest_rank = m.nest_rank, is_tagged = m.is_tagged,\n                    nickname = $3, serial_number = $4, storage_location_id = $5,\n                    acquired_at = $6, workflow_id = coalesce($7, i.workflow_id)\n               FROM equipment_models m\n              WHERE i.pkid = $1 AND i.archived_at IS NULL AND m.pkid = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid",
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "32af16c2b6f5ae3adc65f1f3663352650993c89c7bc43a78d070bb588237be29"
+}

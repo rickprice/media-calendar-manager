@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO rental_items (calendar_id, need_id, need_type, item_id)\n             SELECT calendar_id, pkid, workflow_subtype, $2 FROM shoot_needs WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d493c8969b0c6c7168d54c99ba9838c087af9df64bc9187db0883cc831b88262"
+}

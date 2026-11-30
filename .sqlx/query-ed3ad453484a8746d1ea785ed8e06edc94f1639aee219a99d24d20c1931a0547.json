@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT i.pkid, m.name || ' #' || i.asset_tag\n                        || coalesce(' (' || i.nickname || ')', '') AS \"label!\"\n                 FROM equipment_items i JOIN equipment_models m ON m.pkid = i.model_id\n                WHERE i.archived_at IS NULL\n                  AND i.nest_rank < (SELECT nest_rank FROM equipment_kinds WHERE code = 'gear')\n                ORDER BY lower(m.name), i.asset_tag",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "equipment_items",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "label!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "ed3ad453484a8746d1ea785ed8e06edc94f1639aee219a99d24d20c1931a0547"
+}

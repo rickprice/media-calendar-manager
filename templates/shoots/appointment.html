@@ -104,6 +104,22 @@
 </article>
 {% endif %}
 
+{% if let Some(packages) = packages %}
+<article>
+    <h2>Gear packages</h2>
+    {% if packages.is_empty() %}
+    <p>No gear packed yet.</p>
+    {% else %}
+    <ul>
+        {% for p in packages %}
+        <li><a href="/packages/{{ p.pkid }}">{{ p.name }}</a> <small>({{ p.note }})</small></li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+    <p><a href="/packages/new">Pack a package or book a kit</a></p>
+</article>
+{% endif %}
+
 <article>
     <h2>Details</h2>
     {% include "crud/form.html" %}
