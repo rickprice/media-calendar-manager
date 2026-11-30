@@ -11,7 +11,12 @@
     <form method="get" action="/calendar">
         <div role="group">
             <input type="date" name="from" value="{{ from }}" aria-label="From">
-            <input type="number" name="days" value="{{ days }}" min="1" max="92" aria-label="Days">
+            <select name="layout" aria-label="Show as">
+                {% for l in layouts %}
+                <option value="{{ l.code }}" {% if l.selected %}selected{% endif %}>{{ l.label }}</option>
+                {% endfor %}
+            </select>
+            {% if grid.is_none() %}<input type="number" name="days" value="{{ days }}" min="1" max="92" aria-label="Days">{% endif %}
             <select name="calendar" aria-label="Calendar">
                 <option value="">Every calendar</option>
                 {% for c in calendars %}
@@ -21,8 +26,10 @@
             <button type="submit">Show</button>
         </div>
     </form>
-    <nav><ul><li><a href="{{ prev }}">Earlier</a></li><li><a href="{{ next }}">Later</a></li></ul></nav>
-    {% if entries.is_empty() %}
+    <nav><ul><li><a href="{{ prev }}">Earlier</a></li><li><a href="{{ today }}">Today</a></li><li><a href="{{ next }}">Later</a></li></ul></nav>
+    {% if let Some(grid) = grid %}
+    {% include "grid.html" %}
+    {% else if entries.is_empty() %}
     <p>Nothing is due in these {{ days }} days.</p>
     {% else %}
     <table>

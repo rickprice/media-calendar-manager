@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT pkid, name, owner_user_id IS NULL AS \"shared!\", is_default,\n                  columns, sort_keys, sort_desc\n             FROM list_views\n            WHERE pkid = $1 AND list_code = $2 AND archived_at IS NULL\n              AND (owner_user_id = $3 OR owner_user_id IS NULL)",
+  "query": "SELECT pkid, name, owner_user_id IS NULL AS \"shared!\", is_default,\n                  columns, sort_keys, sort_desc, layout, date_column\n             FROM list_views\n            WHERE pkid = $1 AND list_code = $2 AND archived_at IS NULL\n              AND (owner_user_id = $3 OR owner_user_id IS NULL)",
   "describe": {
     "columns": [
       {
@@ -74,6 +74,28 @@
             "name": "sort_desc"
           }
         }
+      },
+      {
+        "ordinal": 7,
+        "name": "layout",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "list_views",
+            "name": "layout"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "date_column",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "list_views",
+            "name": "date_column"
+          }
+        }
       }
     ],
     "parameters": {
@@ -90,8 +112,10 @@
       false,
       false,
       false,
-      false
+      false,
+      false,
+      true
     ]
   },
-  "hash": "2452d72c7a328c39d874e3af89fcd76e5493b304ad7857abc9861f16ab89e1c8"
+  "hash": "8105f6678ce923eb5df6c46defd4ca31c601cb06a1184cc02a4a5886dfa6d1b0"
 }

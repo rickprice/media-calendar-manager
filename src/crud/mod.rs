@@ -3,6 +3,7 @@
 //!
 //! * [`ListResource`] describes a list: its columns (see [`list`]), who may open it and which
 //!   rows they may see. That gives the list page, CSV and Excel export, and saved views.
+//!   A list with a time column can also show as a week or month grid (see [`grid`]).
 //! * [`Resource`] adds a form: its fields (see [`form`]) and its `sqlx::query!` statements.
 //!   That gives the new, edit and archive pages, and ticking checklists in Markdown fields.
 //!
@@ -10,6 +11,7 @@
 
 pub mod export;
 pub mod form;
+pub mod grid;
 pub mod list;
 pub mod macros;
 pub mod views;
@@ -34,6 +36,7 @@ use uuid::Uuid;
 use self::{
     export::ExportFormat,
     form::{Choice, Field, FieldErrors, FormView, Input},
+    grid::{Grid, Layout},
     list::{Filter, Kind, ListDef, ListState, Op, Value},
     views::{SavedView, ViewSummary},
     write::Need,
@@ -50,6 +53,8 @@ use crate::{
 
 /// Rows on one page of a list.
 pub const PAGE_SIZE: i64 = 100;
+/// The most rows one week or month grid shows.
+pub const GRID_MAX: i64 = 1000;
 
 /// A list of rows: what it shows, and to whom.
 pub trait ListResource: Send + Sync + 'static {
@@ -248,6 +253,22 @@ struct ListPage {
     ops: Vec<(&'static str, &'static str)>,
     filters: Vec<FilterView>,
     notice: Option<&'static str>,
+    /// The week or month grid; None for the plain list.
+    grid: Option<Grid>,
+    /// List / Week / Month, when the list has a time column.
+    layouts: Vec<Link>,
+    /// Which time column places rows on the grid, when there is a choice.
+    date_columns: Vec<Link>,
+    /// Earlier, Today, Later on a grid.
+    grid_nav: Vec<Link>,
+    /// The grid's own URL pairs (layout, date column, day), kept when arranging.
+    grid_pairs: Vec<(&'static str, String)>,
+}
+
+struct Link {
+    label: String,
+    url: String,
+    current: bool,
 }
 
 struct Header {
@@ -374,7 +395,8 @@ struct Resolved {
 }
 
 /// `view=<id>` picks a saved view; `view=builtin` the built-in columns; no `view` the person's
-/// default. State pairs in the URL (`c`, `s`, `f`, `v`) override the view.
+/// default. State pairs in the URL (`c`, `s`, `f`, `v`) override the view; `layout` and
+/// `date` alone change only how it shows.
 async fn resolve<R: ListResource>(
     conn: &mut PgConnection,
     user: Uuid,
@@ -388,7 +410,13 @@ async fn resolve<R: ListResource>(
         },
         None => views::default_view(conn, R::DEF, user).await?,
     };
-    let explicit = ListState::from_pairs(R::DEF, pairs);
+    let explicit = ListState::from_pairs(R::DEF, pairs).or_else(|| {
+        first(pairs, "layout").map(|_| {
+            view.as_ref()
+                .map_or_else(|| R::DEF.built_in(), |v| v.state.clone())
+                .layout_from_pairs(R::DEF, pairs)
+        })
+    });
     let changed = matches!((&explicit, &view), (Some(e), Some(v)) if *e != v.state);
     let state = explicit
         .or_else(|| view.as_ref().map(|v| v.state.clone()))
@@ -509,7 +537,10 @@ async fn arranged(
             columns,
             sorts,
             filters,
-        },
+            layout: Layout::List,
+            date: None,
+        }
+        .layout_from_pairs(def, pairs),
         notice,
     ))
 }
@@ -654,10 +685,11 @@ async fn list_page<R: ListResource>(
             })
             .unwrap_or_default();
         let notice = notice.map(|_| "notice=bad_filter").unwrap_or_default();
+        let grid = grid_query(&pairs);
         return Ok(Redirect::to(&format!(
             "{}?{}",
             R::PATH,
-            join_query(&[&view, &arranged.to_query(), notice])
+            join_query(&[&view, &arranged.to_query(), &grid, notice])
         ))
         .into_response());
     }
@@ -672,20 +704,34 @@ async fn list_page<R: ListResource>(
         .filter(|p| *p >= 1)
         .unwrap_or(1);
 
-    let qb = list::select(
-        R::DEF,
-        &list_state,
-        zone,
-        |qb| R::restrict(&signed_in.access, qb),
-        PAGE_SIZE + 1,
-        (page - 1) * PAGE_SIZE,
-    );
-    let mut rows = list::fetch(&mut conn, qb, &list_state).await?;
-    let has_more = rows.len() as i64 > PAGE_SIZE;
+    let shape = GridShape::read(&mut conn, zone, &pairs, &list_state).await?;
+    let (mut rows, has_more, grid) = match &shape {
+        Some(shape) => {
+            let grid = shape.fetch::<R>(&mut conn, &signed_in, &list_state).await?;
+            (Vec::new(), false, Some(grid))
+        }
+        None => {
+            let qb = list::select(
+                R::DEF,
+                &list_state,
+                zone,
+                |qb| R::restrict(&signed_in.access, qb),
+                PAGE_SIZE + 1,
+                (page - 1) * PAGE_SIZE,
+            );
+            let rows = list::fetch(&mut conn, qb, &list_state).await?;
+            let has_more = rows.len() as i64 > PAGE_SIZE;
+            (rows, has_more, None)
+        }
+    };
     rows.truncate(PAGE_SIZE as usize);
 
     let menu = views::menu(&mut conn, R::DEF.code, signed_in.user.pkid).await?;
     let descriptions = describe_filters(&mut conn, zone, &list_state.filters).await?;
+    let list_today = match &shape {
+        Some(shape) => shape.today,
+        None => today(&mut conn, zone).await?,
+    };
     drop(conn);
 
     let view_q = view_param(&view, &pairs);
@@ -713,6 +759,78 @@ async fn list_page<R: ListResource>(
             }
         })
         .collect();
+
+    let grid_url = |layout: Layout, date: &str, at: chrono::NaiveDate| {
+        let shown = list_state.clone().with_layout(R::DEF, layout, Some(date));
+        let at = if layout == Layout::List {
+            String::new()
+        } else {
+            encode(&[("at", at.format("%Y-%m-%d").to_string())])
+        };
+        format!(
+            "{}?{}",
+            R::PATH,
+            join_query(&[&view_q, &shown.to_query(), &at])
+        )
+    };
+    let time_columns: Vec<&'static list::Column> = R::DEF
+        .columns
+        .iter()
+        .filter(|c| c.kind == Kind::Time)
+        .collect();
+    let (layout, date_key, anchor) = match &shape {
+        Some(s) => (s.layout, s.column.key, s.anchor),
+        None => (
+            Layout::List,
+            list_state.date_or_default(R::DEF).map_or("", |c| c.key),
+            list_today,
+        ),
+    };
+    let layouts = if time_columns.is_empty() {
+        Vec::new()
+    } else {
+        Layout::ALL
+            .into_iter()
+            .map(|l| Link {
+                label: l.label().to_string(),
+                url: grid_url(l, date_key, anchor),
+                current: l == layout,
+            })
+            .collect()
+    };
+    let (date_columns, grid_nav, grid_pairs) = match &shape {
+        Some(shape) => {
+            let (prev, next) = layout.steps(anchor);
+            (
+                if time_columns.len() > 1 {
+                    time_columns
+                        .iter()
+                        .map(|c| Link {
+                            label: c.label.to_string(),
+                            url: grid_url(layout, c.key, anchor),
+                            current: c.key == date_key,
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                },
+                [("Earlier", prev), ("Today", shape.today), ("Later", next)]
+                    .into_iter()
+                    .map(|(label, at)| Link {
+                        label: label.to_string(),
+                        url: grid_url(layout, date_key, at),
+                        current: false,
+                    })
+                    .collect(),
+                vec![
+                    ("layout", layout.code().to_string()),
+                    ("date", date_key.to_string()),
+                    ("at", anchor.format("%Y-%m-%d").to_string()),
+                ],
+            )
+        }
+        None => (Vec::new(), Vec::new(), Vec::new()),
+    };
 
     let current_id = view.as_ref().map(|v| v.summary.pkid);
     let mut view_options = vec![ViewOption {
@@ -821,7 +939,134 @@ async fn list_page<R: ListResource>(
             ),
             other => notice_for(other),
         },
+        grid,
+        layouts,
+        date_columns,
+        grid_nav,
+        grid_pairs,
     })
+}
+
+fn encode(pairs: &[(&str, String)]) -> String {
+    let mut out = form_urlencoded::Serializer::new(String::new());
+    for (k, v) in pairs {
+        out.append_pair(k, v);
+    }
+    out.finish()
+}
+
+/// The day a grid shows, from a URL, to carry through a redirect. (The layout and its date
+/// column are part of the list's state.)
+fn grid_query(pairs: &[(String, String)]) -> String {
+    let kept: Vec<(&str, String)> = ["at"]
+        .into_iter()
+        .filter_map(|k| first(pairs, k).map(|v| (k, v.to_string())))
+        .collect();
+    encode(&kept)
+}
+
+/// Today in `zone`.
+async fn today(conn: &mut PgConnection, zone: &str) -> Result<chrono::NaiveDate, sqlx::Error> {
+    Ok(tz::to_local(conn, zone, &[chrono::Utc::now()])
+        .await?
+        .first()
+        .map_or_else(|| chrono::Utc::now().date_naive(), |t| t.date()))
+}
+
+/// A list whose state is a week or month, around `at=YYYY-MM-DD` in the URL (today when
+/// absent).
+struct GridShape {
+    layout: Layout,
+    column: &'static list::Column,
+    anchor: chrono::NaiveDate,
+    today: chrono::NaiveDate,
+}
+
+impl GridShape {
+    /// None for the plain list, or a list with no time column.
+    async fn read(
+        conn: &mut PgConnection,
+        zone: &str,
+        pairs: &[(String, String)],
+        state: &ListState,
+    ) -> Result<Option<GridShape>, sqlx::Error> {
+        let layout = state.layout;
+        let Some(column) = state.date.filter(|_| layout != Layout::List) else {
+            return Ok(None);
+        };
+        let today = today(conn, zone).await?;
+        let anchor = first(pairs, "at")
+            .and_then(|a| chrono::NaiveDate::parse_from_str(a, "%Y-%m-%d").ok())
+            .unwrap_or(today);
+        Ok(Some(GridShape {
+            layout,
+            column,
+            anchor,
+            today,
+        }))
+    }
+
+    /// The rows on the grid's days, with the view's filters and the viewer's access, laid
+    /// out by the date column. Each item reads the row's other shown columns.
+    async fn fetch<R: ListResource>(
+        &self,
+        conn: &mut PgConnection,
+        signed_in: &SignedIn,
+        state: &ListState,
+    ) -> Result<Grid, sqlx::Error> {
+        let zone = signed_in.user.time_zone.as_str();
+        let (start, end) = self.layout.span(self.anchor);
+        let mut columns = vec![self.column];
+        columns.extend(state.columns.iter().filter(|c| c.key != self.column.key));
+        let grid_state = ListState {
+            columns,
+            sorts: vec![(self.column, false)],
+            filters: state.filters.clone(),
+            layout: Layout::List,
+            date: None,
+        };
+        let qb = list::select(
+            R::DEF,
+            &grid_state,
+            zone,
+            |qb| {
+                R::restrict(&signed_in.access, qb);
+                list::push_local_days(qb, self.column, zone, start, end);
+            },
+            GRID_MAX + 1,
+            0,
+        );
+        let mut rows = list::fetch(conn, qb, &grid_state).await?;
+        let capped = rows.len() as i64 > GRID_MAX;
+        rows.truncate(GRID_MAX as usize);
+        let items = rows.into_iter().filter_map(|row| {
+            let Some(list::Cell::Time(Some(at))) = row.cells.first() else {
+                return None;
+            };
+            let text = row.cells[1..]
+                .iter()
+                .map(list::Cell::display)
+                .filter(|t| !t.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · ");
+            Some((
+                at.date(),
+                grid::Item {
+                    time: at.format("%H:%M").to_string(),
+                    text: if text.is_empty() {
+                        "(open)".into()
+                    } else {
+                        text
+                    },
+                    link: R::ROW_PAGES.then(|| format!("{}/{}", R::ROW_BASE, row.id)),
+                    done: false,
+                },
+            ))
+        });
+        let mut grid = Grid::build(self.layout, self.anchor, self.today, items);
+        grid.capped = capped;
+        Ok(grid)
+    }
 }
 
 async fn export<R: ListResource>(

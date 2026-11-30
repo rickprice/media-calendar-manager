@@ -54,7 +54,7 @@ pub async fn load(
 ) -> Result<Option<SavedView>, sqlx::Error> {
     let row = sqlx::query!(
         r#"SELECT pkid, name, owner_user_id IS NULL AS "shared!", is_default,
-                  columns, sort_keys, sort_desc
+                  columns, sort_keys, sort_desc, layout, date_column
              FROM list_views
             WHERE pkid = $1 AND list_code = $2 AND archived_at IS NULL
               AND (owner_user_id = $3 OR owner_user_id IS NULL)"#,
@@ -85,7 +85,15 @@ pub async fn load(
             shared: row.shared,
             is_default: row.is_default,
         },
-        state: ListState::from_saved(def, &row.columns, &row.sort_keys, &row.sort_desc, &filters),
+        state: ListState::from_saved(
+            def,
+            &row.columns,
+            &row.sort_keys,
+            &row.sort_desc,
+            &filters,
+            &row.layout,
+            row.date_column.as_deref(),
+        ),
     }))
 }
 
@@ -132,12 +140,22 @@ pub async fn shared(
     .await
 }
 
-fn sort_parts(state: &ListState) -> (Vec<String>, Vec<String>, Vec<bool>) {
-    (
-        state.columns.iter().map(|c| c.key.to_string()).collect(),
-        state.sorts.iter().map(|(c, _)| c.key.to_string()).collect(),
-        state.sorts.iter().map(|(_, d)| *d).collect(),
-    )
+struct Parts {
+    columns: Vec<String>,
+    sort_keys: Vec<String>,
+    sort_desc: Vec<bool>,
+    layout: &'static str,
+    date: Option<&'static str>,
+}
+
+fn parts(state: &ListState) -> Parts {
+    Parts {
+        columns: state.columns.iter().map(|c| c.key.to_string()).collect(),
+        sort_keys: state.sorts.iter().map(|(c, _)| c.key.to_string()).collect(),
+        sort_desc: state.sorts.iter().map(|(_, d)| *d).collect(),
+        layout: state.layout.code(),
+        date: state.date.map(|c| c.key),
+    }
 }
 
 async fn write_filters(
@@ -176,17 +194,20 @@ pub async fn create(
     name: &str,
     state: &ListState,
 ) -> Result<Uuid, sqlx::Error> {
-    let (columns, sort_keys, sort_desc) = sort_parts(state);
+    let p = parts(state);
     let id = sqlx::query_scalar!(
-        "INSERT INTO list_views (owner_user_id, list_code, name, columns, sort_keys, sort_desc)
-         VALUES ($1, $2, $3, $4, $5, $6)
+        "INSERT INTO list_views (owner_user_id, list_code, name, columns, sort_keys, sort_desc,
+                                 layout, date_column)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          RETURNING pkid",
         owner,
         list_code,
         name.trim(),
-        &columns,
-        &sort_keys,
-        &sort_desc,
+        &p.columns,
+        &p.sort_keys,
+        &p.sort_desc,
+        p.layout,
+        p.date,
     )
     .fetch_one(&mut *conn)
     .await?;
@@ -194,20 +215,23 @@ pub async fn create(
     Ok(id)
 }
 
-/// Replaces a view's columns, sort and filters with `state`.
+/// Replaces a view's columns, sort, filters and layout with `state`.
 pub async fn update(
     conn: &mut PgConnection,
     view_id: Uuid,
     state: &ListState,
 ) -> Result<(), sqlx::Error> {
-    let (columns, sort_keys, sort_desc) = sort_parts(state);
+    let p = parts(state);
     sqlx::query!(
-        "UPDATE list_views SET columns = $2, sort_keys = $3, sort_desc = $4
+        "UPDATE list_views SET columns = $2, sort_keys = $3, sort_desc = $4, layout = $5,
+                               date_column = $6
           WHERE pkid = $1 AND archived_at IS NULL",
         view_id,
-        &columns,
-        &sort_keys,
-        &sort_desc,
+        &p.columns,
+        &p.sort_keys,
+        &p.sort_desc,
+        p.layout,
+        p.date,
     )
     .execute(&mut *conn)
     .await?;
