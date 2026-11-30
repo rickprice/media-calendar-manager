@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO role_permissions (role_id, screen_id, can_insert, can_modify, can_delete)\n         SELECT $1, pkid, $3, $3, $3 FROM screens WHERE code = ANY($2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a083492dcc49f9ae3eeeee395ae414f9d25fca7862f0e7f044e71f4614426c79"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE videos SET state_id = (SELECT pkid FROM workflow_states WHERE code = 'pre_production')\n          WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "45e613b61ddacf43daf4b0391351d8288915bb48dbc08884e45e3f51778b4457"
+}

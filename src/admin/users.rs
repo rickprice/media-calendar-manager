@@ -243,6 +243,7 @@ impl Resource for Users {
 
     async fn choices(
         conn: &mut PgConnection,
+        _access: &Access,
     ) -> Result<HashMap<&'static str, Vec<Choice>>, sqlx::Error> {
         let zones = sqlx::query!("SELECT pkid, code FROM time_zones WHERE is_active ORDER BY code")
             .fetch_all(conn)

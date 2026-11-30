@@ -125,6 +125,7 @@ impl Resource for Grants {
 
     async fn choices(
         conn: &mut PgConnection,
+        _access: &Access,
     ) -> Result<HashMap<&'static str, Vec<Choice>>, sqlx::Error> {
         let groups = sqlx::query!(
             "SELECT pkid, name FROM groups WHERE archived_at IS NULL ORDER BY lower(name)"

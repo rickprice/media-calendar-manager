@@ -5,7 +5,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 use tower_sessions::Session;
 
 use crate::{
-    access::{Permission, Scope, Screen},
+    access::{Access, Permission, Scope, Screen},
     audit::{self, RequestMeta},
     auth::SignedIn,
     csrf,
@@ -35,18 +35,19 @@ pub async fn begin(
     need: Need,
 ) -> Result<Transaction<'static, Postgres>, AppError> {
     csrf::verify(session, csrf_token).await?;
-    match need {
-        Need::Admin => signed_in.access.require_admin()?,
-        Need::Screen(screen, permission, scope) => {
-            signed_in.access.require(screen, permission, scope)?
-        }
-        Need::OwnList { may_open } => {
-            if !may_open {
-                return Err(AppError::Forbidden);
-            }
-        }
+    if !allowed(&signed_in.access, need) {
+        return Err(AppError::Forbidden);
     }
     Ok(audit::begin(pool, Some(signed_in.user.pkid), meta).await?)
+}
+
+/// Whether `access` meets `need`, for pages that only read.
+pub fn allowed(access: &Access, need: Need) -> bool {
+    match need {
+        Need::Admin => access.is_admin(),
+        Need::Screen(screen, permission, scope) => access.allows(screen, permission, scope),
+        Need::OwnList { may_open } => may_open,
+    }
 }
 
 /// A database refusal worded for the person, when the error is one of the schema's rules

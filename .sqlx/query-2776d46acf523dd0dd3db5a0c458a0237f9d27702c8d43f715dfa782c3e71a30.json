@@ -1,0 +1,62 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT v.pkid, coalesce(v.episode_number::text, '') AS \"episode!\", v.working_title,\n                          to_char(v.release_local, $2) AS \"release!\",\n                          coalesce(u.label, ws.label) AS \"stage!\"\n                     FROM videos v\n                     JOIN workflow_state_usage u ON u.workflow_id = v.workflow_id AND u.state_id = v.state_id\n                     JOIN workflow_states ws ON ws.pkid = v.state_id\n                    WHERE v.series_id = $1 AND v.archived_at IS NULL\n                    ORDER BY v.release_local, v.episode_number",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "episode!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "working_title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "working_title"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "release!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "stage!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "2776d46acf523dd0dd3db5a0c458a0237f9d27702c8d43f715dfa782c3e71a30"
+}

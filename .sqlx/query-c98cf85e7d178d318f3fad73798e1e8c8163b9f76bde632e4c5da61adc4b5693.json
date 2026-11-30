@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO milestones (calendar_id, video_id, name, before_finish, done_at)\n         SELECT calendar_id, pkid, 'Script locked', interval '38 days', NULL::timestamptz FROM videos WHERE pkid = $1\n         UNION ALL\n         SELECT calendar_id, pkid, 'Pitched', interval '39 days', now() FROM videos WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c98cf85e7d178d318f3fad73798e1e8c8163b9f76bde632e4c5da61adc4b5693"
+}

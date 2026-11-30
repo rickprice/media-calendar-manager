@@ -1,0 +1,89 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.name AS calendar, gr.name AS group_name, r.name AS role_name,\n                      g.calendar_id::text AS \"calendar_id!\",\n                      g.group_id::text AS \"group_id!\", g.role_id::text AS \"role_id!\",\n                      to_char(g.starts_at AT TIME ZONE $2, $3) AS \"starts_at!\",\n                      coalesce(to_char(g.ends_at AT TIME ZONE $2, $3), '') AS \"ends_at!\"\n                 FROM calendar_grants g\n                 JOIN calendars c ON c.pkid = g.calendar_id AND c.archived_at IS NULL\n                 JOIN groups gr ON gr.pkid = g.group_id AND gr.archived_at IS NULL\n                 JOIN roles r ON r.pkid = g.role_id AND r.archived_at IS NULL\n                WHERE g.pkid = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "calendar",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "calendars",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "group_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "groups",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "role_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "roles",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "calendar_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "group_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "role_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "starts_at!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "ends_at!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "7ab87c4e0c7a80e16b759bd4c4429f85a75966f053a69ad29baaae1f6d9a14c6"
+}

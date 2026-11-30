@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE segments\n                SET video_id = $2, position = $3, title = $4, kind_id = $5, planned_seconds = $6,\n                    project_url = $7, workflow_id = coalesce($8, workflow_id), script = $9\n              WHERE pkid = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Text",
+        "Uuid",
+        "Int4",
+        "Text",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1cb8ef445e6bfbc5d9f5a609381792a4c88701ad7e4041ee16c82171c51c7618"
+}

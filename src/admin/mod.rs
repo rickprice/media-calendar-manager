@@ -1,7 +1,12 @@
-//! The admin screens, built on the CRUD toolkit: users, groups, roles, grants, and the
-//! Activity page for the audit log. Everything here but Activity needs a current admin.
+//! The admin screens, built on the CRUD toolkit: users, groups, roles, grants, calendars,
+//! channels, calendar and channel grants, auditor calendars, and the Activity page for the
+//! audit log. Everything here but Activity needs a current admin.
 
 pub mod activity;
+pub mod auditor_calendars;
+pub mod calendar_grants;
+pub mod calendars;
+pub mod channels;
 pub mod grants;
 pub mod groups;
 pub mod roles;
@@ -23,6 +28,11 @@ pub fn router() -> Router<AppState> {
         .merge(crud::resource_routes::<roles::Roles>())
         .merge(roles::routes())
         .merge(crud::resource_routes::<grants::Grants>())
+        .merge(crud::resource_routes::<calendars::Calendars>())
+        .merge(crud::resource_routes::<channels::Channels>())
+        .merge(crud::resource_routes::<calendar_grants::CalendarGrants>())
+        .merge(crud::resource_routes::<calendar_grants::ChannelGrants>())
+        .merge(crud::resource_routes::<auditor_calendars::AuditorCalendars>())
         .merge(crud::list_routes::<activity::Activity>())
         .merge(crud::preview_routes())
 }

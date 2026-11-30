@@ -9,6 +9,7 @@ pub mod error;
 pub mod markdown;
 pub mod models;
 pub mod password;
+pub mod planning;
 pub mod tz;
 pub mod workflows;
 
@@ -36,8 +37,50 @@ struct DashboardTemplate {
     can_read_activity: bool,
     can_open_workflows: bool,
     screens: Vec<&'static str>,
+    /// Planning pages the person can open: (path, name, what it is).
+    planning: Vec<(&'static str, &'static str, &'static str)>,
     csrf_token: String,
 }
+
+/// The planning pages, and the screen each needs on at least one calendar.
+const PLANNING: [(access::Screen, &str, &str, &str); 6] = [
+    (
+        access::Screen::Videos,
+        "/calendar",
+        "Calendar",
+        "everything due, day by day",
+    ),
+    (
+        access::Screen::Videos,
+        "/problems",
+        "Problems",
+        "late stages and overdue milestones",
+    ),
+    (
+        access::Screen::Series,
+        "/series",
+        "Series",
+        "every video belongs to one",
+    ),
+    (
+        access::Screen::Videos,
+        "/videos",
+        "Videos",
+        "releases, stages and finish dates",
+    ),
+    (
+        access::Screen::Segments,
+        "/segments",
+        "Rundown",
+        "each video's segments",
+    ),
+    (
+        access::Screen::Milestones,
+        "/milestones",
+        "Milestones",
+        "points counted back from the finish",
+    ),
+];
 
 /// Sessions end after this long without a click (guess; see the Security baseline).
 const SESSION_IDLE_HOURS: i64 = 8;
@@ -67,6 +110,7 @@ pub async fn build_router(pool: sqlx::PgPool, secure_cookies: bool) -> Result<Ro
         .merge(auth::router())
         .merge(admin::router())
         .merge(workflows::router())
+        .merge(planning::router())
         .route("/", get(root))
         .with_state(state)
         .layer(auth_layer);
@@ -94,6 +138,11 @@ async fn dashboard(
             .viewable_screens()
             .into_iter()
             .map(|screen| screen.label())
+            .collect(),
+        planning: PLANNING
+            .iter()
+            .filter(|(screen, ..)| planning::can_open(&signed_in.access, *screen))
+            .map(|(_, path, name, about)| (*path, *name, *about))
             .collect(),
         csrf_token: csrf::token(&session).await?,
     })

@@ -170,6 +170,35 @@ impl AccessRow {
     }
 }
 
+/// Where a calendar screen's permission holds, from [`Access::calendars`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Calendars {
+    All,
+    Only(Vec<Uuid>),
+}
+
+impl Calendars {
+    pub fn is_empty(&self) -> bool {
+        matches!(self, Calendars::Only(ids) if ids.is_empty())
+    }
+
+    pub fn contains(&self, calendar_id: Uuid) -> bool {
+        match self {
+            Calendars::All => true,
+            Calendars::Only(ids) => ids.contains(&calendar_id),
+        }
+    }
+
+    /// Pushes `" AND <column> = ANY(...)"` (nothing for every calendar, FALSE for none).
+    pub fn restrict(&self, column: &str, qb: &mut sqlx::QueryBuilder<sqlx::Postgres>) {
+        if let Calendars::Only(ids) = self {
+            qb.push(format!(" AND {column} = ANY("));
+            qb.push_bind(ids.clone());
+            qb.push(")");
+        }
+    }
+}
+
 /// What one user may do right now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Access {
@@ -250,6 +279,24 @@ impl Access {
         } else {
             Err(AppError::Forbidden)
         }
+    }
+
+    /// The calendars where `permission` on `screen` holds for the whole calendar: every one (a
+    /// company-wide row) or just these. Channel rows don't count: they cover one channel, not
+    /// the calendar's videos. List pages put this in their SQL, so hidden rows are never loaded.
+    pub fn calendars(&self, screen: Screen, permission: Permission) -> Calendars {
+        let rows = self.rows.iter().filter(|row| {
+            row.screen == screen.code() && row.channel_id.is_none() && row.gives(permission)
+        });
+        let mut only = Vec::new();
+        for row in rows {
+            match row.calendar_id {
+                None => return Calendars::All,
+                Some(id) if !only.contains(&id) => only.push(id),
+                Some(_) => {}
+            }
+        }
+        Calendars::Only(only)
     }
 
     /// The screens the user can open anywhere, in the `Screen::ALL` order.
@@ -405,6 +452,43 @@ mod tests {
         assert!(a.require_admin().is_err());
         a.system_role = Some(SystemRole::Admin);
         assert!(a.require_admin().is_ok());
+    }
+
+    #[test]
+    fn calendars_lists_where_a_permission_holds_for_the_whole_calendar() {
+        let a = access(vec![
+            row(Some(CAL_A), None, Screen::Videos, true, false, false),
+            row(Some(CAL_B), None, Screen::Videos, false, false, false),
+            row(Some(CAL_B), Some(CH_2), Screen::Videos, true, true, true),
+        ]);
+        assert_eq!(
+            a.calendars(Screen::Videos, Permission::View),
+            Calendars::Only(vec![CAL_A, CAL_B])
+        );
+        assert_eq!(
+            a.calendars(Screen::Videos, Permission::Insert),
+            Calendars::Only(vec![CAL_A])
+        );
+        assert!(a.calendars(Screen::Videos, Permission::Delete).is_empty());
+        assert!(a.calendars(Screen::Series, Permission::View).is_empty());
+        let all = access(vec![row(None, None, Screen::Videos, false, false, false)]);
+        assert_eq!(
+            all.calendars(Screen::Videos, Permission::View),
+            Calendars::All
+        );
+        assert!(all
+            .calendars(Screen::Videos, Permission::View)
+            .contains(CAL_B));
+    }
+
+    #[test]
+    fn restricting_to_calendars_binds_the_ids() {
+        let mut qb = sqlx::QueryBuilder::new("");
+        Calendars::All.restrict("v.calendar_id", &mut qb);
+        assert_eq!(qb.into_string(), "");
+        let mut qb = sqlx::QueryBuilder::new("");
+        Calendars::Only(vec![CAL_A]).restrict("v.calendar_id", &mut qb);
+        assert_eq!(qb.into_string(), " AND v.calendar_id = ANY($1)");
     }
 
     #[test]

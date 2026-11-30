@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO auditor_calendars (system_role_id, role, calendar_id, starts_at)\n             VALUES ($1, 'admin', $2, now())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d60c4db495489abcea34ad31a789027f81e9f244a18a7eab5b38ae45fb282a8c"
+}

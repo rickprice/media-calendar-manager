@@ -2,9 +2,10 @@
 
 A server-rendered app for running a company's video production calendar, built on
 `axum`, `askama` and `sqlx`: no JSON API, no custom JavaScript. The design is in
-[docs/data-model.md](docs/data-model.md). Stages 1 to 3 are built: people, access and the audit log; the CRUD toolkit
+[docs/data-model.md](docs/data-model.md). Stages 1 to 4 are built: people, access and the audit log; the CRUD toolkit
 (lists with saved views, filters, CSV and Excel export, safe Markdown) with the admin screens on it;
-and the workflow crate (`crates/workflow`) with the Workflows screen.
+the workflow crate (`crates/workflow`) with the Workflows screen; and calendars, channels, series,
+videos, their rundowns and milestones, with the calendar and the problems report.
 
 ## Stack
 
@@ -73,8 +74,26 @@ stages with deadlines, its allowed steps, and subtypes such as the shoot-need ty
 database rules behind them: an item starts in its version's first stage and only takes listed
 steps, and a published version never changes. Its SQL is in `migrations/0006_workflow.sql`,
 which also seeds version 1 of the app's workflows (videos, segments, assets, publications,
-gear and shoot needs). Tables that follow a workflow arrive from stage 4 and attach with
-`SELECT workflow_attach('<table>', '<kind>')`.
+gear and shoot needs). Tables that follow a workflow attach with
+`SELECT workflow_attach('<table>', '<kind>')`; videos and segments do so in
+`migrations/0007_calendars_videos.sql`.
+
+## Release times
+
+A video stores one plan date: its release, a clock time on its series' primary channel
+(`videos.release_local`, the one `TIMESTAMP` in the schema). Everything else is worked out from it
+in Postgres, so moving the release moves everything:
+
+- `local_to_utc(clock, zone)` turns a clock time into a moment the way iCalendar does: a time the
+  clocks skip uses the offset from before the jump, and a time that happens twice is the first.
+- `video_channel_times`: each channel goes live at the release plus its follow delay and needs the
+  video its upload lead before that, both counted on the primary channel's clock.
+- `planned_videos`: the release in UTC and the finish (the earliest upload deadline). Milestones
+  and stage deadlines count back from the finish, on the primary's clock too.
+- `calendar_entries` and `schedule_problems` feed the calendar and the problems report.
+
+`tests/release_times.rs` covers both sides of a clock change, skipped and repeated clock times,
+zero and one-day delays across a change, upload leads, the finish, and zone changes.
 
 `cargo test --workspace` runs the crate's own tests too. After changing a query, refresh the
 offline cache with `cargo sqlx prepare --workspace -- --all-targets`.
@@ -100,6 +119,11 @@ offline cache with `cargo sqlx prepare --workspace -- --all-targets`.
 | `/workflows` | GET, POST | Workflow versions (Workflows screen); new draft (`/new`) |
 | `/workflows/{id}` | GET, POST | One version; every button posts an `action` (stages, steps, types, publish, default, new version, retire, discard) |
 | `/workflows/states` | GET, POST | The shared states stages are picked from; new (`/new`), edit (`/{id}`) |
+| `/admin/calendars`, `/admin/channels`, `/admin/calendar-grants`, `/admin/channel-grants`, `/admin/auditor-calendars` | GET, POST | Calendars, primary and follower channels, grants on one calendar or channel, and which calendars each auditor sees (admins) |
+| `/series`, `/videos`, `/segments`, `/milestones` | GET, POST | Series, Videos, Rundown and Milestones screens, on the calendars a person's grants cover |
+| `/videos/{id}/step`, `/segments/{id}/step` | POST | Move a video or segment one step along its workflow |
+| `/calendar` | GET | Everything due, day by day in your zone (`?from=YYYY-MM-DD&days=…&calendar=…`) |
+| `/problems` | GET | Late stages and overdue milestones, problems first |
 
 ## License
 

@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO videos (calendar_id, series_id, primary_channel_id, episode_number,\n                                 working_title, release_local, format_id, workflow_id, state_id,\n                                 brief, script)\n             SELECT s.calendar_id, s.pkid, s.primary_channel_id, $2, $3, $4, $5, $6, $7, $8, $9\n               FROM series s WHERE s.pkid = $1\n             RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Text",
+        "Timestamp",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "56969993b9d04ebc0f2a6f74655c9f2b33c8cc6cce2be5d4682bd89432cb0f41"
+}

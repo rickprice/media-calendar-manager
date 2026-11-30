@@ -673,11 +673,16 @@ async fn activity_shows_each_reader_only_their_rows(pool: PgPool) {
         &[("name", "Editors")],
     )
     .await;
-    // A content row for some calendar (calendars arrive in stage 4; the column is there now).
+    // A content row for some calendar. The audit log's calendar must be a real one.
     let mut tx = audit_tx(&pool).await;
+    let calendar =
+        sqlx::query_scalar!("INSERT INTO calendars (name) VALUES ('Main') RETURNING pkid")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
     sqlx::query!(
         "INSERT INTO audit_events (calendar_id, action, object_type) VALUES ($1, 'videos.update', 'videos')",
-        Uuid::new_v4()
+        calendar
     )
     .execute(&mut *tx)
     .await

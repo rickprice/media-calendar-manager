@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO channel_grants (calendar_id, channel_id, group_id, role_id, starts_at, ends_at)\n             SELECT ch.calendar_id, ch.pkid, $2, $3, $4, $5 FROM channels ch WHERE ch.pkid = $1\n             RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "channel_grants",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9f82a71fd6e85f04a05112a570b2f17c2674fef95841ad1bf0a51d6062326eb8"
+}

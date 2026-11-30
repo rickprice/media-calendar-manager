@@ -38,7 +38,7 @@ use self::{
     write::Need,
 };
 use crate::{
-    access::{Access, Permission},
+    access::{Access, Permission, Scope},
     audit::{self, Event, RequestMeta},
     auth::SignedIn,
     csrf,
@@ -52,11 +52,14 @@ pub const PAGE_SIZE: i64 = 100;
 
 /// A list of rows: what it shows, and to whom.
 pub trait ListResource: Send + Sync + 'static {
-    /// Where the list lives, such as `/admin/users`. Rows link to `{PATH}/{id}`.
+    /// Where the list lives, such as `/admin/users`. Rows link to `{ROW_BASE}/{id}`.
     const PATH: &'static str;
     const DEF: &'static ListDef;
     /// Whether rows have their own page.
     const ROW_PAGES: bool = true;
+    /// Where row links point: the list's own pages, or another screen's (a report row links
+    /// to its video).
+    const ROW_BASE: &'static str = Self::PATH;
 
     /// May this person open the list (and so export it and keep personal views of it)?
     fn can_view(access: &Access) -> bool;
@@ -86,6 +89,8 @@ pub struct PageContext<'a> {
     pub signed_in: &'a SignedIn,
     pub csrf_token: &'a str,
     pub id: Uuid,
+    /// Where the row lives, as stored.
+    pub scope: Scope,
     pub record: Record,
     pub form: FormView,
     pub notice: Option<&'static str>,
@@ -100,14 +105,35 @@ pub trait Resource: ListResource {
     /// The archive button's label, or None when rows can't be archived from here.
     const ARCHIVE: Option<&'static str> = Some("Archive");
 
-    /// What a write needs. Admin tables leave the default.
-    fn need(_permission: Permission) -> Need {
+    /// What reading or writing a row needs, at `scope`: where the row lives, from
+    /// [`Resource::scope`] (a stored row) or [`Resource::insert_scope`] (a new one). Admin
+    /// tables leave the default.
+    fn need(_permission: Permission, _scope: Scope) -> Need {
         Need::Admin
     }
 
-    /// The choices for each `Choice` field.
+    /// Where a stored row lives, read from the database: its calendar or channel. None when
+    /// there is no live row. Admin and company-wide tables leave the default.
+    fn scope(
+        _conn: &mut PgConnection,
+        _id: Uuid,
+    ) -> impl Future<Output = Result<Option<Scope>, sqlx::Error>> + Send {
+        async { Ok(Some(Scope::Company)) }
+    }
+
+    /// Where a new row would live, from the parent its form picked (looked up in the database,
+    /// never taken from the request). None when that parent is gone.
+    fn insert_scope(
+        _conn: &mut PgConnection,
+        _input: &Input,
+    ) -> impl Future<Output = Result<Option<Scope>, sqlx::Error>> + Send {
+        async { Ok(Some(Scope::Company)) }
+    }
+
+    /// The choices for each `Choice` field, narrowed to what this person may see.
     fn choices(
         _conn: &mut PgConnection,
+        _access: &Access,
     ) -> impl Future<Output = Result<HashMap<&'static str, Vec<Choice>>, sqlx::Error>> + Send {
         async { Ok(HashMap::new()) }
     }
@@ -180,6 +206,12 @@ pub trait Resource: ListResource {
                 has_diagram: ctx.form.has_diagram(),
                 form: ctx.form,
                 archive: Self::ARCHIVE
+                    .filter(|_| {
+                        write::allowed(
+                            &ctx.signed_in.access,
+                            Self::need(Permission::Delete, ctx.scope),
+                        )
+                    })
                     .map(|label| (format!("{}/{}/archive", Self::PATH, ctx.id), label)),
                 notice: ctx.notice,
                 csrf_token: ctx.csrf_token.to_string(),
@@ -734,7 +766,7 @@ async fn list_page<R: ListResource>(
         rows: rows
             .into_iter()
             .map(|row| RowView {
-                link: R::ROW_PAGES.then(|| format!("{}/{}", R::PATH, row.id)),
+                link: R::ROW_PAGES.then(|| format!("{}/{}", R::ROW_BASE, row.id)),
                 cells: row.cells.iter().map(list::Cell::display).collect(),
             })
             .collect(),
@@ -1023,7 +1055,7 @@ async fn new_page<R: Resource>(
         return Err(AppError::Forbidden);
     }
     let mut conn = state.pool.acquire().await?;
-    let choices = R::choices(&mut conn).await?;
+    let choices = R::choices(&mut conn, &signed_in.access).await?;
     let values = R::new_values(&mut conn, &signed_in).await?;
     drop(conn);
     let csrf_token = csrf::token(&session).await?;
@@ -1058,7 +1090,7 @@ async fn read_input<R: Resource>(
     AppError,
 > {
     let mut conn = pool.acquire().await?;
-    let choices = R::choices(&mut conn).await?;
+    let choices = R::choices(&mut conn, &signed_in.access).await?;
     let input = form::read(
         &mut conn,
         &signed_in.user.time_zone,
@@ -1078,15 +1110,10 @@ async fn create<R: Resource>(
     Form(raw): Form<HashMap<String, String>>,
 ) -> Result<Response, AppError> {
     let token = raw.get("csrf_token").cloned().unwrap_or_default();
-    let mut tx = write::begin(
-        &state.pool,
-        &signed_in,
-        &session,
-        &meta,
-        &token,
-        R::need(Permission::Insert),
-    )
-    .await?;
+    csrf::verify(&session, &token).await?;
+    if !R::can_insert(&signed_in.access) {
+        return Err(AppError::Forbidden);
+    }
     let (input, choices) = read_input::<R>(&state.pool, &signed_in, &raw).await?;
     let again = |errors: FieldErrors, message: Option<String>| {
         let mut form = form::view(
@@ -1112,6 +1139,25 @@ async fn create<R: Resource>(
         Ok(input) => input,
         Err(errors) => return again(errors, None),
     };
+    let scope = {
+        let mut conn = state.pool.acquire().await?;
+        R::insert_scope(&mut conn, &input).await?
+    };
+    let Some(scope) = scope else {
+        return again(
+            FieldErrors::new(),
+            Some("Something picked on the form is no longer there.".to_string()),
+        );
+    };
+    let mut tx = write::begin(
+        &state.pool,
+        &signed_in,
+        &session,
+        &meta,
+        &token,
+        R::need(Permission::Insert, scope),
+    )
+    .await?;
     let result = async {
         let id = R::insert(&mut tx, &input).await?;
         tx.commit().await?;
@@ -1165,10 +1211,14 @@ pub async fn record_page<R: Resource>(
         return Err(AppError::Forbidden);
     }
     let mut conn = pool.acquire().await?;
+    let scope = R::scope(&mut conn, id).await?.ok_or(AppError::NotFound)?;
+    if !write::allowed(&signed_in.access, R::need(Permission::View, scope)) {
+        return Err(AppError::Forbidden);
+    }
     let record = R::load(&mut conn, id, &signed_in.user.time_zone)
         .await?
         .ok_or(AppError::NotFound)?;
-    let choices = R::choices(&mut conn).await?;
+    let choices = R::choices(&mut conn, &signed_in.access).await?;
     drop(conn);
     let url = format!("{}/{id}", R::PATH);
     let tick_url = format!("{url}/tick");
@@ -1188,6 +1238,7 @@ pub async fn record_page<R: Resource>(
         signed_in,
         csrf_token,
         id,
+        scope,
         record,
         form,
         notice,
@@ -1225,13 +1276,14 @@ async fn save<R: Resource>(
     Form(raw): Form<HashMap<String, String>>,
 ) -> Result<Response, AppError> {
     let token = raw.get("csrf_token").cloned().unwrap_or_default();
+    let scope = stored_scope::<R>(&state.pool, id).await?;
     let mut tx = write::begin(
         &state.pool,
         &signed_in,
         &session,
         &meta,
         &token,
-        R::need(Permission::Modify),
+        R::need(Permission::Modify, scope),
     )
     .await?;
     let (input, choices) = read_input::<R>(&state.pool, &signed_in, &raw).await?;
@@ -1258,6 +1310,7 @@ async fn save<R: Resource>(
             signed_in: &signed_in,
             csrf_token: &token,
             id,
+            scope,
             record,
             form,
             notice: None,
@@ -1281,6 +1334,13 @@ async fn save<R: Resource>(
     }
 }
 
+/// Where a stored row lives, for the access check before changing it. A row that is gone (or
+/// archived) is not found.
+pub async fn stored_scope<R: Resource>(pool: &PgPool, id: Uuid) -> Result<Scope, AppError> {
+    let mut conn = pool.acquire().await?;
+    R::scope(&mut conn, id).await?.ok_or(AppError::NotFound)
+}
+
 #[derive(Debug, Deserialize)]
 pub struct CsrfOnly {
     pub csrf_token: String,
@@ -1297,13 +1357,14 @@ async fn archive<R: Resource>(
     if R::ARCHIVE.is_none() {
         return Err(AppError::NotFound);
     }
+    let scope = stored_scope::<R>(&state.pool, id).await?;
     let mut tx = write::begin(
         &state.pool,
         &signed_in,
         &session,
         &meta,
         &form.csrf_token,
-        R::need(Permission::Delete),
+        R::need(Permission::Delete, scope),
     )
     .await?;
     let result = async {
@@ -1351,13 +1412,14 @@ async fn tick<R: Resource>(
         .iter()
         .find(|f| f.name == query.field && f.kind == form::FieldKind::Markdown)
         .ok_or(AppError::NotFound)?;
+    let scope = stored_scope::<R>(&state.pool, id).await?;
     let mut tx = write::begin(
         &state.pool,
         &signed_in,
         &session,
         &meta,
         &form.csrf_token,
-        R::need(Permission::Modify),
+        R::need(Permission::Modify, scope),
     )
     .await?;
     let text = R::text(&mut tx, id, field.name)

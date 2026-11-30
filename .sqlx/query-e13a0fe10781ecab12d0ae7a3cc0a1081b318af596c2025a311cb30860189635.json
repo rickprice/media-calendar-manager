@@ -1,0 +1,56 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.pkid, m.name,\n                              to_char(local_to_utc(v.finish_local - m.before_finish, v.zone)\n                                      AT TIME ZONE $2, $3) AS \"due!\",\n                              coalesce(to_char(m.done_at AT TIME ZONE $2, $3), '') AS \"done!\"\n                         FROM milestones m JOIN planned_videos v ON v.pkid = m.video_id\n                        WHERE m.video_id = $1 AND m.archived_at IS NULL\n                        ORDER BY m.before_finish DESC, lower(m.name)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "milestones",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "milestones",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "due!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "done!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "e13a0fe10781ecab12d0ae7a3cc0a1081b318af596c2025a311cb30860189635"
+}

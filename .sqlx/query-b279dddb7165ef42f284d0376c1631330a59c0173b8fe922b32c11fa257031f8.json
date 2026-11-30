@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT release_at AS \"release_at!\", finish_at AS \"finish_at!\"\n             FROM planned_videos WHERE pkid = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "release_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "planned_videos",
+            "name": "release_at"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "finish_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "planned_videos",
+            "name": "finish_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "b279dddb7165ef42f284d0376c1631330a59c0173b8fe922b32c11fa257031f8"
+}
