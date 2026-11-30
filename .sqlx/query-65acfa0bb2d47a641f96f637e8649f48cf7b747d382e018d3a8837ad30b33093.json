@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE segments SET state_id = $2 WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "65acfa0bb2d47a641f96f637e8649f48cf7b747d382e018d3a8837ad30b33093"
+}

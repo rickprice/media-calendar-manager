@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO calendar_grants (calendar_id, group_id, role_id, starts_at)\n         VALUES ($1, $2, $3, now() - interval '1 day')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c11adc774ec5f569a52cbc3e09a230b90663bb0477080a5c4531619f43dce540"
+}

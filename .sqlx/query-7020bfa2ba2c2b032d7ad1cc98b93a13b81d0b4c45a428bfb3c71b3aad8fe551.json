@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT v.calendar_id FROM videos v\n           JOIN series s ON s.pkid = v.series_id AND s.archived_at IS NULL\n           JOIN calendars c ON c.pkid = v.calendar_id AND c.archived_at IS NULL\n          WHERE v.pkid = $1 AND v.archived_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "calendar_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "calendar_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7020bfa2ba2c2b032d7ad1cc98b93a13b81d0b4c45a428bfb3c71b3aad8fe551"
+}

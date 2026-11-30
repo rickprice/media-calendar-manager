@@ -356,9 +356,14 @@ async fn exports_follow_the_view_and_are_logged(pool: PgPool) {
 
     // An export keeps the viewer's access: an auditor's Activity export has no calendar rows.
     let mut tx = audit_tx(&pool).await;
+    let calendar =
+        sqlx::query_scalar!("INSERT INTO calendars (name) VALUES ('Main') RETURNING pkid")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
     sqlx::query!(
         "INSERT INTO audit_events (calendar_id, action) VALUES ($1, 'videos.update')",
-        Uuid::new_v4()
+        calendar
     )
     .execute(&mut *tx)
     .await

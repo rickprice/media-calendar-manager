@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT go_live_at AS \"go_live_at!\", upload_by AS \"upload_by!\"\n             FROM video_channel_times WHERE video_id = $1 AND channel_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "go_live_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "video_channel_times",
+            "name": "go_live_at"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "upload_by!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "video_channel_times",
+            "name": "upload_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "d4b4d08a67fb24d6a73895ed40a627fddd00e0c84ba8636b5fb351d1dc3cfde5"
+}

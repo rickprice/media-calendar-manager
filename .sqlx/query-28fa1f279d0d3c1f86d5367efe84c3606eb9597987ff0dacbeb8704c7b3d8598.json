@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE segments SET archived_at = now() WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "28fa1f279d0d3c1f86d5367efe84c3606eb9597987ff0dacbeb8704c7b3d8598"
+}

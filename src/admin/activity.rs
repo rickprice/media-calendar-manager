@@ -1,9 +1,10 @@
 //! Activity: the audit log as a list, filtered by date, person or object like any other.
 //!
 //! Who reads which rows (CLAUDE.md rule 4): an admin reads every row; a current auditor reads
-//! the rows that belong to no calendar (sign-ins, access, gear, workflows) and, from stage 4,
-//! those of the calendars listed for them; a role with the History screen reads the rows of
-//! the calendars it covers (a company-wide grant covers every calendar's rows).
+//! the rows that belong to no calendar (sign-ins, access, gear, workflows) and those of the
+//! calendars listed for them (their auditor calendars give them the History screen there); a
+//! role with the History screen reads the rows of the calendars it covers (a company-wide
+//! grant covers every calendar's rows).
 
 use sqlx::{Postgres, QueryBuilder};
 use uuid::Uuid;

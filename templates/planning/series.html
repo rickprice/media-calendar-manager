@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block head %}{% if has_diagram %}{% include "mermaid.html" %}{% endif %}{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb"><ul><li><a href="{{ path }}">Series</a></li><li>{{ title }}</li></ul></nav>
+{% if let Some(notice) = notice %}<p role="status">{{ notice }}</p>{% endif %}
+
+<article>
+    <h1>{{ title }}</h1>
+    {% include "crud/form.html" %}
+</article>
+
+{% if can_see_videos %}
+<article>
+    <h2>Episodes</h2>
+    {% if episodes.is_empty() %}
+    <p>No videos yet. <a href="/videos/new">Add one</a>.</p>
+    {% else %}
+    <table>
+        <thead><tr><th>#</th><th>Working title</th><th>Release ({{ time_zone }})</th><th>Stage</th></tr></thead>
+        <tbody>
+        {% for e in episodes %}
+        <tr>
+            <td>{{ e.episode }}</td>
+            <td><a href="/videos/{{ e.pkid }}">{{ e.working_title }}</a></td>
+            <td>{{ e.release }}</td>
+            <td>{{ e.stage }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+</article>
+{% endif %}
+
+{% if can_archive %}
+<form method="post" action="{{ path }}/{{ id }}/archive">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="secondary">Archive</button>
+</form>
+{% endif %}
+{% endblock %}

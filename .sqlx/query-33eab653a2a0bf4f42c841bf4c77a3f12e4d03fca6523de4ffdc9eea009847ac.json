@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) FROM information_schema.columns\n          WHERE table_name IN ('channels', 'series', 'milestones')\n            AND data_type LIKE 'timestamp%'\n            AND column_name NOT IN ('created_at', 'archived_at', 'done_at')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "33eab653a2a0bf4f42c841bf4c77a3f12e4d03fca6523de4ffdc9eea009847ac"
+}

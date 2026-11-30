@@ -1,0 +1,70 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.display_name, c.name AS calendar,\n                      ac.system_role_id::text AS \"system_role_id!\",\n                      ac.calendar_id::text AS \"calendar_id!\",\n                      to_char(ac.starts_at AT TIME ZONE $2, $3) AS \"starts_at!\",\n                      coalesce(to_char(ac.ends_at AT TIME ZONE $2, $3), '') AS \"ends_at!\"\n                 FROM auditor_calendars ac\n                 JOIN system_roles sr ON sr.pkid = ac.system_role_id\n                 JOIN users u ON u.pkid = sr.user_id\n                 JOIN calendars c ON c.pkid = ac.calendar_id AND c.archived_at IS NULL\n                WHERE ac.pkid = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "display_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "calendar",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "calendars",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "system_role_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "calendar_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "starts_at!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "ends_at!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "3f927c7b1a77ff2b7d57d2c89b2ced600ab5073acad2b89a3449b971a250f3a0"
+}

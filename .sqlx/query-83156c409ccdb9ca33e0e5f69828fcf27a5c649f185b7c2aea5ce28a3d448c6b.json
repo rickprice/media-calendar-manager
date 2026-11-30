@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE videos SET workflow_id = (SELECT pkid FROM workflows WHERE kind = 'segment' AND is_default)\n              WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "83156c409ccdb9ca33e0e5f69828fcf27a5c649f185b7c2aea5ce28a3d448c6b"
+}

@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE milestones\n                SET video_id = $2, name = $3, before_finish = $4::text::interval, done_at = $5\n              WHERE pkid = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1c67605270e72920b164b913d67fd6bf9853694c3cff2e17dd1b582149b544cd"
+}

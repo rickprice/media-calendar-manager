@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.calendar_id FROM series s\n               JOIN calendars c ON c.pkid = s.calendar_id AND c.archived_at IS NULL\n              WHERE s.pkid = $1 AND s.archived_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "calendar_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "series",
+            "name": "calendar_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c281dfb9e0efb771328452b21d19c72e13174dd1ab75c95c69ea1bc23d6f39dd"
+}

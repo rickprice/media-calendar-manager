@@ -216,3 +216,140 @@ pub async fn plain_browser(pool: &PgPool, login_name: &str) -> (Uuid, Browser) {
     browser.sign_in(login_name, GOOD_PASSWORD).await;
     (user, browser)
 }
+
+// ===== Calendars and videos (stage 4) =====
+
+pub async fn add_calendar(conn: &mut PgConnection, name: &str) -> Uuid {
+    sqlx::query_scalar!(
+        "INSERT INTO calendars (name) VALUES ($1) RETURNING pkid",
+        name
+    )
+    .fetch_one(conn)
+    .await
+    .unwrap()
+}
+
+/// A primary channel (`follows` None) or a follower of `follows` after `delay`, in `zone`, with
+/// an upload lead of `lead` (Postgres interval text, such as '2 days').
+pub async fn add_channel(
+    conn: &mut PgConnection,
+    calendar_id: Uuid,
+    name: &str,
+    zone: &str,
+    lead: &str,
+    follows: Option<(Uuid, &str)>,
+) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar!(
+        "INSERT INTO channels (calendar_id, name, platform_id, time_zone_id, upload_lead,
+                               follows_channel_id, follow_delay)
+         VALUES ($1, $2, (SELECT pkid FROM platforms WHERE code = 'youtube'),
+                 (SELECT pkid FROM time_zones WHERE code = $3), $4::text::interval,
+                 $5, $6::text::interval)
+         RETURNING pkid",
+        calendar_id,
+        name,
+        zone,
+        lead,
+        follows.map(|(id, _)| id),
+        follows.map(|(_, delay)| delay),
+    )
+    .fetch_one(conn)
+    .await
+}
+
+/// A series on `channel_id`, on that channel's calendar.
+pub async fn add_series(
+    conn: &mut PgConnection,
+    channel_id: Uuid,
+    title: &str,
+) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar!(
+        "INSERT INTO series (calendar_id, primary_channel_id, title)
+         SELECT calendar_id, pkid, $2 FROM channels WHERE pkid = $1
+         RETURNING pkid",
+        channel_id,
+        title
+    )
+    .fetch_one(conn)
+    .await
+}
+
+/// A video in `series_id` on the default video workflow's first stage, released at the clock
+/// time `release_local` ('2026-03-07 10:00') on the series' primary channel.
+pub async fn add_video(
+    conn: &mut PgConnection,
+    series_id: Uuid,
+    title: &str,
+    release_local: &str,
+) -> Uuid {
+    sqlx::query_scalar!(
+        "INSERT INTO videos (calendar_id, series_id, primary_channel_id, working_title, format_id,
+                             workflow_id, state_id, release_local)
+         SELECT s.calendar_id, s.pkid, s.primary_channel_id, $2,
+                (SELECT pkid FROM video_formats WHERE code = 'long_form'), w.pkid, u.state_id,
+                $3::text::timestamp
+           FROM series s, workflows w
+           JOIN workflow_state_usage u ON u.workflow_id = w.pkid AND u.is_initial
+          WHERE s.pkid = $1 AND w.kind = 'video' AND w.is_default
+         RETURNING pkid",
+        series_id,
+        title,
+        release_local
+    )
+    .fetch_one(conn)
+    .await
+    .unwrap()
+}
+
+/// A role with `screens` (all four permissions each), granted to a new group holding `user_id`
+/// on `calendar_id` from yesterday on.
+pub async fn grant_on_calendar(
+    conn: &mut PgConnection,
+    user_id: Uuid,
+    calendar_id: Uuid,
+    screens: &[&str],
+    can_change: bool,
+) {
+    let group = sqlx::query_scalar!(
+        "INSERT INTO groups (name) VALUES ('Group ' || gen_random_uuid()) RETURNING pkid"
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    let role = sqlx::query_scalar!(
+        "INSERT INTO roles (name) VALUES ('Role ' || gen_random_uuid()) RETURNING pkid"
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    let screens: Vec<String> = screens.iter().map(|s| s.to_string()).collect();
+    sqlx::query!(
+        "INSERT INTO role_permissions (role_id, screen_id, can_insert, can_modify, can_delete)
+         SELECT $1, pkid, $3, $3, $3 FROM screens WHERE code = ANY($2)",
+        role,
+        &screens,
+        can_change
+    )
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    sqlx::query!(
+        "INSERT INTO group_members (group_id, user_id, starts_at, employment)
+         SELECT $1, pkid, started_at, employment FROM users WHERE pkid = $2",
+        group,
+        user_id
+    )
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    sqlx::query!(
+        "INSERT INTO calendar_grants (calendar_id, group_id, role_id, starts_at)
+         VALUES ($1, $2, $3, now() - interval '1 day')",
+        calendar_id,
+        group,
+        role
+    )
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+}

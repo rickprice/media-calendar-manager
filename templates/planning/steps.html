@@ -1,0 +1,14 @@
+{# The stage an item is in and its step buttons. Needs `stage` (planning::steps::StageView),
+   `can_step`, `path`, `id` and `csrf_token`. #}
+<p>Stage: <strong>{{ stage.stage }}</strong> <small>({{ stage.workflow }})</small></p>
+{% if can_step && !stage.steps.is_empty() %}
+<div role="group">
+    {% for s in stage.steps %}
+    <form method="post" action="{{ path }}/{{ id }}/step">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="to_state_id" value="{{ s.to_state_id }}">
+        <button type="submit" class="outline">{{ s.label }}</button>
+    </form>
+    {% endfor %}
+</div>
+{% endif %}

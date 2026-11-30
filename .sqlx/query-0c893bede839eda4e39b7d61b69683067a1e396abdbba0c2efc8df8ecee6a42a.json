@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE calendar_grants\n                SET calendar_id = $2, group_id = $3, role_id = $4, starts_at = $5, ends_at = $6\n              WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0c893bede839eda4e39b7d61b69683067a1e396abdbba0c2efc8df8ecee6a42a"
+}

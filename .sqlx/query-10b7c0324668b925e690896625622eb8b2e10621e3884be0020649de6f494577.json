@@ -1,0 +1,104 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.kind AS \"kind!\", e.label AS \"label!\", e.video_id AS \"video_id!\",\n                  v.working_title, c.name AS calendar,\n                  to_char(e.due_at AT TIME ZONE $1, 'YYYY-MM-DD Dy') AS \"day!\",\n                  to_char(e.due_at AT TIME ZONE $1, 'HH24:MI') AS \"time!\",\n                  coalesce(to_char(e.done_at AT TIME ZONE $1, 'YYYY-MM-DD HH24:MI'), '') AS \"done!\"\n             FROM calendar_entries e\n             JOIN videos v ON v.pkid = e.video_id\n             JOIN series s ON s.pkid = v.series_id AND s.archived_at IS NULL\n             JOIN calendars c ON c.pkid = e.calendar_id AND c.archived_at IS NULL\n            WHERE e.due_at >= local_to_utc($2::date::timestamp, $1)\n              AND e.due_at <  local_to_utc(($2::date + $3::int)::timestamp, $1)\n              AND ($4 OR e.calendar_id = ANY($5))\n              AND (e.kind <> 'milestone' OR $6 OR e.calendar_id = ANY($7))\n              AND ($8::uuid IS NULL OR e.calendar_id = $8)\n            ORDER BY e.due_at, v.working_title, e.kind\n            LIMIT 2000",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "calendar_entries",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "label!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "calendar_entries",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "video_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "calendar_entries",
+            "name": "video_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "working_title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "working_title"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "calendar",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "calendars",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "day!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "time!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "done!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Date",
+        "Int4",
+        "Bool",
+        "UuidArray",
+        "Bool",
+        "UuidArray",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      false,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "10b7c0324668b925e690896625622eb8b2e10621e3884be0020649de6f494577"
+}

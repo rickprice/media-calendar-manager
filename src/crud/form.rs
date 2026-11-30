@@ -24,6 +24,14 @@ pub enum FieldKind {
     Time,
     /// One of the choices the table offers for this field (a pkid).
     Choice,
+    /// A whole number, from zero up.
+    Int,
+    /// A clock time with no zone, kept as typed: a video's release, which is a clock time on
+    /// its primary channel, not in the viewer's zone.
+    LocalTime,
+    /// A length of time as Postgres reads it ("2 days", "36 hours", "1 day 10:00"). Kept as
+    /// text that Postgres has checked; statements cast it with `::interval`.
+    Duration,
 }
 
 #[derive(Debug)]
@@ -49,6 +57,8 @@ pub enum InputValue {
     Bool(bool),
     Time(Option<DateTime<Utc>>),
     Id(Option<Uuid>),
+    Int(Option<i32>),
+    Local(Option<NaiveDateTime>),
 }
 
 /// What a form posted, field by field. Getters give the empty value for a field that isn't
@@ -88,6 +98,20 @@ impl Input {
             _ => None,
         }
     }
+
+    pub fn int(&self, name: &str) -> Option<i32> {
+        match self.values.get(name) {
+            Some(InputValue::Int(n)) => *n,
+            _ => None,
+        }
+    }
+
+    pub fn local_time(&self, name: &str) -> Option<NaiveDateTime> {
+        match self.values.get(name) {
+            Some(InputValue::Local(t)) => *t,
+            _ => None,
+        }
+    }
 }
 
 /// Field name to message, for the fields that didn't read.
@@ -105,6 +129,7 @@ pub async fn read(
     let mut input = Input::default();
     let mut errors = FieldErrors::new();
     let mut local_times: Vec<(&'static str, NaiveDateTime)> = Vec::new();
+    let mut durations: Vec<(&'static str, String)> = Vec::new();
 
     for field in fields {
         let typed = raw.get(field.name).map(String::as_str).unwrap_or_default();
@@ -135,6 +160,40 @@ pub async fn read(
                     continue;
                 }
             }
+            FieldKind::Int => {
+                if trimmed.is_empty() {
+                    InputValue::Int(None)
+                } else {
+                    match trimmed.parse::<i32>() {
+                        Ok(n) if n >= 0 => InputValue::Int(Some(n)),
+                        _ => {
+                            errors.insert(field.name, "Give a whole number.");
+                            continue;
+                        }
+                    }
+                }
+            }
+            FieldKind::LocalTime => {
+                if trimmed.is_empty() {
+                    InputValue::Local(None)
+                } else if let Some(local) = tz::parse_local(trimmed) {
+                    InputValue::Local(Some(local))
+                } else {
+                    errors.insert(field.name, "Give a date and time.");
+                    continue;
+                }
+            }
+            FieldKind::Duration => {
+                if trimmed.is_empty() {
+                    InputValue::Text(None)
+                } else if trimmed.chars().count() > 100 {
+                    errors.insert(field.name, "That's too long.");
+                    continue;
+                } else {
+                    durations.push((field.name, trimmed.to_string()));
+                    continue;
+                }
+            }
             FieldKind::Choice => {
                 if trimmed.is_empty() {
                     InputValue::Id(None)
@@ -153,6 +212,17 @@ pub async fn read(
             }
         };
         input.values.insert(field.name, value);
+    }
+
+    for (name, text) in durations {
+        let ok = sqlx::query_scalar!(r#"SELECT pg_input_is_valid($1, 'interval') AS "ok!""#, text)
+            .fetch_one(&mut *conn)
+            .await?;
+        if ok {
+            input.values.insert(name, InputValue::Text(Some(text)));
+        } else {
+            errors.insert(name, "Give a length of time, such as 2 days or 36 hours.");
+        }
     }
 
     let locals: Vec<NaiveDateTime> = local_times.iter().map(|(_, t)| *t).collect();
@@ -237,6 +307,9 @@ pub fn view(
                 FieldKind::Bool => ("checkbox", 0),
                 FieldKind::Time => ("datetime-local", 0),
                 FieldKind::Choice => ("select", 0),
+                FieldKind::Int => ("number", 0),
+                FieldKind::LocalTime => ("datetime-local", 0),
+                FieldKind::Duration => ("text", 100),
             };
             let rendered = match (field.kind, tick_url) {
                 (FieldKind::Markdown, Some(url)) if !value.trim().is_empty() => {
@@ -410,6 +483,70 @@ mod tests {
         assert_eq!(errors.len(), 2);
         assert_eq!(errors.get("name"), Some(&"Fill this in."));
         assert_eq!(errors.get("pick"), Some(&"Fill this in."));
+    }
+
+    static MORE: [Field; 3] = [
+        Field {
+            name: "n",
+            label: "N",
+            kind: FieldKind::Int,
+            required: false,
+            help: "",
+        },
+        Field {
+            name: "clock",
+            label: "Clock",
+            kind: FieldKind::LocalTime,
+            required: false,
+            help: "",
+        },
+        Field {
+            name: "lead",
+            label: "Lead",
+            kind: FieldKind::Duration,
+            required: false,
+            help: "",
+        },
+    ];
+
+    #[sqlx::test]
+    async fn numbers_clock_times_and_durations_read_as_typed(pool: PgPool) {
+        let mut conn = pool.acquire().await.unwrap();
+        let input = read(
+            &mut conn,
+            "America/Toronto",
+            &MORE,
+            &raw(&[
+                ("n", "12"),
+                ("clock", "2026-03-08T02:30"),
+                ("lead", "1 day 2 hours"),
+            ]),
+            &HashMap::new(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(input.int("n"), Some(12));
+        // A clock time stays as typed, even one the viewer's zone skips.
+        assert_eq!(
+            input.local_time("clock").unwrap().to_string(),
+            "2026-03-08 02:30:00"
+        );
+        assert_eq!(input.text("lead"), "1 day 2 hours");
+
+        let errors = read(
+            &mut conn,
+            "UTC",
+            &MORE,
+            &raw(&[("n", "-1"), ("clock", "soon"), ("lead", "a while")]),
+            &HashMap::new(),
+        )
+        .await
+        .unwrap()
+        .unwrap_err();
+        assert_eq!(errors.get("n"), Some(&"Give a whole number."));
+        assert_eq!(errors.get("clock"), Some(&"Give a date and time."));
+        assert!(errors.contains_key("lead"));
     }
 
     #[test]

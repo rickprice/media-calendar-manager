@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block head %}{% if has_diagram %}{% include "mermaid.html" %}{% endif %}{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb"><ul><li><a href="{{ path }}">Videos</a></li><li><a href="/series/{{ series_id }}">{{ series }}</a></li><li>{{ title }}</li></ul></nav>
+{% if let Some(notice) = notice %}<p role="status">{{ notice }}</p>{% endif %}
+
+<article>
+    <h1>{{ title }}</h1>
+    <p>{{ calendar }} · {{ series }}</p>
+    {% include "planning/steps.html" %}
+    <p>Release: <strong>{{ release_clock }}</strong> on the primary channel's clock ({{ time_zone }}),
+        which is {{ release_yours }} your time ({{ your_zone }}).<br>
+        Finish: <strong>{{ finish_yours }}</strong> your time. Milestones and stage deadlines count back from it.</p>
+    <table>
+        <thead><tr><th>Channel</th><th>Goes live (your time)</th><th>Upload by (your time)</th></tr></thead>
+        <tbody>
+        {% for c in channels %}
+        <tr>
+            <td>{{ c.channel }}{% if c.is_primary %} (primary){% endif %}</td>
+            <td>{{ c.go_live }}</td>
+            <td>{{ c.upload_by }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</article>
+
+<article>
+    <h2>Details</h2>
+    {% include "crud/form.html" %}
+</article>
+
+{% if let Some(segments) = segments %}
+<article>
+    <h2>Rundown</h2>
+    {% if segments.is_empty() %}
+    <p>No segments yet.</p>
+    {% else %}
+    <table>
+        <thead><tr><th>#</th><th>Segment</th><th>Kind</th><th>Stage</th><th>Seconds</th></tr></thead>
+        <tbody>
+        {% for g in segments %}
+        <tr>
+            <td>{{ g.position }}</td>
+            <td><a href="/segments/{{ g.pkid }}">{{ g.title }}</a></td>
+            <td>{{ g.kind }}</td>
+            <td>{{ g.stage }}</td>
+            <td>{{ g.planned_seconds }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+    <p><a href="/segments/new">Add a segment</a></p>
+</article>
+{% endif %}
+
+{% if let Some(milestones) = milestones %}
+<article>
+    <h2>Milestones</h2>
+    {% if milestones.is_empty() %}
+    <p>No milestones yet.</p>
+    {% else %}
+    <table>
+        <thead><tr><th>Milestone</th><th>Due (your time)</th><th>Done</th></tr></thead>
+        <tbody>
+        {% for m in milestones %}
+        <tr>
+            <td><a href="/milestones/{{ m.pkid }}">{{ m.name }}</a></td>
+            <td>{{ m.due }}</td>
+            <td>{{ m.done }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+    <p><a href="/milestones/new">Add a milestone</a></p>
+</article>
+{% endif %}
+
+{% if can_archive %}
+<form method="post" action="{{ path }}/{{ id }}/archive">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="secondary">Archive</button>
+</form>
+{% endif %}
+{% endblock %}

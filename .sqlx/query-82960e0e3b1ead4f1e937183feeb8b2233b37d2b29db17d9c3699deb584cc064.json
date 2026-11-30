@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE channel_grants SET ends_at = now()\n              WHERE pkid = $1 AND starts_at < now() AND (ends_at IS NULL OR ends_at > now())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "82960e0e3b1ead4f1e937183feeb8b2233b37d2b29db17d9c3699deb584cc064"
+}

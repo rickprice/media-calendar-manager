@@ -116,7 +116,7 @@ impl Resource for States {
     /// States are switched off, not archived.
     const ARCHIVE: Option<&'static str> = None;
 
-    fn need(permission: Permission) -> Need {
+    fn need(permission: Permission, _scope: Scope) -> Need {
         Need::Screen(Screen::Workflows, permission, Scope::Company)
     }
 
