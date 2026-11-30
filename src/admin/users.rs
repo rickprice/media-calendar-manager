@@ -215,6 +215,13 @@ fn explain(constraint: &str) -> Option<&'static str> {
         "group_members_inside_employment" => {
             "A group membership falls outside those dates. End or change it on the group first."
         }
+        "crew_members_inside_employment" => {
+            "A crew membership falls outside those dates. Change it on Crew members first."
+        }
+        "appointment_people_inside_employment" => {
+            "This person is booked on an appointment outside those dates. Cancel that booking \
+             first."
+        }
         "system_roles_one_at_a_time" => {
             "This person already holds a role for some of that time. A person is admin or \
              auditor, never both, and holds each once at a time."
@@ -324,7 +331,7 @@ impl Resource for Users {
         .await
     }
 
-    /// Leaving ends the person's admin or auditor role and group memberships at the same time,
+    /// Leaving ends the person's admin or auditor role, group and crew memberships at the same time,
     /// in the same transaction, so nothing runs past their employment.
     async fn update(conn: &mut PgConnection, id: Uuid, input: &Input) -> Result<(), sqlx::Error> {
         if let Some(end) = input.time("ended_at") {
@@ -338,6 +345,14 @@ impl Resource for Users {
             .await?;
             sqlx::query!(
                 "UPDATE group_members SET ends_at = $2
+                  WHERE user_id = $1 AND starts_at < $2 AND (ends_at IS NULL OR ends_at > $2)",
+                id,
+                end
+            )
+            .execute(&mut *conn)
+            .await?;
+            sqlx::query!(
+                "UPDATE crew_members SET ends_at = $2
                   WHERE user_id = $1 AND starts_at < $2 AND (ends_at IS NULL OR ends_at > $2)",
                 id,
                 end

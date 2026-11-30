@@ -1,0 +1,68 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT n.pkid, n.name, st.label AS need_type,\n                              coalesce(su.label, ws.label) AS \"stage!\",\n                              to_char(t.due_at AT TIME ZONE $2, $3) AS \"due!\"\n                         FROM shoot_needs n\n                         JOIN shoot_need_times t ON t.need_id = n.pkid\n                         JOIN workflow_subtypes st ON st.kind = n.workflow_kind\n                                                  AND st.code = n.workflow_subtype\n                         JOIN workflow_state_usage su ON su.workflow_id = n.workflow_id\n                                                     AND su.state_id = n.state_id\n                         JOIN workflow_states ws ON ws.pkid = n.state_id\n                        WHERE n.appointment_id = $1 AND n.archived_at IS NULL\n                        ORDER BY t.due_at, lower(n.name)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shoot_needs",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "shoot_needs",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "need_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "workflow_subtypes",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "stage!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "due!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "a13ffc8ac405104e258c04958cd23a7f2ed70e9291acaf7f39fa1d61537de43a"
+}

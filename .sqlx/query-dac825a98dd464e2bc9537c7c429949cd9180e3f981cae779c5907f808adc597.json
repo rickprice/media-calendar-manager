@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE talent_releases\n                SET booking_id = $2, covers = $3, file_url = $4, signed_at = $5, expires_at = $6\n              WHERE pkid = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dac825a98dd464e2bc9537c7c429949cd9180e3f981cae779c5907f808adc597"
+}

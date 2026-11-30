@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT label AS \"label!\" FROM schedule_problems WHERE problem = 'shoot_need_due'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "label!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "schedule_problems",
+            "name": "label"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "7453952d19fd3808bd959cab2c61fe066e7394acee63a86aa41b4d8f405cd109"
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE appointments SET starts_at = $2::text::timestamptz, ends_at = $3::text::timestamptz\n              WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "297aea5d7aae2ec19b22c6197419411dc74e4b25fdb3a66582454c4437700353"
+}

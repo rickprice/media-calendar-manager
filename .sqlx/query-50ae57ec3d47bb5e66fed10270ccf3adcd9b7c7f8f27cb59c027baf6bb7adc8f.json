@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE appointments SET archived_at = NULL WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "50ae57ec3d47bb5e66fed10270ccf3adcd9b7c7f8f27cb59c027baf6bb7adc8f"
+}

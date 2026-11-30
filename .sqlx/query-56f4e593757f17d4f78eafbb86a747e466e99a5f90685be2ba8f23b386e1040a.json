@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE appointments SET starts_at = '2027-05-02 09:00Z', ends_at = '2027-05-02 17:00Z'\n          WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "56f4e593757f17d4f78eafbb86a747e466e99a5f90685be2ba8f23b386e1040a"
+}

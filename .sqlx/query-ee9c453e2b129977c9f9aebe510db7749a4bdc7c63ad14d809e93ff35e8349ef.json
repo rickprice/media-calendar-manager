@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT kind AS \"kind!\" FROM calendar_entries\n            WHERE video_id = $1 AND kind IN ('appointment', 'shoot_need') ORDER BY due_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "calendar_entries",
+            "name": "kind"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "ee9c453e2b129977c9f9aebe510db7749a4bdc7c63ad14d809e93ff35e8349ef"
+}

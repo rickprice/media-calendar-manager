@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT b.pkid, t.name || coalesce(' (' || b.part || ')', '') AS \"name!\",\n                      r.status AS \"status?\"\n                 FROM appointment_talent b\n                 JOIN talent t ON t.pkid = b.talent_id\n                 LEFT JOIN video_releases r ON r.need_id = b.pkid\n                WHERE b.appointment_id = $1 AND b.archived_at IS NULL\n                ORDER BY lower(t.name)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "appointment_talent",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "status?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "video_releases",
+            "name": "status"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      true
+    ]
+  },
+  "hash": "fedded1dbc3c6a81b937e908fe60ac691a1aae0eb570b8e446839c44eeee26ca"
+}

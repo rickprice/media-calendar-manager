@@ -1,0 +1,56 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.pkid, a.name,\n                              to_char(a.starts_at AT TIME ZONE $2, $3) || ' to '\n                                || to_char(a.ends_at AT TIME ZONE $2, $3) AS \"when!\",\n                              a.ends_at > local_to_utc(v.finish_local - a.needed_before, v.zone)\n                                AS \"too_late!\"\n                         FROM appointments a JOIN planned_videos v ON v.pkid = a.video_id\n                        WHERE a.video_id = $1 AND a.archived_at IS NULL\n                        ORDER BY a.starts_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "when!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "too_late!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "6acdbb62ddff2c9635cdf6d34304979c8d96c229f19ff64fd972b42df147b9f7"
+}

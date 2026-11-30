@@ -445,3 +445,169 @@ pub async fn grant_on_calendar(
     .await
     .unwrap();
 }
+
+// ===== Shoots (stage 6) =====
+
+/// An appointment on `video` from `starts` to `ends` (UTC text, such as '2027-03-15 14:00Z'),
+/// that must end `needed_before` before the video's finish.
+pub async fn add_appointment(
+    conn: &mut PgConnection,
+    video: Uuid,
+    name: &str,
+    starts: &str,
+    ends: &str,
+) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar!(
+        "INSERT INTO appointments (calendar_id, video_id, name, starts_at, ends_at)
+         SELECT v.calendar_id, v.pkid, $2, $3::text::timestamptz, $4::text::timestamptz
+           FROM videos v WHERE v.pkid = $1
+         RETURNING pkid",
+        video,
+        name,
+        starts,
+        ends
+    )
+    .fetch_one(conn)
+    .await
+}
+
+/// Books `user` on `appointment`, as the People booked screen does.
+pub async fn book_person(
+    conn: &mut PgConnection,
+    appointment: Uuid,
+    user: Uuid,
+) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar!(
+        "INSERT INTO appointment_people (calendar_id, appointment_id, user_id, period,
+                                         appointment_live, employment)
+         SELECT a.calendar_id, a.pkid, u.pkid, a.period, a.is_live, u.employment
+           FROM appointments a, users u WHERE a.pkid = $1 AND u.pkid = $2
+         RETURNING pkid",
+        appointment,
+        user
+    )
+    .fetch_one(conn)
+    .await
+}
+
+pub async fn add_room(conn: &mut PgConnection, name: &str) -> Uuid {
+    sqlx::query_scalar!(
+        "INSERT INTO resources (name) VALUES ($1) RETURNING pkid",
+        name
+    )
+    .fetch_one(conn)
+    .await
+    .unwrap()
+}
+
+pub async fn book_room(
+    conn: &mut PgConnection,
+    appointment: Uuid,
+    room: Uuid,
+) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar!(
+        "INSERT INTO appointment_resources (calendar_id, appointment_id, resource_id, period,
+                                            appointment_live)
+         SELECT a.calendar_id, a.pkid, $2, a.period, a.is_live FROM appointments a WHERE a.pkid = $1
+         RETURNING pkid",
+        appointment,
+        room
+    )
+    .fetch_one(conn)
+    .await
+}
+
+/// A crew holding `members` from their start of employment on; the first is its lead.
+pub async fn add_crew(conn: &mut PgConnection, name: &str, members: &[Uuid]) -> Uuid {
+    let crew = sqlx::query_scalar!("INSERT INTO crews (name) VALUES ($1) RETURNING pkid", name)
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+    for (i, member) in members.iter().enumerate() {
+        sqlx::query!(
+            "INSERT INTO crew_members (crew_id, user_id, starts_at, is_lead, employment)
+             SELECT $1, pkid, started_at, $3, employment FROM users WHERE pkid = $2",
+            crew,
+            member,
+            i == 0
+        )
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    }
+    crew
+}
+
+/// A shoot need of type `subtype` on `appointment`, due `offset` after it starts, on the
+/// workflow named `workflow` (None: the first one tagged for the type).
+pub async fn add_shoot_need(
+    conn: &mut PgConnection,
+    appointment: Uuid,
+    name: &str,
+    subtype: &str,
+    offset: &str,
+    workflow: Option<&str>,
+) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar!(
+        "INSERT INTO shoot_needs (workflow_id, state_id, workflow_subtype, calendar_id,
+                                  appointment_id, period, appointment_live, name, needed_offset)
+         SELECT w.pkid, u.state_id, $3, a.calendar_id, a.pkid, a.period, a.is_live, $2,
+                $4::text::interval
+           FROM appointments a, workflows w
+           JOIN workflow_state_usage u ON u.workflow_id = w.pkid AND u.is_initial
+          WHERE a.pkid = $1 AND w.kind = 'shoot_need'
+            AND w.name = coalesce($5, (SELECT w2.name FROM workflow_subtype_usage t
+                                          JOIN workflows w2 ON w2.pkid = t.workflow_id
+                                         WHERE t.subtype = $3 LIMIT 1))
+         RETURNING pkid",
+        appointment,
+        name,
+        subtype,
+        offset,
+        workflow
+    )
+    .fetch_one(conn)
+    .await
+}
+
+pub async fn add_talent(conn: &mut PgConnection, name: &str) -> Uuid {
+    sqlx::query_scalar!(
+        "INSERT INTO talent (name, contact) VALUES ($1, 'Phone: 555-0100') RETURNING pkid",
+        name
+    )
+    .fetch_one(conn)
+    .await
+    .unwrap()
+}
+
+pub async fn book_talent(conn: &mut PgConnection, appointment: Uuid, talent: Uuid) -> Uuid {
+    sqlx::query_scalar!(
+        "INSERT INTO appointment_talent (calendar_id, appointment_id, talent_id, part)
+         SELECT a.calendar_id, a.pkid, $2, 'Guest' FROM appointments a WHERE a.pkid = $1
+         RETURNING pkid",
+        appointment,
+        talent
+    )
+    .fetch_one(conn)
+    .await
+    .unwrap()
+}
+
+/// The signed release for `booking`, signed a day ago, expiring at `expires_at`.
+pub async fn file_talent_release(
+    conn: &mut PgConnection,
+    booking: Uuid,
+    expires_at: Option<DateTime<Utc>>,
+) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar!(
+        "INSERT INTO talent_releases (calendar_id, booking_id, covers, file_url, signed_at, expires_at)
+         SELECT b.calendar_id, b.pkid, 'All media, worldwide, forever.',
+                'https://files.example/release.pdf', now() - interval '1 day', $2
+           FROM appointment_talent b WHERE b.pkid = $1
+         RETURNING pkid",
+        booking,
+        expires_at
+    )
+    .fetch_one(conn)
+    .await
+}

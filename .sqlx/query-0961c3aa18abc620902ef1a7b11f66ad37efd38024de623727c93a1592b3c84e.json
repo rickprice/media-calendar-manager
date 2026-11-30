@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO crew_members (crew_id, user_id, starts_at, ends_at, is_lead, employment)\n             SELECT $1, u.pkid, $3, $4, $5, u.employment FROM users u WHERE u.pkid = $2\n             RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "crew_members",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0961c3aa18abc620902ef1a7b11f66ad37efd38024de623727c93a1592b3c84e"
+}

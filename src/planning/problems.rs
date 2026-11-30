@@ -1,7 +1,8 @@
 //! The problems report (`schedule_problems`): what needs someone's attention, problems first,
 //! then warnings, each in time order: overdue milestones, videos still in a stage whose
 //! deadline has passed, assets not ready in time, publications not uploaded near their upload
-//! deadline, and releases missing or expiring. Each row links to its video.
+//! deadline, releases missing or expiring, appointments that end too late and shoot needs
+//! running late. Each row links to its video.
 //!
 //! It is a view of videos, so it needs the Videos screen on the row's calendar; each other kind
 //! of row also needs its own screen there (see [`ROW_SCREENS`]).
@@ -43,6 +44,8 @@ static COLUMNS: [Column; 6] = [
                              WHEN 'upload_due' THEN 'Not uploaded'
                              WHEN 'release_missing' THEN 'Release missing'
                              WHEN 'release_expiring' THEN 'Release expiring'
+                             WHEN 'appointment_late' THEN 'Appointment ends too late'
+                             WHEN 'shoot_need_due' THEN 'Shoot need running late'
                              ELSE p.problem END",
         kind: Kind::Text,
         shown: true,
@@ -108,11 +111,13 @@ impl ListResource for Problems {
 }
 
 /// The kinds of row that need a screen besides Videos, on the row's calendar.
-const ROW_SCREENS: [(&[&str], Screen); 4] = [
+const ROW_SCREENS: [(&[&str], Screen); 6] = [
     (&["milestone_due"], Screen::Milestones),
     (&["asset_due"], Screen::Assets),
     (&["upload_due"], Screen::Publications),
     (&["release_missing", "release_expiring"], Screen::Releases),
+    (&["appointment_late"], Screen::Appointments),
+    (&["shoot_need_due"], Screen::ShootNeeds),
 ];
 
 #[cfg(test)]
@@ -154,6 +159,8 @@ mod tests {
                 Screen::Assets,
                 Screen::Publications,
                 Screen::Releases,
+                Screen::Appointments,
+                Screen::ShootNeeds,
             ])),
             ""
         );
@@ -162,7 +169,9 @@ mod tests {
             condition(everywhere(&[Screen::Videos, Screen::Assets])),
             " AND (p.problem <> ALL($1) OR p.calendar_id = ANY($2))\
              \x20AND (p.problem <> ALL($3) OR p.calendar_id = ANY($4))\
-             \x20AND (p.problem <> ALL($5) OR p.calendar_id = ANY($6))"
+             \x20AND (p.problem <> ALL($5) OR p.calendar_id = ANY($6))\
+             \x20AND (p.problem <> ALL($7) OR p.calendar_id = ANY($8))\
+             \x20AND (p.problem <> ALL($9) OR p.calendar_id = ANY($10))"
         );
         assert_eq!(
             condition(vec![
@@ -171,6 +180,8 @@ mod tests {
                 row(None, Screen::Assets),
                 row(None, Screen::Publications),
                 row(cal, Screen::Releases),
+                row(None, Screen::Appointments),
+                row(None, Screen::ShootNeeds),
             ]),
             " AND p.calendar_id = ANY($1) AND (p.problem <> ALL($2) OR p.calendar_id = ANY($3))"
         );

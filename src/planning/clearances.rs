@@ -3,7 +3,7 @@
 //! from a rights holder); it is met once its signed clearance is filed. Both are on the
 //! Releases screen, on the video's calendar. While any need is missing or expired, none of the
 //! video's publications can be uploaded or go live: the database refuses it
-//! (`releases_in_hand`). Talent releases join them in stage 6.
+//! (`releases_in_hand`). Talent releases (`crate::shoots::releases`) join them there.
 
 use std::collections::HashMap;
 

@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.pkid, a.calendar_id, a.name, coalesce(a.location, '') AS \"location!\",\n                  to_char(a.starts_at AT TIME ZONE $3, $4) AS \"starts!\",\n                  to_char(a.ends_at AT TIME ZONE $3, $4) AS \"ends!\", v.working_title\n             FROM appointment_people ap\n             JOIN appointments a ON a.pkid = ap.appointment_id AND a.archived_at IS NULL\n             JOIN videos v       ON v.pkid = a.video_id AND v.archived_at IS NULL\n             JOIN calendars c    ON c.pkid = a.calendar_id AND c.archived_at IS NULL\n            WHERE ap.user_id = $1 AND ap.archived_at IS NULL AND a.ends_at >= $2\n            ORDER BY a.starts_at\n            LIMIT 500",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "calendar_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "calendar_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "location!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "starts!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "ends!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "working_title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "working_title"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      false
+    ]
+  },
+  "hash": "93c21179bb0f9df86a5a3e66f2561e5f763dc69d80ee294e9f13d6e2df30ddb9"
+}

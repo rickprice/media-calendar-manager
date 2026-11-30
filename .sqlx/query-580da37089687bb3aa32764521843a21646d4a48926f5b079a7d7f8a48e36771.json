@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.name || ', ' || a.name AS \"title!\",\n                      b.appointment_id::text AS \"appointment_id!\",\n                      b.talent_id::text AS \"talent_id!\", coalesce(b.part, '') AS \"part!\"\n                 FROM appointment_talent b\n                 JOIN appointments a ON a.pkid = b.appointment_id\n                 JOIN talent t ON t.pkid = b.talent_id\n                WHERE b.pkid = $1 AND b.archived_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "title!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "appointment_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "talent_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "part!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "580da37089687bb3aa32764521843a21646d4a48926f5b079a7d7f8a48e36771"
+}

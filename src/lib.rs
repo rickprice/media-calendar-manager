@@ -10,6 +10,7 @@ pub mod markdown;
 pub mod models;
 pub mod password;
 pub mod planning;
+pub mod shoots;
 pub mod tz;
 pub mod workflows;
 
@@ -43,7 +44,7 @@ struct DashboardTemplate {
 }
 
 /// The planning pages, and the screen each needs on at least one calendar.
-const PLANNING: [(access::Screen, &str, &str, &str); 12] = [
+const PLANNING: [(access::Screen, &str, &str, &str); 23] = [
     (
         access::Screen::Videos,
         "/calendar",
@@ -116,6 +117,72 @@ const PLANNING: [(access::Screen, &str, &str, &str); 12] = [
         "Signed clearances",
         "the signed copies, and when they expire",
     ),
+    (
+        access::Screen::Appointments,
+        "/appointments",
+        "Appointments",
+        "shoots, studio slots and interviews, and who and what each books",
+    ),
+    (
+        access::Screen::Appointments,
+        "/appointment-people",
+        "People booked",
+        "who is booked where; nobody can be in two places at once",
+    ),
+    (
+        access::Screen::Appointments,
+        "/appointment-resources",
+        "Rooms booked",
+        "which rooms and studios each appointment books",
+    ),
+    (
+        access::Screen::Appointments,
+        "/talent-bookings",
+        "Talent booked",
+        "who appears on each shoot, and whether they signed a release",
+    ),
+    (
+        access::Screen::ShootNeeds,
+        "/shoot-needs",
+        "Shoot needs",
+        "food, rentals, permits and the rest, with their deadlines",
+    ),
+    (
+        access::Screen::Releases,
+        "/talent-releases",
+        "Signed talent releases",
+        "what each person on a shoot signed, and when it expires",
+    ),
+    (
+        access::Screen::Resources,
+        "/rooms",
+        "Rooms and studios",
+        "company-wide: rooms that can be booked once at a time",
+    ),
+    (
+        access::Screen::Crews,
+        "/crews",
+        "Crews",
+        "company-wide: named teams, booked in one go",
+    ),
+    (
+        access::Screen::Crews,
+        "/crew-members",
+        "Crew members",
+        "company-wide: who is on which crew, and who leads it",
+    ),
+    (
+        access::Screen::Vendors,
+        "/vendors",
+        "Vendors",
+        "company-wide: caterers, rental houses, city offices",
+    ),
+    (
+        access::Screen::Talent,
+        "/talent",
+        "Talent",
+        "company-wide: actors, models and guests, with their contact details",
+    ),
 ];
 
 /// Sessions end after this long without a click (guess; see the Security baseline).
@@ -147,6 +214,7 @@ pub async fn build_router(pool: sqlx::PgPool, secure_cookies: bool) -> Result<Ro
         .merge(admin::router())
         .merge(workflows::router())
         .merge(planning::router())
+        .merge(shoots::router())
         .route("/", get(root))
         .with_state(state)
         .layer(auth_layer);
