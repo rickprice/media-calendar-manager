@@ -395,7 +395,8 @@ struct Resolved {
 }
 
 /// `view=<id>` picks a saved view; `view=builtin` the built-in columns; no `view` the person's
-/// default. State pairs in the URL (`c`, `s`, `f`, `v`) override the view.
+/// default. State pairs in the URL (`c`, `s`, `f`, `v`) override the view; `layout` and
+/// `date` alone change only how it shows.
 async fn resolve<R: ListResource>(
     conn: &mut PgConnection,
     user: Uuid,
@@ -409,7 +410,13 @@ async fn resolve<R: ListResource>(
         },
         None => views::default_view(conn, R::DEF, user).await?,
     };
-    let explicit = ListState::from_pairs(R::DEF, pairs);
+    let explicit = ListState::from_pairs(R::DEF, pairs).or_else(|| {
+        first(pairs, "layout").map(|_| {
+            view.as_ref()
+                .map_or_else(|| R::DEF.built_in(), |v| v.state.clone())
+                .layout_from_pairs(R::DEF, pairs)
+        })
+    });
     let changed = matches!((&explicit, &view), (Some(e), Some(v)) if *e != v.state);
     let state = explicit
         .or_else(|| view.as_ref().map(|v| v.state.clone()))
@@ -530,7 +537,10 @@ async fn arranged(
             columns,
             sorts,
             filters,
-        },
+            layout: Layout::List,
+            date: None,
+        }
+        .layout_from_pairs(def, pairs),
         notice,
     ))
 }
@@ -694,7 +704,7 @@ async fn list_page<R: ListResource>(
         .filter(|p| *p >= 1)
         .unwrap_or(1);
 
-    let shape = GridShape::read::<R>(&mut conn, zone, &pairs, &list_state).await?;
+    let shape = GridShape::read(&mut conn, zone, &pairs, &list_state).await?;
     let (mut rows, has_more, grid) = match &shape {
         Some(shape) => {
             let grid = shape.fetch::<R>(&mut conn, &signed_in, &list_state).await?;
@@ -751,17 +761,17 @@ async fn list_page<R: ListResource>(
         .collect();
 
     let grid_url = |layout: Layout, date: &str, at: chrono::NaiveDate| {
-        let mut url = format!("{}?{}", R::PATH, base);
-        if layout != Layout::List {
-            let pairs = [
-                ("layout", layout.code().to_string()),
-                ("date", date.to_string()),
-                ("at", at.format("%Y-%m-%d").to_string()),
-            ];
-            url.push_str(if base.is_empty() { "" } else { "&" });
-            url.push_str(&encode(&pairs));
-        }
-        url
+        let shown = list_state.clone().with_layout(R::DEF, layout, Some(date));
+        let at = if layout == Layout::List {
+            String::new()
+        } else {
+            encode(&[("at", at.format("%Y-%m-%d").to_string())])
+        };
+        format!(
+            "{}?{}",
+            R::PATH,
+            join_query(&[&view_q, &shown.to_query(), &at])
+        )
     };
     let time_columns: Vec<&'static list::Column> = R::DEF
         .columns
@@ -772,7 +782,7 @@ async fn list_page<R: ListResource>(
         Some(s) => (s.layout, s.column.key, s.anchor),
         None => (
             Layout::List,
-            default_date_column(R::DEF, &list_state).map_or("", |c| c.key),
+            list_state.date_or_default(R::DEF).map_or("", |c| c.key),
             list_today,
         ),
     };
@@ -945,9 +955,10 @@ fn encode(pairs: &[(&str, String)]) -> String {
     out.finish()
 }
 
-/// The grid's own pairs from a URL (layout, date column, day), to carry through a redirect.
+/// The day a grid shows, from a URL, to carry through a redirect. (The layout and its date
+/// column are part of the list's state.)
 fn grid_query(pairs: &[(String, String)]) -> String {
-    let kept: Vec<(&str, String)> = ["layout", "date", "at"]
+    let kept: Vec<(&str, String)> = ["at"]
         .into_iter()
         .filter_map(|k| first(pairs, k).map(|v| (k, v.to_string())))
         .collect();
@@ -962,19 +973,8 @@ async fn today(conn: &mut PgConnection, zone: &str) -> Result<chrono::NaiveDate,
         .map_or_else(|| chrono::Utc::now().date_naive(), |t| t.date()))
 }
 
-/// The time column a grid places rows by when the URL doesn't name one: the first time column
-/// the list is sorted by, else the first one it has.
-fn default_date_column(def: &'static ListDef, state: &ListState) -> Option<&'static list::Column> {
-    state
-        .sorts
-        .iter()
-        .map(|(c, _)| *c)
-        .find(|c| c.kind == Kind::Time)
-        .or_else(|| def.columns.iter().find(|c| c.kind == Kind::Time))
-}
-
-/// A list shown as a week or month: `layout=week|month`, `date=<time column>` and
-/// `at=YYYY-MM-DD` (today when absent) in the URL.
+/// A list whose state is a week or month, around `at=YYYY-MM-DD` in the URL (today when
+/// absent).
 struct GridShape {
     layout: Layout,
     column: &'static list::Column,
@@ -984,21 +984,14 @@ struct GridShape {
 
 impl GridShape {
     /// None for the plain list, or a list with no time column.
-    async fn read<R: ListResource>(
+    async fn read(
         conn: &mut PgConnection,
         zone: &str,
         pairs: &[(String, String)],
         state: &ListState,
     ) -> Result<Option<GridShape>, sqlx::Error> {
-        let layout = first(pairs, "layout").and_then(Layout::parse);
-        let Some(layout) = layout.filter(|l| *l != Layout::List) else {
-            return Ok(None);
-        };
-        let column = first(pairs, "date")
-            .and_then(|k| R::DEF.column(k))
-            .filter(|c| c.kind == Kind::Time)
-            .or_else(|| default_date_column(R::DEF, state));
-        let Some(column) = column else {
+        let layout = state.layout;
+        let Some(column) = state.date.filter(|_| layout != Layout::List) else {
             return Ok(None);
         };
         let today = today(conn, zone).await?;
@@ -1029,6 +1022,8 @@ impl GridShape {
             columns,
             sorts: vec![(self.column, false)],
             filters: state.filters.clone(),
+            layout: Layout::List,
+            date: None,
         };
         let qb = list::select(
             R::DEF,

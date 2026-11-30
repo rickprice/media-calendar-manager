@@ -201,3 +201,68 @@ async fn any_list_with_a_time_column_shows_as_a_grid(pool: PgPool) {
         .unwrap()
         .contains("layout=week&date=starts_at&at=2026-11-01"));
 }
+
+#[sqlx::test]
+async fn saved_views_remember_week_or_month(pool: PgPool) {
+    let mut sam = world(&pool).await;
+    let page = sam
+        .get("/appointments?c=name&c=starts_at&layout=month&date=ends_at&at=2026-11-11")
+        .await;
+    // Saving takes the grid along with the columns.
+    let state = "c=name&c=starts_at&layout=month&date=ends_at";
+    assert!(page.body.contains(&state.replace('&', "&#38;")));
+    let csrf = page.csrf_token();
+    let page = sam
+        .post(
+            "/appointments/views",
+            &[
+                ("csrf_token", &csrf),
+                ("name", "Shoots by month"),
+                ("state", state),
+                ("make_default", "1"),
+            ],
+        )
+        .await;
+    assert_eq!(page.status, StatusCode::SEE_OTHER);
+    let view = sqlx::query!(
+        "SELECT pkid, layout, date_column FROM list_views WHERE name = 'Shoots by month'"
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(view.layout, "month");
+    assert_eq!(view.date_column.as_deref(), Some("ends_at"));
+
+    // The list opens on it as a month, around today.
+    let page = sam.get("/appointments").await;
+    assert!(page.body.contains("<caption>"), "a grid");
+    assert!(page.body.contains("<strong>Month</strong>"));
+    let page = sam.get("/appointments?at=2026-11-11").await;
+    assert_eq!(day_of(&page.body, "Late Sunday").as_deref(), Some("1 Nov"));
+
+    // Switching to Week or List from the saved view counts as a change to it.
+    let page = sam
+        .get(&format!(
+            "/appointments?view={}&layout=week&at=2026-11-01",
+            view.pkid
+        ))
+        .await;
+    assert!(page.body.contains("(changed, not saved)"));
+    assert!(page.body.contains("Late Sunday"));
+    assert!(!page.body.contains("Monday shoot"));
+    let page = sam
+        .get(&format!("/appointments?view={}&layout=list", view.pkid))
+        .await;
+    assert!(!page.body.contains("<caption>"));
+    assert!(page.body.contains("(changed, not saved)"));
+
+    // The database keeps a grid and its column together.
+    let mut tx = audit_tx(&pool).await;
+    let refused = sqlx::query!(
+        "UPDATE list_views SET date_column = NULL WHERE pkid = $1",
+        view.pkid
+    )
+    .execute(&mut *tx)
+    .await;
+    assert!(refusal(refused).contains("list_views_grid_has_date"));
+}

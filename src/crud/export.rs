@@ -142,6 +142,8 @@ mod tests {
             columns: COLUMNS.iter().collect(),
             sorts: vec![],
             filters: vec![],
+            layout: crate::crud::grid::Layout::List,
+            date: None,
         }
     }
 

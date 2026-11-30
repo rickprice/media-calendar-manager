@@ -9,6 +9,8 @@
 use chrono::{DateTime, NaiveDate, NaiveDateTime, SecondsFormat, Utc};
 use sqlx::{postgres::PgRow, PgConnection, Postgres, QueryBuilder, Row as _};
 
+use super::grid::Layout;
+
 /// The most columns, sorts and filters a list state may hold.
 pub const MAX_COLUMNS: usize = 60;
 pub const MAX_SORTS: usize = 5;
@@ -81,7 +83,17 @@ impl ListDef {
                 .filter_map(|(key, desc)| self.column(key).map(|c| (c, *desc)))
                 .collect(),
             filters: Vec::new(),
+            layout: Layout::List,
+            date: None,
         }
+    }
+
+    /// The time column `key` names, if the list has one by that key.
+    pub fn time_column(&self, key: &str) -> Option<&'static Column>
+    where
+        Self: 'static,
+    {
+        self.column(key).filter(|c| c.kind == Kind::Time)
     }
 }
 
@@ -296,18 +308,62 @@ pub struct ListState {
     /// (column, descending)
     pub sorts: Vec<(&'static Column, bool)>,
     pub filters: Vec<Filter>,
+    /// A list, or a week or month grid.
+    pub layout: Layout,
+    /// The time column that places rows on a grid: always Some on a grid, None on a list.
+    pub date: Option<&'static Column>,
 }
 
 impl ListState {
+    /// Shows the state as `layout`, placed by the time column `date` names, or else the first
+    /// time column it is sorted by, else the list's first. A list with no time column stays a
+    /// list.
+    pub fn with_layout(
+        mut self,
+        def: &'static ListDef,
+        layout: Layout,
+        date: Option<&str>,
+    ) -> Self {
+        let column = date.and_then(|k| def.time_column(k)).or_else(|| {
+            self.sorts
+                .iter()
+                .map(|(c, _)| *c)
+                .find(|c| c.kind == Kind::Time)
+                .or_else(|| def.columns.iter().find(|c| c.kind == Kind::Time))
+        });
+        match (layout, column) {
+            (Layout::Week | Layout::Month, Some(column)) => {
+                self.layout = layout;
+                self.date = Some(column);
+            }
+            _ => {
+                self.layout = Layout::List;
+                self.date = None;
+            }
+        }
+        self
+    }
+
+    /// The time column a grid would place rows by, whatever the layout now.
+    pub fn date_or_default(&self, def: &'static ListDef) -> Option<&'static Column> {
+        self.date
+            .or_else(|| self.clone().with_layout(def, Layout::Month, None).date)
+    }
+
     /// Reads a state from URL pairs, in order: `c=key` per shown column, `s=key` or `s=-key`
-    /// per sort, and `f=key.op` per filter followed by its `v=value`s. None when the pairs
-    /// name no column the list has, so the caller falls back to a saved or built-in view.
+    /// per sort, and `f=key.op` per filter followed by its `v=value`s, then `layout` and
+    /// `date` for a grid. None when the pairs name no column the list has, so the caller falls
+    /// back to a saved or built-in view.
     pub fn from_pairs(def: &'static ListDef, pairs: &[(String, String)]) -> Option<ListState> {
         let mut state = ListState {
             columns: Vec::new(),
             sorts: Vec::new(),
             filters: Vec::new(),
+            layout: Layout::List,
+            date: None,
         };
+        let mut layout = Layout::List;
+        let mut date: Option<&str> = None;
         // Filters arrive as a head followed by values; collect, then check each.
         let mut raw_filters: Vec<(String, Vec<String>)> = Vec::new();
         for (key, value) in pairs {
@@ -334,6 +390,8 @@ impl ListState {
                         }
                     }
                 }
+                "layout" => layout = Layout::parse(value).unwrap_or(Layout::List),
+                "date" => date = Some(value.as_str()),
                 "f" => raw_filters.push((value.clone(), Vec::new())),
                 "v" => {
                     if let Some((_, vals)) = raw_filters.last_mut() {
@@ -351,7 +409,7 @@ impl ListState {
             .filter_map(|(head, vals)| parse_head(def, head, vals))
             .take(MAX_FILTERS)
             .collect();
-        Some(state)
+        Some(state.with_layout(def, layout, date))
     }
 
     /// Builds a state from a saved view's stored keys, skipping any the code no longer has.
@@ -362,6 +420,8 @@ impl ListState {
         sort_keys: &[String],
         sort_desc: &[bool],
         filters: &[(String, String, Vec<String>)],
+        layout: &str,
+        date: Option<&str>,
     ) -> ListState {
         let mut pairs: Vec<(String, String)> = Vec::new();
         for c in columns {
@@ -376,6 +436,10 @@ impl ListState {
                 pairs.push(("v".into(), v.clone()));
             }
         }
+        pairs.push(("layout".into(), layout.to_string()));
+        if let Some(date) = date {
+            pairs.push(("date".into(), date.to_string()));
+        }
         if let Some(state) = ListState::from_pairs(def, &pairs) {
             return state;
         }
@@ -389,6 +453,20 @@ impl ListState {
             .collect();
         with_built_in.extend(pairs.into_iter().filter(|(k, _)| k != "c"));
         ListState::from_pairs(def, &with_built_in).unwrap_or_else(|| def.built_in())
+    }
+
+    /// Applies `layout` and `date` from URL pairs, when they name a layout, over this state.
+    pub fn layout_from_pairs(self, def: &'static ListDef, pairs: &[(String, String)]) -> Self {
+        let find = |key: &str| {
+            pairs
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.as_str())
+        };
+        match find("layout").and_then(Layout::parse) {
+            Some(layout) => self.with_layout(def, layout, find("date")),
+            None => self,
+        }
     }
 
     /// The state as URL pairs, the inverse of [`ListState::from_pairs`].
@@ -412,6 +490,10 @@ impl ListState {
             for v in f.params() {
                 pairs.push(("v", v));
             }
+        }
+        if let Some(date) = self.date {
+            pairs.push(("layout", self.layout.code().to_string()));
+            pairs.push(("date", date.key.to_string()));
         }
         pairs
     }
@@ -831,6 +913,8 @@ mod tests {
             ("f", "at.between"),
             ("v", "2026-01-01T00:00:00Z"),
             ("v", "2026-02-01T00:00:00Z"),
+            ("layout", "month"),
+            ("date", "at"),
         ]);
         let state = ListState::from_pairs(&DEF, &p).unwrap();
         let query = state.to_query();
@@ -849,10 +933,31 @@ mod tests {
             &["size".into()],
             &[true],
             &[("name".into(), "eq".into(), vec!["x".into()])],
+            "month",
+            Some("gone"),
         );
         assert_eq!(keys(&state), ["name", "size", "at"]);
         assert_eq!(state.sorts[0].0.key, "size");
         assert_eq!(state.filters.len(), 1);
+        // The grid stays, placed by the list's time column.
+        assert_eq!(state.layout, Layout::Month);
+        assert_eq!(state.date.map(|c| c.key), Some("at"));
+    }
+
+    #[test]
+    fn a_grid_needs_a_time_column() {
+        let p = pairs(&[("c", "name"), ("layout", "week"), ("date", "size")]);
+        let state = ListState::from_pairs(&DEF, &p).unwrap();
+        assert_eq!(state.layout, Layout::Week);
+        assert_eq!(state.date.map(|c| c.key), Some("at"), "size is not a time");
+        let p = pairs(&[("c", "name"), ("layout", "list"), ("date", "at")]);
+        let state = ListState::from_pairs(&DEF, &p).unwrap();
+        assert_eq!((state.layout, state.date), (Layout::List, None));
+        let p = pairs(&[("c", "name"), ("layout", "year")]);
+        assert_eq!(
+            ListState::from_pairs(&DEF, &p).unwrap().layout,
+            Layout::List
+        );
     }
 
     #[test]

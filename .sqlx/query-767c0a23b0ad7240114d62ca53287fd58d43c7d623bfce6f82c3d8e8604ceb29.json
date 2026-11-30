@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO list_views (owner_user_id, list_code, name, columns, sort_keys, sort_desc)\n         VALUES ($1, $2, $3, $4, $5, $6)\n         RETURNING pkid",
+  "query": "INSERT INTO list_views (owner_user_id, list_code, name, columns, sort_keys, sort_desc,\n                                 layout, date_column)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)\n         RETURNING pkid",
   "describe": {
     "columns": [
       {
@@ -22,12 +22,14 @@
         "Text",
         "TextArray",
         "TextArray",
-        "BoolArray"
+        "BoolArray",
+        "Text",
+        "Text"
       ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "291a51c1a3548a65fecab0ef206195f0661af378aaac8f02a06b48481cf2e69e"
+  "hash": "767c0a23b0ad7240114d62ca53287fd58d43c7d623bfce6f82c3d8e8604ceb29"
 }
