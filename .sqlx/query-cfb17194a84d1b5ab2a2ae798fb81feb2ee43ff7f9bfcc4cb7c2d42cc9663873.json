@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT l.pkid, l.model_id, m.name, l.quantity FROM package_template_items l\n               JOIN equipment_models m ON m.pkid = l.model_id\n              WHERE l.package_template_id = $1 AND l.archived_at IS NULL\n              ORDER BY m.nest_rank, lower(m.name)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "package_template_items",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "model_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "package_template_items",
+            "name": "model_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "equipment_models",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "quantity",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "package_template_items",
+            "name": "quantity"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "cfb17194a84d1b5ab2a2ae798fb81feb2ee43ff7f9bfcc4cb7c2d42cc9663873"
+}

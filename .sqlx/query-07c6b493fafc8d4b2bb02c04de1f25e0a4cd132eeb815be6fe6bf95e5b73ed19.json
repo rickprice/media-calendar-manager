@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE equipment_models SET archived_at = now() WHERE pkid = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "07c6b493fafc8d4b2bb02c04de1f25e0a4cd132eeb815be6fe6bf95e5b73ed19"
+}

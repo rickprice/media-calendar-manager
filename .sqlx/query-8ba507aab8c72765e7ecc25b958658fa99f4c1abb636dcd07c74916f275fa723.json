@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT problem AS \"problem!\", label AS \"label!\", severity AS \"severity!\"\n             FROM schedule_problems\n            WHERE problem IN ('package_short', 'gear_has_issue', 'gear_not_ready',\n                              'gear_not_checked_out', 'gear_not_returned')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "problem!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "schedule_problems",
+            "name": "problem"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "label!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "schedule_problems",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "severity!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "schedule_problems",
+            "name": "severity"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "8ba507aab8c72765e7ecc25b958658fa99f4c1abb636dcd07c74916f275fa723"
+}

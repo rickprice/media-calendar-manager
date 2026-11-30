@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO kit_bookings (calendar_id, package_id, kit_id)\n                 SELECT calendar_id, pkid, $2 FROM packages WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ebfd6258c9b3c2056d10fc0a00d39183b2365278c0c12c1f1bbafd7a13ee823b"
+}

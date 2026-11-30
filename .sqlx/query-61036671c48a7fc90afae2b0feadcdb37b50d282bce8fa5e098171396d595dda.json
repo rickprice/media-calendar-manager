@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO package_needs (calendar_id, package_id, model_id, quantity)\n                 SELECT p.calendar_id, p.pkid, l.model_id, l.quantity\n                   FROM packages p, package_template_items l\n                  WHERE p.pkid = $1 AND l.package_template_id = $2 AND l.archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "61036671c48a7fc90afae2b0feadcdb37b50d282bce8fa5e098171396d595dda"
+}

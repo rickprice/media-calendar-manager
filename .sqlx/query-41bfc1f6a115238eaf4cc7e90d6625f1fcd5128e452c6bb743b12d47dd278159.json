@@ -1,0 +1,77 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.pkid, p.calendar_id, a.name || ': ' || p.name AS \"package!\",\n                      to_char(lower(pi.period) AT TIME ZONE $2, $3) AS \"when!\",\n                      pi.packed_at IS NOT NULL AS \"packed!\",\n                      pi.checked_out_at IS NOT NULL AS \"out!\",\n                      pi.checked_in_at IS NOT NULL AS \"back!\"\n                 FROM package_items pi\n                 JOIN packages p ON p.pkid = pi.package_id AND p.archived_at IS NULL\n                 JOIN appointments a ON a.pkid = p.appointment_id AND a.archived_at IS NULL\n                WHERE pi.item_id = $1 AND pi.archived_at IS NULL\n                ORDER BY lower(pi.period) DESC\n                LIMIT 50",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "packages",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "calendar_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "packages",
+            "name": "calendar_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "package!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "when!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "packed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "out!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "back!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "41bfc1f6a115238eaf4cc7e90d6625f1fcd5128e452c6bb743b12d47dd278159"
+}

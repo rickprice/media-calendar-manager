@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"n!\" FROM pg_trigger\n            WHERE tgrelid = 'equipment_items'::regclass AND tgname = 'workflow_step'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "46f9ccc1080a4d328f5fbe67a6b7146b2ce3729439c5198d081f8136bc0980dc"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH RECURSIVE tree AS (\n             SELECT $2::uuid AS item_id\n             UNION ALL\n             SELECT c.item_id FROM equipment_contents c JOIN tree t ON c.container_id = t.item_id\n              WHERE c.removed_at IS NULL)\n         INSERT INTO package_items (calendar_id, package_id, item_id, period, package_live)\n         SELECT p.calendar_id, p.pkid, i.pkid, p.period, p.is_live\n           FROM packages p\n          CROSS JOIN tree t\n           JOIN equipment_items i ON i.pkid = t.item_id AND i.archived_at IS NULL\n          WHERE p.pkid = $1\n            AND NOT EXISTS (SELECT 1 FROM package_items x\n                             WHERE x.package_id = p.pkid AND x.item_id = i.pkid\n                               AND x.archived_at IS NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d47e6238cc081cb8eec5f5bee219fae8cc67dd06aa0134b15e254b71951f3c7a"
+}

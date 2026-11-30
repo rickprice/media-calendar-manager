@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE package_items SET packed_at = now() - interval '11 hours',\n                checked_out_at = now() - interval '10 hours' WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c72b88c98f63a7f7060ca694226c5b09a2941ede3597672849c0f8fab50f5cef"
+}

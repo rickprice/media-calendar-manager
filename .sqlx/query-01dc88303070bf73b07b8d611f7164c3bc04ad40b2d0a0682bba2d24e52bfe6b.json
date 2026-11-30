@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE package_items SET checked_out_at = now() WHERE package_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "01dc88303070bf73b07b8d611f7164c3bc04ad40b2d0a0682bba2d24e52bfe6b"
+}

@@ -1,0 +1,87 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH RECURSIVE tree AS (\n               SELECT $2::uuid AS item_id\n               UNION ALL\n               SELECT c.item_id FROM equipment_contents c JOIN tree t ON c.container_id = t.item_id\n                WHERE c.removed_at IS NULL)\n           SELECT pi.pkid, pi.item_id, m.name || ' #' || i.asset_tag AS \"label!\",\n                  coalesce(su.label, ws.label) AS \"state!\", pi.packed_at IS NOT NULL AS \"packed!\",\n                  i.workflow_id, i.state_id\n             FROM package_items pi\n             JOIN equipment_items i ON i.pkid = pi.item_id\n             JOIN equipment_models m ON m.pkid = i.model_id\n             JOIN workflow_state_usage su ON su.workflow_id = i.workflow_id AND su.state_id = i.state_id\n             JOIN workflow_states ws ON ws.pkid = i.state_id\n            WHERE pi.package_id = $1 AND pi.archived_at IS NULL AND pi.checked_in_at IS NULL\n              AND (pi.checked_out_at IS NOT NULL) = $3\n              AND ($2::uuid IS NULL OR pi.item_id IN (SELECT item_id FROM tree))\n            ORDER BY i.nest_rank, i.asset_tag\n            FOR UPDATE OF pi, i",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "package_items",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "item_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "package_items",
+            "name": "item_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "label!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "state!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "packed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "workflow_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "equipment_items",
+            "name": "workflow_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "state_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "equipment_items",
+            "name": "state_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null,
+      null,
+      false,
+      false
+    ]
+  },
+  "hash": "9fa1b07b78ca5a91366eca6dd73b2590d3e0bca4219e45aaea260b2587dc6e2c"
+}

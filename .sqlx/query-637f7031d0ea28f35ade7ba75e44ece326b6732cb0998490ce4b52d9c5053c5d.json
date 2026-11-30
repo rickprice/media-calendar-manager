@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT n.pkid, m.name, n.quantity,\n                  CASE WHEN m.is_tagged\n                       THEN (SELECT count(*) FROM package_items pi\n                               JOIN equipment_items i ON i.pkid = pi.item_id\n                              WHERE pi.package_id = n.package_id AND pi.archived_at IS NULL\n                                AND i.model_id = m.pkid)\n                       ELSE (SELECT coalesce(sum(s.quantity), 0) FROM package_supplies s\n                              WHERE s.package_id = n.package_id AND s.archived_at IS NULL\n                                AND s.model_id = m.pkid)\n                  END::bigint AS \"have!\"\n             FROM package_needs n JOIN equipment_models m ON m.pkid = n.model_id\n            WHERE n.package_id = $1 AND n.archived_at IS NULL\n            ORDER BY m.nest_rank, lower(m.name)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "package_needs",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "equipment_models",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "quantity",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "package_needs",
+            "name": "quantity"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "have!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "637f7031d0ea28f35ade7ba75e44ece326b6732cb0998490ce4b52d9c5053c5d"
+}

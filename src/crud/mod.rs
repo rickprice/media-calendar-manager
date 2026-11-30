@@ -11,6 +11,7 @@
 pub mod export;
 pub mod form;
 pub mod list;
+pub mod macros;
 pub mod views;
 pub mod write;
 

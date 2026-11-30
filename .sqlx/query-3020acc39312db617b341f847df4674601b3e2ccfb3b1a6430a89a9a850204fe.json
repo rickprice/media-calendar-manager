@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO equipment_contents (item_id, item_rank, container_id, container_rank)\n             SELECT i.pkid, i.nest_rank, c.pkid, c.nest_rank\n               FROM equipment_items i, equipment_items c WHERE i.pkid = $1 AND c.pkid = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3020acc39312db617b341f847df4674601b3e2ccfb3b1a6430a89a9a850204fe"
+}

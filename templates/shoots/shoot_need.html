@@ -27,6 +27,37 @@
     {% endif %}
 </article>
 
+{% if let Some(rented) = rented %}
+<article>
+    <h2>Rented pieces</h2>
+    {% if rented.is_empty() %}
+    <p>Nothing entered yet.</p>
+    {% else %}
+    <ul>
+        {% for p in rented %}
+        <li>{% if sees_equipment %}<a href="/equipment/{{ p.pkid }}">{{ p.label }}</a>{% else %}{{ p.label }}{% endif %}</li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+    {% if can_step && !models.is_empty() %}
+    <form method="post" action="{{ path }}/{{ id }}/rent">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div role="group">
+            <select name="model_id" aria-label="Model" required>
+                {% for m in models %}
+                <option value="{{ m.value }}">{{ m.label }}</option>
+                {% endfor %}
+            </select>
+            <input type="text" name="serial_number" placeholder="Serial (optional)" aria-label="Serial number">
+            <input type="text" name="nickname" placeholder="Nickname (optional)" aria-label="Nickname">
+            <button type="submit">Enter a rented piece</button>
+        </div>
+        <small>Each piece gets an asset tag: stick a label on it, then pack, check out and check in as usual. Returning or cancelling the hire retires them.</small>
+    </form>
+    {% endif %}
+</article>
+{% endif %}
+
 <article>
     <h2>Details</h2>
     {% include "crud/form.html" %}
