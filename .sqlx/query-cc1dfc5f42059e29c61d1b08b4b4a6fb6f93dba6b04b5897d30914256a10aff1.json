@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE appointment_talent SET archived_at = now() WHERE pkid = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cc1dfc5f42059e29c61d1b08b4b4a6fb6f93dba6b04b5897d30914256a10aff1"
+}

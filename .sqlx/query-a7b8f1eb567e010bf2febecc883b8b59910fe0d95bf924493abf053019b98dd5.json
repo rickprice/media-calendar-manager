@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE milestone_templates\n                SET video_template_id = $2, name = $3, before_finish = $4::text::interval\n              WHERE pkid = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a7b8f1eb567e010bf2febecc883b8b59910fe0d95bf924493abf053019b98dd5"
+}

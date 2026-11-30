@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT row_number() OVER (ORDER BY r) AS \"n!\",\n                  to_char(r, $5) AS \"clock!\",\n                  to_char(local_to_utc(r, $3) AT TIME ZONE $4, $5) AS \"yours!\"\n             FROM cadence_slots($1::text::interval,\n                                (SELECT array_agg(DISTINCT t - cadence_cycle_start(t, $1::text::interval))\n                                   FROM unnest($2::timestamp[]) t),\n                                (SELECT min(t) FROM unnest($2::timestamp[]) t), $6) r\n            ORDER BY r",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "clock!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "yours!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TimestampArray",
+        "Text",
+        "Text",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "82bc91f92926344c942e6f7c81d32ac078c45f516f29fc76bdfb4952aba4f3b2"
+}

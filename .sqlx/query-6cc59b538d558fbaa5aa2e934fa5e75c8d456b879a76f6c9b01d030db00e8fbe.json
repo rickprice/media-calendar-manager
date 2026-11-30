@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO segment_templates (calendar_id, name, kind_id, title, script,\n                                            planned_seconds, project_url)\n             SELECT calendar_id, $2 || ' ' || $3 || '. ' || title, kind_id, title, script,\n                    planned_seconds, project_url\n               FROM segments WHERE pkid = $1\n             RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "segment_templates",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6cc59b538d558fbaa5aa2e934fa5e75c8d456b879a76f6c9b01d030db00e8fbe"
+}

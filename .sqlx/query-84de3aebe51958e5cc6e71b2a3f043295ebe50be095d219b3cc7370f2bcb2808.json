@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO milestone_templates (calendar_id, video_template_id, name, before_finish)\n             SELECT t.calendar_id, t.pkid, $2, $3::text::interval\n               FROM video_templates t WHERE t.pkid = $1\n             RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "milestone_templates",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "84de3aebe51958e5cc6e71b2a3f043295ebe50be095d219b3cc7370f2bcb2808"
+}

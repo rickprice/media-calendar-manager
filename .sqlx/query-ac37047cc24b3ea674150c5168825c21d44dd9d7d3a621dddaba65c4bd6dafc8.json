@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT tz.code FROM series s\n               JOIN channels ch ON ch.pkid = s.primary_channel_id\n               JOIN time_zones tz ON tz.pkid = ch.time_zone_id\n              WHERE s.pkid = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "code",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "time_zones",
+            "name": "code"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ac37047cc24b3ea674150c5168825c21d44dd9d7d3a621dddaba65c4bd6dafc8"
+}

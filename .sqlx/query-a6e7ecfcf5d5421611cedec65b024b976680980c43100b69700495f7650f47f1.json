@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users\n                    SET failed_logins = $2,\n                        locked_until = CASE WHEN $3 THEN now() + make_interval(mins => $4)\n                                            ELSE locked_until END\n                  WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Bool",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a6e7ecfcf5d5421611cedec65b024b976680980c43100b69700495f7650f47f1"
+}

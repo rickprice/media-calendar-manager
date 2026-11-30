@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block head %}{% if has_diagram %}{% include "mermaid.html" %}{% endif %}{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb"><ul><li><a href="{{ path }}">Talent booked</a></li><li><a href="/appointments/{{ appointment_id }}">{{ appointment }}</a></li><li>{{ title }}</li></ul></nav>
+{% if let Some(notice) = notice %}<p role="status">{{ notice }}</p>{% endif %}
+
+<article>
+    <h1>{{ title }}</h1>
+    <p>The shoot starts {{ starts }} your time ({{ your_zone }}). Their signed talent release is due then.</p>
+    {% if let Some(status) = status %}
+    <p>Release: <strong>{{ status }}</strong>.
+    {% if let Some(release_id) = release_id %}<a href="/talent-releases/{{ release_id }}">See the signed release</a>{% endif %}</p>
+    {% if release_id.is_none() %}
+    <p>Until it is filed, none of the video's publications can be uploaded or go live.</p>
+    {% if can_file %}<p><a href="/talent-releases/new">File the signed release</a></p>{% endif %}
+    {% endif %}
+    {% endif %}
+</article>
+
+<article>
+    <h2>Details</h2>
+    {% include "crud/form.html" %}
+</article>
+
+{% if can_archive %}
+<form method="post" action="{{ path }}/{{ id }}/archive">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="secondary">Take off this shoot</button>
+</form>
+{% endif %}
+{% endblock %}

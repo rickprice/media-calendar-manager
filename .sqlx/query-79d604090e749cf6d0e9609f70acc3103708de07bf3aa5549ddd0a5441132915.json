@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (t AT TIME ZONE $2) AS \"utc!\"\n             FROM unnest($1::timestamp[]) WITH ORDINALITY AS x(t, n)\n            ORDER BY n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "utc!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TimestampArray",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "79d604090e749cf6d0e9609f70acc3103708de07bf3aa5549ddd0a5441132915"
+}

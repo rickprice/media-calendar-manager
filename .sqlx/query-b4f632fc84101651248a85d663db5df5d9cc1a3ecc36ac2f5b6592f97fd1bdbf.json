@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE list_views SET is_default = TRUE, archived_at = now() WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b4f632fc84101651248a85d663db5df5d9cc1a3ecc36ac2f5b6592f97fd1bdbf"
+}

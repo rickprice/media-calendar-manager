@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO auditor_calendars (system_role_id, calendar_id, starts_at)\n         VALUES ($1, $2, now() - interval '1 hour')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7e2ed970cca60f2142ab0a320840920bf72484f56dd94d1309feec8226f2d5f2"
+}

@@ -2,17 +2,59 @@
 
 {% block title %}Dashboard{% endblock %}
 
-{% block nav %}
-<li>
-    <form method="post" action="/logout" style="margin: 0;">
-        <button type="submit" class="secondary">Log out</button>
-    </form>
-</li>
-{% endblock %}
+{% block nav %}{% include "nav.html" %}{% endblock %}
 
 {% block content %}
 <article>
     <h1>Dashboard</h1>
-    <p>Logged in as <strong>{{ email }}</strong>.</p>
+    <p>Signed in as <strong>{{ display_name }}</strong>{% if is_admin %} (admin){% endif %}.</p>
+    {% if screens.is_empty() %}
+    <p>You don't have access to any screens yet. Ask an admin to add you to a group.</p>
+    {% else %}
+    <p>Screens you can open:</p>
+    <ul>
+        {% for screen in screens %}
+        <li>{{ screen }}</li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+    <p><a href="/my-appointments">My appointments</a>: where you are booked</p>
 </article>
+{% if !planning.is_empty() %}
+<article>
+    <h2>Planning</h2>
+    <ul>
+        {% for (path, name, about) in planning %}
+        <li><a href="{{ path }}">{{ name }}</a>: {{ about }}</li>
+        {% endfor %}
+    </ul>
+</article>
+{% endif %}
+{% if can_open_workflows %}
+<article>
+    <h2>Company-wide</h2>
+    <ul>
+        <li><a href="/workflows">Workflows</a>: the stages and steps videos, assets, gear and shoot needs follow</li>
+        <li><a href="/workflows/states">Workflow states</a>: the shared list stages are picked from</li>
+    </ul>
+</article>
+{% endif %}
+{% if is_admin || can_read_activity %}
+<article>
+    <h2>{% if is_admin %}Admin{% else %}Audit{% endif %}</h2>
+    <ul>
+        {% if is_admin %}
+        <li><a href="/admin/users">Users</a>: people, sign-in, admins and auditors</li>
+        <li><a href="/admin/groups">Groups</a>: who is in which group</li>
+        <li><a href="/admin/roles">Roles</a>: which screens a role can use</li>
+        <li><a href="/admin/grants">Grants</a>: which groups hold which roles everywhere</li>
+        <li><a href="/admin/calendars">Calendars</a>: the top of the content tree</li>
+        <li><a href="/admin/channels">Channels</a>: primary and follower channels on each calendar</li>
+        <li><a href="/admin/calendar-grants">Calendar grants</a> and <a href="/admin/channel-grants">channel grants</a>: roles on one calendar or channel</li>
+        <li><a href="/admin/auditor-calendars">Auditor calendars</a>: which calendars each auditor sees</li>
+        {% endif %}
+        <li><a href="/activity">Activity</a>: the audit log</li>
+    </ul>
+</article>
+{% endif %}
 {% endblock %}

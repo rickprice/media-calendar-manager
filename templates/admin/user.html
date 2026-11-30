@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb"><ul><li><a href="{{ path }}">Users</a></li><li>{{ title }}</li></ul></nav>
+{% if let Some(notice) = notice %}<p role="status">{{ notice }}</p>{% endif %}
+
+<article>
+    <h1>{{ title }}</h1>
+    <p>
+        {% if current %}With the company now.{% else %}Not with the company now.{% endif %}
+        {% if !can_login %}Not a sign-in account.{% elif !has_password %}No password yet: set a temporary one below.{% elif must_change_password %}Must choose a new password at next sign-in.{% endif %}
+        {% if let Some(at) = last_login_at %}Last signed in {{ at }}.{% endif %}
+    </p>
+    {% include "crud/form.html" %}
+</article>
+
+<article>
+    <h2>Sign-in</h2>
+    {% if can_login %}
+    <form method="post" action="{{ path }}/{{ id }}/password">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="secondary">Set a temporary password</button>
+        <small>Shown once, on the next page. They must choose their own at next sign-in, and their other sessions end.</small>
+    </form>
+    {% endif %}
+    {% if let Some(at) = locked_at %}
+    <p>Locked since {{ at }}{% if let Some(reason) = locked_reason %}: {{ reason }}{% endif %}.</p>
+    <form method="post" action="{{ path }}/{{ id }}/unlock">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit">Unlock</button>
+    </form>
+    {% else %}
+    {% if locked_out %}
+    <p>Locked out for a few minutes after too many wrong passwords.</p>
+    <form method="post" action="{{ path }}/{{ id }}/unlock">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="secondary">Clear the lockout</button>
+    </form>
+    {% endif %}
+    <form method="post" action="{{ path }}/{{ id }}/lock">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div role="group">
+            <input type="text" name="reason" maxlength="500" placeholder="Reason (optional)" aria-label="Reason for locking">
+            <button type="submit" class="secondary">Lock the account</button>
+        </div>
+    </form>
+    {% endif %}
+</article>
+
+<article>
+    <h2>Admin or auditor</h2>
+    {% if roles.is_empty() %}
+    <p>Neither, ever.</p>
+    {% else %}
+    <table>
+        <thead><tr><th>Role</th><th>From</th><th>Until</th><th></th></tr></thead>
+        <tbody>
+        {% for role in roles %}
+        <tr>
+            <td>{{ role.role }}{% if role.current %} (now){% endif %}</td>
+            <td>{{ role.starts }}</td>
+            <td>{{ role.ends }}</td>
+            <td>{% if role.current %}
+                <form method="post" action="{{ path }}/{{ id }}/roles/{{ role.pkid }}/end">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <button type="submit" class="secondary outline">End now</button>
+                </form>
+            {% endif %}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+    <form method="post" action="{{ path }}/{{ id }}/roles">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="grid">
+            <label>Role
+                <select name="role" required>
+                    <option value="admin">Admin</option>
+                    <option value="auditor">Auditor (views only)</option>
+                </select>
+            </label>
+            <label>From <input type="datetime-local" name="starts_at" value="{{ now }}" required></label>
+            <label>Until (optional) <input type="datetime-local" name="ends_at"></label>
+        </div>
+        <button type="submit" class="secondary">Add role</button>
+    </form>
+</article>
+
+<article>
+    <h2>Groups</h2>
+    {% if groups.is_empty() %}
+    <p>Not in any group. Add people to groups from the group's page.</p>
+    {% else %}
+    <table>
+        <thead><tr><th>Group</th><th>From</th><th>Until</th></tr></thead>
+        <tbody>
+        {% for group in groups %}
+        <tr>
+            <td><a href="/admin/groups/{{ group.pkid }}">{{ group.name }}</a>{% if group.current %} (now){% endif %}</td>
+            <td>{{ group.starts }}</td>
+            <td>{{ group.ends }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+</article>
+{% endblock %}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO crew_members (crew_id, user_id, starts_at, is_lead, employment)\n             SELECT $1, pkid, started_at, $3, employment FROM users WHERE pkid = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c8258ac6176c0f8703165f2f71b27402491bec94a7eedc088bae57145c9a5162"
+}

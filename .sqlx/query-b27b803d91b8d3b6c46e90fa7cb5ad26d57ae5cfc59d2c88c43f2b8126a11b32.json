@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE auditor_calendars\n                SET system_role_id = $2, calendar_id = $3, starts_at = $4, ends_at = $5\n              WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b27b803d91b8d3b6c46e90fa7cb5ad26d57ae5cfc59d2c88c43f2b8126a11b32"
+}

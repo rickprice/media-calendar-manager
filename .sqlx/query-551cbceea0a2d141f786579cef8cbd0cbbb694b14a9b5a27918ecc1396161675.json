@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO channels (calendar_id, name, platform_id, time_zone_id, upload_lead,\n                               follows_channel_id, follow_delay)\n         VALUES ($1, $2, (SELECT pkid FROM platforms WHERE code = 'youtube'),\n                 (SELECT pkid FROM time_zones WHERE code = $3), $4::text::interval,\n                 $5, $6::text::interval)\n         RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "channels",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "551cbceea0a2d141f786579cef8cbd0cbbb694b14a9b5a27918ecc1396161675"
+}

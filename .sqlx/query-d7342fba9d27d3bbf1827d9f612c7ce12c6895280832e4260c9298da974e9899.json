@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.subtype FROM workflow_subtype_usage t\n           JOIN workflow_subtypes s ON s.kind = t.workflow_kind AND s.code = t.subtype\n          WHERE t.workflow_id = $1 ORDER BY s.sort_order",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "subtype",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "workflow_subtype_usage",
+            "name": "subtype"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d7342fba9d27d3bbf1827d9f612c7ce12c6895280832e4260c9298da974e9899"
+}

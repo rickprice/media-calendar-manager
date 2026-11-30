@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users SET display_name = '=HYPERLINK(\"http://x\")' WHERE login_name = 'zara'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "302e348fdc3eebf814a28796b18c89c3289db30b321c7584c45d39ac762b9503"
+}

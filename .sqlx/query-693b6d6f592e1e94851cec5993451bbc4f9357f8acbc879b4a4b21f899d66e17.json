@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE list_views SET columns = $2, sort_keys = $3, sort_desc = $4\n          WHERE pkid = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray",
+        "TextArray",
+        "BoolArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "693b6d6f592e1e94851cec5993451bbc4f9357f8acbc879b4a4b21f899d66e17"
+}

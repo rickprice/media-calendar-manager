@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.container_id, m.name || ' #' || h.asset_tag\n                        || coalesce(' (' || h.nickname || ')', '') AS \"label!\"\n                 FROM equipment_contents c\n                 JOIN equipment_items h ON h.pkid = c.container_id\n                 JOIN equipment_models m ON m.pkid = h.model_id\n                WHERE c.item_id = $1 AND c.removed_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "container_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "equipment_contents",
+            "name": "container_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "label!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "ea65a3399a5335d420c1287cd5e9143c176fc7a150fade25c9d49fcf87e5e775"
+}

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT due_at AS \"due_at!\" FROM calendar_entries\n            WHERE video_id = $1 AND kind = 'stage' AND label = 'Pitch'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "due_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "calendar_entries",
+            "name": "due_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "22142b8ac0ecceb17febdf46c7b64502de2bc099988c04c10e16dd7758d71a4b"
+}

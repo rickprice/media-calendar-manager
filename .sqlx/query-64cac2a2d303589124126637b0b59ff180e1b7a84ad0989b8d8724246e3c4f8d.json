@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT g.name FROM video_template_segments r\n           JOIN segment_templates g ON g.pkid = r.segment_template_id\n          WHERE r.video_template_id = $1 ORDER BY r.position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "segment_templates",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "64cac2a2d303589124126637b0b59ff180e1b7a84ad0989b8d8724246e3c4f8d"
+}

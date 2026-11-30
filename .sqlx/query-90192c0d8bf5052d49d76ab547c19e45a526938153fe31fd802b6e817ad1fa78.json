@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users u\n            SET password_hash = $1, must_change_password = TRUE, password_changed_at = now()\n          WHERE u.login_name = 'admin' AND u.password_hash IS NULL AND u.employment @> now()\n            AND EXISTS (SELECT 1 FROM system_roles sr\n                         WHERE sr.user_id = u.pkid AND sr.role = 'admin'\n                           AND tstzrange(sr.starts_at, sr.ends_at, '[)') @> now())\n        RETURNING u.pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "90192c0d8bf5052d49d76ab547c19e45a526938153fe31fd802b6e817ad1fa78"
+}

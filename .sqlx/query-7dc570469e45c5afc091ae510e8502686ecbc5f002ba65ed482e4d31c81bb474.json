@@ -1,0 +1,82 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT n.name, n.appointment_id::text AS \"appointment_id!\",\n                      st.pkid::text AS \"need_type!\", n.needed_offset::text AS \"needed_offset!\",\n                      coalesce(n.vendor_id::text, '') AS \"vendor_id!\",\n                      coalesce(n.reference, '') AS \"reference!\", n.details,\n                      n.workflow_id::text AS \"workflow_id!\"\n                 FROM shoot_needs n\n                 JOIN workflow_subtypes st ON st.kind = n.workflow_kind AND st.code = n.workflow_subtype\n                WHERE n.pkid = $1 AND n.archived_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "shoot_needs",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "appointment_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "need_type!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "needed_offset!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "vendor_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "reference!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "details",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "shoot_needs",
+            "name": "details"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "workflow_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      null,
+      null,
+      null,
+      false,
+      null
+    ]
+  },
+  "hash": "7dc570469e45c5afc091ae510e8502686ecbc5f002ba65ed482e4d31c81bb474"
+}

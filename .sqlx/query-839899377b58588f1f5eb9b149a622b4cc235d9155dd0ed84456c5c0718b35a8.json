@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO list_views (list_code, name, columns) VALUES ('secrets', 'x', '{a}')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "839899377b58588f1f5eb9b149a622b4cc235d9155dd0ed84456c5c0718b35a8"
+}

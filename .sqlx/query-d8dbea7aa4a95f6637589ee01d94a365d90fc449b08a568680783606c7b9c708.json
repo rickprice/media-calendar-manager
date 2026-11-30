@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO equipment_contents (item_id, item_rank, container_id, container_rank)\n         SELECT i.pkid, i.nest_rank, c.pkid, c.nest_rank\n           FROM equipment_items i, equipment_items c WHERE i.pkid = $1 AND c.pkid = $2\n         RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "equipment_contents",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d8dbea7aa4a95f6637589ee01d94a365d90fc449b08a568680783606c7b9c708"
+}

@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block head %}{% if has_diagram %}{% include "mermaid.html" %}{% endif %}{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb"><ul><li><a href="{{ path }}">Shoot needs</a></li><li><a href="/appointments/{{ appointment_id }}">{{ appointment }}</a></li><li>{{ title }}</li></ul></nav>
+{% if let Some(notice) = notice %}<p role="status">{{ notice }}</p>{% endif %}
+
+<article>
+    <h1>{{ title }}</h1>
+    <p>{{ need_type }} · {{ vendor }} · needed at <strong>{{ due }}</strong> your time ({{ your_zone }})</p>
+    {% include "planning/steps.html" %}
+    {% if !deadlines.is_empty() %}
+    <table>
+        <thead><tr><th>Stage</th><th>Move on by (your time)</th></tr></thead>
+        <tbody>
+        {% for d in deadlines %}
+        <tr><td>{% if d.current %}<strong>{{ d.stage }}</strong>{% else %}{{ d.stage }}{% endif %}</td><td>{{ d.due }}</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    <p><small>Each deadline counts back from when the need is due, so moving the shoot moves them.</small></p>
+    {% endif %}
+</article>
+
+{% if let Some(rented) = rented %}
+<article>
+    <h2>Rented pieces</h2>
+    {% if rented.is_empty() %}
+    <p>Nothing entered yet.</p>
+    {% else %}
+    <ul>
+        {% for p in rented %}
+        <li>{% if sees_equipment %}<a href="/equipment/{{ p.pkid }}">{{ p.label }}</a>{% else %}{{ p.label }}{% endif %}</li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+    {% if can_step && !models.is_empty() %}
+    <form method="post" action="{{ path }}/{{ id }}/rent">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div role="group">
+            <select name="model_id" aria-label="Model" required>
+                {% for m in models %}
+                <option value="{{ m.value }}">{{ m.label }}</option>
+                {% endfor %}
+            </select>
+            <input type="text" name="serial_number" placeholder="Serial (optional)" aria-label="Serial number">
+            <input type="text" name="nickname" placeholder="Nickname (optional)" aria-label="Nickname">
+            <button type="submit">Enter a rented piece</button>
+        </div>
+        <small>Each piece gets an asset tag: stick a label on it, then pack, check out and check in as usual. Returning or cancelling the hire retires them.</small>
+    </form>
+    {% endif %}
+</article>
+{% endif %}
+
+<article>
+    <h2>Details</h2>
+    {% include "crud/form.html" %}
+</article>
+
+{% if can_archive %}
+<form method="post" action="{{ path }}/{{ id }}/archive">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="secondary">Archive (added by mistake)</button>
+</form>
+{% endif %}
+{% endblock %}

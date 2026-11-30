@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE equipment_models SET notes = $2 WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d11d0ec405c9a8bb8190ca6da5bb02b9b77062bac2142377ec68e311eba5c3d1"
+}

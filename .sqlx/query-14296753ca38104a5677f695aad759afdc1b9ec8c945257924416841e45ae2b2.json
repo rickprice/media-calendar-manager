@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (SELECT count(*) FROM segment_assets a JOIN segments s ON s.pkid = a.segment_id\n                    WHERE s.video_id = $1) AS \"segment_assets!\",\n                  (SELECT count(*) FROM video_assets WHERE video_id = $1) AS \"video_assets!\",\n                  (SELECT count(*) FROM video_kits WHERE video_id = $1) AS \"kits!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "segment_assets!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "video_assets!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "kits!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "14296753ca38104a5677f695aad759afdc1b9ec8c945257924416841e45ae2b2"
+}

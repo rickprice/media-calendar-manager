@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.calendar_id FROM segment_templates t\n           JOIN calendars c ON c.pkid = t.calendar_id AND c.archived_at IS NULL\n          WHERE t.pkid = $1 AND t.archived_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "calendar_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "segment_templates",
+            "name": "calendar_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8de36ab26cbb8d5ce92bee9ec99e6a13be5a7f87a1117f7ac140270cc1500c34"
+}

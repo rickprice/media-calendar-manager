@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE crew_members SET ends_at = now()\n              WHERE pkid = $1 AND (ends_at IS NULL OR ends_at > now())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5be5b231758a060929b6594d7294c75c6f6e682f355dad46d4449d9f9e81eead"
+}

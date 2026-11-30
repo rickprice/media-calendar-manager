@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "ALTER TABLE audit_events DISABLE TRIGGER append_only",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "a7348f69a1c2d606f0eaf286c3da60f06b789c2e7ca94c533c64acb17bfe7e9b"
+}

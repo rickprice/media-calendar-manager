@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO series_templates (calendar_id, video_template_id, name, default_slots,\n                                           description)\n             SELECT t.calendar_id, t.pkid, $2, $3, $4 FROM video_templates t WHERE t.pkid = $1\n             RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "series_templates",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int4",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "527f1461a341635154cb47d7ce4db3ec232084adbe6364e375f7ef089404015e"
+}

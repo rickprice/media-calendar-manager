@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "TRUNCATE audit_events",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "e43d0a1893e0d24e8edc5a6c232adb91c2217d63ee3be1347bd6b80299987fab"
+}

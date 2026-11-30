@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE packages p\n                SET appointment_id = a.pkid, period = a.period, appointment_live = a.is_live,\n                    name = $3, notes = $4\n               FROM appointments a\n              WHERE p.pkid = $1 AND p.archived_at IS NULL AND a.pkid = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "662b4944630dc5c10e09858f9ef9b5b6e5953c03eaeeecb6b8bd6ab0236cdcd6"
+}

@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE video_templates\n                SET name = $2, format_id = $3, workflow_id = $4, brief = $5, script = $6\n              WHERE pkid = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c40456e215d78c8c8453d0fbb1661c54b4cf78e37b293f862fc71350d0c6eda8"
+}

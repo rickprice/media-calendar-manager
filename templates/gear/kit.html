@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block head %}{% if has_diagram %}{% include "mermaid.html" %}{% endif %}{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb"><ul><li><a href="{{ path }}">Kits</a></li><li>{{ title }}</li></ul></nav>
+{% if let Some(notice) = notice %}<p role="status">{{ notice }}</p>{% endif %}
+
+<article>
+    <h1>{{ title }}</h1>
+    <p>Crate: {% if sees_equipment %}<a href="/equipment/{{ crate_id }}">{{ crate_label }}</a>{% else %}{{ crate_label }}{% endif %} · should hold <a href="/kit-lists/{{ kit_list_id }}">{{ kit_list }}</a></p>
+    {% if !lines.is_empty() %}
+    <table>
+        <thead><tr><th>Model</th><th>Should hold</th><th>In it now</th></tr></thead>
+        <tbody>
+        {% for l in lines %}
+        <tr><td>{{ l.model }}</td><td>{{ l.quantity }}</td><td>{% if l.have < l.quantity as i64 %}<strong>{{ l.have }} (short)</strong>{% else %}{{ l.have }}{% endif %}</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+    <h2>In the crate now</h2>
+    {% if contents.is_empty() %}
+    <p>The crate is empty.</p>
+    {% else %}
+    <pre>{% for c in contents %}{{ c }}
+{% endfor %}</pre>
+    {% endif %}
+    <p><small>Book the kit for a shoot on the Packing screen: it adds the crate and everything in it.</small></p>
+</article>
+
+<article>
+    <h2>Details</h2>
+    {% include "crud/form.html" %}
+</article>
+
+{% if can_archive %}
+<form method="post" action="{{ path }}/{{ id }}/archive">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="secondary">Archive</button>
+</form>
+{% endif %}
+{% endblock %}

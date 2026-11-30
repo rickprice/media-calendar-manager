@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE list_views o SET is_default = FALSE\n               FROM list_views v\n              WHERE v.pkid = $1 AND o.pkid <> v.pkid AND o.list_code = v.list_code\n                AND o.owner_user_id IS NOT DISTINCT FROM v.owner_user_id\n                AND o.is_default AND o.archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0da3b8ac515b4d29b8a60727b6bf3bedae9da55fadea761eba70a5ba3ce296d6"
+}

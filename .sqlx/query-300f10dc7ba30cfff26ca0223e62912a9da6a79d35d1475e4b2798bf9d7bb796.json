@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO publications (calendar_id, video_id, channel_id, primary_channel_id,\n                                         workflow_id, state_id, visibility_id, is_premiere, title,\n                                         description, tags, platform_url, skip_reason)\n               SELECT v.calendar_id, v.pkid, $2, v.primary_channel_id, $3, $4, $5, $6, $7, $8,\n                      array_remove(regexp_split_to_array(btrim(coalesce($9, '')), '\\s*,\\s*'), ''),\n                      $10, $11\n                 FROM videos v WHERE v.pkid = $1\n               RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "publications",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Bool",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "300f10dc7ba30cfff26ca0223e62912a9da6a79d35d1475e4b2798bf9d7bb796"
+}

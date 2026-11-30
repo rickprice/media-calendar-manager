@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block head %}{% if has_diagram %}{% include "mermaid.html" %}{% endif %}{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb"><ul><li><a href="{{ path }}">Roles</a></li><li>{{ title }}</li></ul></nav>
+{% if let Some(notice) = notice %}<p role="status">{{ notice }}</p>{% endif %}
+
+<article>
+    <h1>{{ title }}</h1>
+    {% include "crud/form.html" %}
+</article>
+
+<article>
+    <h2>Screens and permissions</h2>
+    <p>Ticking insert, modify or delete also gives view. Delete means archive: nothing is ever deleted.</p>
+    <form method="post" action="{{ path }}/{{ id }}/permissions">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <table>
+            <thead><tr><th>Screen</th><th>View</th><th>Insert</th><th>Modify</th><th>Delete</th></tr></thead>
+            <tbody>
+            {% for s in screens %}
+            <tr>
+                <td>{{ s.label }}{% if s.is_company_wide %} <small>(company-wide)</small>{% endif %}</td>
+                <td><input type="checkbox" name="view_{{ s.code }}" aria-label="View {{ s.label }}" {% if s.can_view %}checked{% endif %}></td>
+                <td><input type="checkbox" name="insert_{{ s.code }}" aria-label="Insert on {{ s.label }}" {% if s.can_insert %}checked{% endif %}></td>
+                <td><input type="checkbox" name="modify_{{ s.code }}" aria-label="Modify on {{ s.label }}" {% if s.can_modify %}checked{% endif %}></td>
+                <td><input type="checkbox" name="delete_{{ s.code }}" aria-label="Delete on {{ s.label }}" {% if s.can_delete %}checked{% endif %}></td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        <button type="submit">Save permissions</button>
+    </form>
+</article>
+
+<article>
+    <h2>Groups holding this role</h2>
+    {% if grants.is_empty() %}
+    <p>None yet. <a href="/admin/grants/new">Grant it to a group</a>.</p>
+    {% else %}
+    <table>
+        <thead><tr><th>Group</th><th>From</th><th>Until</th></tr></thead>
+        <tbody>
+        {% for g in grants %}
+        <tr>
+            <td><a href="/admin/grants/{{ g.pkid }}">{{ g.group_name }}</a>{% if g.current %} (now){% endif %}</td>
+            <td>{{ g.starts }}</td>
+            <td>{{ g.ends }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+</article>
+
+<form method="post" action="{{ path }}/{{ id }}/archive">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="secondary">Archive role</button>
+    <small>An archived role gives nobody anything, and leaves every list.</small>
+</form>
+{% endblock %}

@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO users (login_name, display_name, time_zone_id, started_at, ended_at,\n                            password_hash, must_change_password)\n         VALUES ($1, initcap($1), (SELECT pkid FROM time_zones WHERE code = 'UTC'), $2, $3, $4, FALSE)\n         RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Timestamptz",
+        "Timestamptz",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5ca1a4061000a3d0335411edbeb7c47f617a8830af91597d4f84e736b11aea2c"
+}

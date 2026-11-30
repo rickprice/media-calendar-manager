@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO list_view_filters (view_id, position, column_key, op) VALUES ($1, 0, 'login_name', 'like')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b5ad9b8fa576070e97aba1757427cea4329a5cf9f8bb072fee7cfaac244ad13e"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO equipment_issues (item_id, description) VALUES ($1, 'cracked hot shoe')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6531a60cfae430f582b710de60e0afea05d22af35202fa150945219089de347b"
+}

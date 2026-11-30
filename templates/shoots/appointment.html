@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block head %}{% if has_diagram %}{% include "mermaid.html" %}{% endif %}{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb"><ul><li><a href="{{ path }}">Appointments</a></li><li><a href="/videos/{{ video_id }}">{{ video }}</a></li><li>{{ title }}</li></ul></nav>
+{% if let Some(notice) = notice %}<p role="status">{{ notice }}</p>{% endif %}
+
+<article>
+    <h1>{{ title }}</h1>
+    <p>{{ calendar }} · {{ video }}</p>
+    <p><strong>{{ when }}</strong> your time ({{ your_zone }}){% if !location.is_empty() %} at {{ location }}{% endif %}.</p>
+    <p>Must end by {{ needed_by }}, counted back from the video's finish.
+    {% if too_late %}<strong>It ends later than that: move it, or move the finish.</strong>{% endif %}</p>
+</article>
+
+<article>
+    <h2>People</h2>
+    {% if people.is_empty() %}
+    <p>Nobody is booked yet.</p>
+    {% else %}
+    <ul>
+        {% for p in people %}
+        <li><a href="/appointment-people/{{ p.pkid }}">{{ p.name }}</a></li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+    {% if can_book %}
+    <p><a href="/appointment-people/new">Book a person</a></p>
+    {% if !crews.is_empty() %}
+    <form method="post" action="{{ path }}/{{ id }}/book-crew">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div role="group">
+            <select name="crew_id" aria-label="Crew" required>
+                {% for c in crews %}
+                <option value="{{ c.value }}">{{ c.label }}</option>
+                {% endfor %}
+            </select>
+            <button type="submit">Book the whole crew</button>
+        </div>
+        <small>Books everyone on the crew when this starts. Nobody can be booked in two places at once.</small>
+    </form>
+    {% endif %}
+    {% endif %}
+</article>
+
+<article>
+    <h2>Rooms and studios</h2>
+    {% if rooms.is_empty() %}
+    <p>No rooms booked.</p>
+    {% else %}
+    <ul>
+        {% for r in rooms %}
+        <li><a href="/appointment-resources/{{ r.pkid }}">{{ r.name }}</a></li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+    {% if can_book %}<p><a href="/appointment-resources/new">Book a room</a></p>{% endif %}
+</article>
+
+<article>
+    <h2>Talent</h2>
+    {% if talent.is_empty() %}
+    <p>No talent booked.</p>
+    {% else %}
+    <table>
+        <thead><tr><th>Who</th><th>Release</th></tr></thead>
+        <tbody>
+        {% for t in talent %}
+        <tr><td><a href="/talent-bookings/{{ t.pkid }}">{{ t.name }}</a></td><td>{{ t.note }}</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    <p><small>Everyone booked needs a signed talent release before the video can be uploaded or go live.</small></p>
+    {% endif %}
+    {% if can_book %}<p><a href="/talent-bookings/new">Book talent</a></p>{% endif %}
+</article>
+
+{% if let Some(needs) = needs %}
+<article>
+    <h2>What the shoot needs</h2>
+    {% if needs.is_empty() %}
+    <p>Nothing listed yet.</p>
+    {% else %}
+    <table>
+        <thead><tr><th>Need</th><th>Type</th><th>Stage</th><th>Due (your time)</th></tr></thead>
+        <tbody>
+        {% for n in needs %}
+        <tr>
+            <td><a href="/shoot-needs/{{ n.pkid }}">{{ n.name }}</a></td>
+            <td>{{ n.need_type }}</td>
+            <td>{{ n.stage }}</td>
+            <td>{{ n.due }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+    <p><a href="/shoot-needs/new">Add a need</a></p>
+</article>
+{% endif %}
+
+{% if let Some(packages) = packages %}
+<article>
+    <h2>Gear packages</h2>
+    {% if packages.is_empty() %}
+    <p>No gear packed yet.</p>
+    {% else %}
+    <ul>
+        {% for p in packages %}
+        <li><a href="/packages/{{ p.pkid }}">{{ p.name }}</a> <small>({{ p.note }})</small></li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+    <p><a href="/packages/new">Pack a package or book a kit</a></p>
+</article>
+{% endif %}
+
+<article>
+    <h2>Details</h2>
+    {% include "crud/form.html" %}
+</article>
+
+{% if can_archive %}
+<form method="post" action="{{ path }}/{{ id }}/archive">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="secondary">Archive (frees everyone booked)</button>
+</form>
+{% endif %}
+{% endblock %}

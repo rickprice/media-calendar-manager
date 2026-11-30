@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT tgname AS \"name!\" FROM pg_trigger\n                WHERE tgrelid = $1::text::regclass AND NOT tgisinternal ORDER BY 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name!",
+        "type_info": "Name",
+        "origin": {
+          "Table": {
+            "table": "pg_trigger",
+            "name": "tgname"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f210d17a79a87649ea507f13e87ac09b723f5f11a52a4d8fda68bdd1d436acfc"
+}

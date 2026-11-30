@@ -1,0 +1,73 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT calendar_id, channel_id, screen AS \"screen!\",\n                      bool_or(can_insert) AS \"can_insert!\",\n                      bool_or(can_modify) AS \"can_modify!\",\n                      bool_or(can_delete) AS \"can_delete!\"\n                 FROM effective_access\n                WHERE user_id = $1 AND valid @> now()\n                GROUP BY calendar_id, channel_id, screen",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "calendar_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "effective_access",
+            "name": "calendar_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "channel_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "effective_access",
+            "name": "channel_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "screen!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "effective_access",
+            "name": "screen"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "can_insert!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "can_modify!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "can_delete!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "760adb0543f16549ed09efd3013b408e4edd19466abe0d0b6cd8ae33b66a144e"
+}

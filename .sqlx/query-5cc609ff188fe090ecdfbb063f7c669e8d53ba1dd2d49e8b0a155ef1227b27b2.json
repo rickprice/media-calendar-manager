@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE equipment_items SET serial_number = 'S-1' WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5cc609ff188fe090ecdfbb063f7c669e8d53ba1dd2d49e8b0a155ef1227b27b2"
+}

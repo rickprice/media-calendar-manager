@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE channels SET follow_delay = '2 hours' WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a3ebb67bdb7f35df24beef611a4dcf1e99f3d5d8cb26d0850c085e43f902e32a"
+}

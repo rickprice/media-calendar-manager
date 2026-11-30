@@ -1,0 +1,82 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT n.name || ': ' || x.holder AS \"heading!\", x.need_id::text AS \"need_id!\",\n                      x.holder, x.covers, x.file_url,\n                      to_char(x.signed_at AT TIME ZONE $2, $3) AS \"signed_at!\",\n                      coalesce(to_char(x.expires_at AT TIME ZONE $2, $3), '') AS \"expires_at!\"\n                 FROM clearances x JOIN clearance_needs n ON n.pkid = x.need_id\n                WHERE x.pkid = $1 AND x.archived_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "heading!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "need_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "holder",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "clearances",
+            "name": "holder"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "covers",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "clearances",
+            "name": "covers"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "file_url",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "clearances",
+            "name": "file_url"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "signed_at!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "expires_at!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      false,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "0e2b8f74f212534870a46777729caabe27754fa2b88e67dd3d510add1567643f"
+}

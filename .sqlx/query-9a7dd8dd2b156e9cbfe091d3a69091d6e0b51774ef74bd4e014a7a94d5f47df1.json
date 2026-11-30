@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"n!\" FROM effective_access\n            WHERE user_id = $1 AND NOT (valid <@ (SELECT employment FROM users WHERE pkid = $1))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "9a7dd8dd2b156e9cbfe091d3a69091d6e0b51774ef74bd4e014a7a94d5f47df1"
+}

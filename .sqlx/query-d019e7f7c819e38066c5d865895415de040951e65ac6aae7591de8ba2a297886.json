@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO equipment_items (workflow_id, state_id, model_id, nest_rank, is_tagged,\n                                      nickname, serial_number, storage_location_id, acquired_at)\n         SELECT $1, $2, m.pkid, m.nest_rank, m.is_tagged, $4, $5, $6, $7\n           FROM equipment_models m WHERE m.pkid = $3\n         RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "equipment_items",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d019e7f7c819e38066c5d865895415de040951e65ac6aae7591de8ba2a297886"
+}

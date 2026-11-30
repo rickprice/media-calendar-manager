@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"n!\" FROM vendors v JOIN shoot_needs n ON n.vendor_id = v.pkid\n            WHERE v.name = 'Good Eats Catering' AND n.pkid = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f08994418be73a3f347b6fc4dd8ec27832d7213c32a6494c7e13d639037f3f92"
+}

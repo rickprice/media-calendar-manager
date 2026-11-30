@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT max(version) AS \"latest!\",\n                  max(version) FILTER (WHERE published_at IS NULL) AS \"draft?\"\n             FROM workflows\n            WHERE kind = $1 AND lower(name) = lower($2)\n              AND (published_at IS NOT NULL OR archived_at IS NULL)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "latest!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "draft?",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "816400f1637c2819fdec9f0f35311d21021653662220ab1600d259b9defc802b"
+}

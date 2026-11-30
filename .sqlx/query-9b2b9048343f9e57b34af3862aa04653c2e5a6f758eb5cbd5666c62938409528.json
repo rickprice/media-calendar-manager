@@ -1,0 +1,94 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT gm.pkid, u.pkid AS user_id, u.display_name, u.login_name,\n                      to_char(gm.starts_at AT TIME ZONE $2, $3) AS \"starts!\",\n                      coalesce(to_char(gm.ends_at AT TIME ZONE $2, $3), '') AS \"ends!\",\n                      tstzrange(gm.starts_at, gm.ends_at, '[)') * gm.employment @> now()\n                          AS \"current!\",\n                      gm.starts_at < now() AND (gm.ends_at IS NULL OR gm.ends_at > now())\n                          AS \"can_end!\"\n                 FROM group_members gm JOIN users u ON u.pkid = gm.user_id\n                WHERE gm.group_id = $1\n                ORDER BY (gm.ends_at IS NULL OR gm.ends_at > now()) DESC, u.display_name,\n                         gm.starts_at DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "group_members",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "display_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "login_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "login_name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "starts!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "ends!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "current!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "can_end!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "9b2b9048343f9e57b34af3862aa04653c2e5a6f758eb5cbd5666c62938409528"
+}

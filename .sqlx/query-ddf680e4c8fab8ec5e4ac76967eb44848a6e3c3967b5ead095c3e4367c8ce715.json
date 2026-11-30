@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT sr.pkid, u.display_name || ' (auditor from ' ||\n                      to_char(sr.starts_at AT TIME ZONE 'UTC', $1) || ' UTC)' AS \"label!\"\n                 FROM system_roles sr JOIN users u ON u.pkid = sr.user_id\n                WHERE sr.role = 'auditor' AND (sr.ends_at IS NULL OR sr.ends_at > now())\n                ORDER BY u.display_name, sr.starts_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "system_roles",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "label!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "ddf680e4c8fab8ec5e4ac76967eb44848a6e3c3967b5ead095c3e4367c8ce715"
+}

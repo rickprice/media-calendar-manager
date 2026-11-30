@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"n!\" FROM rental_items r JOIN equipment_items i ON i.pkid = r.item_id\n            WHERE r.need_id = $1 AND (r.archived_at IS NULL OR i.archived_at IS NULL)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "0f21f6c2681c7c01b053935ae5506c83dee46ab7582ed5cf0c3de93564f19117"
+}

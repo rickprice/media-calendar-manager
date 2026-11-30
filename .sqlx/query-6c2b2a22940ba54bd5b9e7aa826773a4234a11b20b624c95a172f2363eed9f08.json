@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE videos v\n                SET series_id = s.pkid, primary_channel_id = s.primary_channel_id,\n                    episode_number = $3, working_title = $4, release_local = $5, format_id = $6,\n                    workflow_id = coalesce($7, v.workflow_id), brief = $8, script = $9\n               FROM series s\n              WHERE v.pkid = $1 AND v.archived_at IS NULL AND s.pkid = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Text",
+        "Timestamp",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6c2b2a22940ba54bd5b9e7aa826773a4234a11b20b624c95a172f2363eed9f08"
+}

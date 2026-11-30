@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE videos SET release_local = '2026-06-17 10:00' WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "431f589d3c48ce47094469069ec9f75d5f005301498ccf2f22fb7bccf8be6d1a"
+}

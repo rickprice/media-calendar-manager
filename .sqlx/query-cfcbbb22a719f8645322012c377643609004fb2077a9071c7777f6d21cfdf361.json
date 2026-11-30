@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO cadence_times (calendar_id, cadence_id, cycle, offset_in_cycle)\n         SELECT calendar_id, pkid, INTERVAL '14 days', INTERVAL '8 days'\n           FROM series_cadences WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cfcbbb22a719f8645322012c377643609004fb2077a9071c7777f6d21cfdf361"
+}

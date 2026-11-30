@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT need_id FROM clearances WHERE pkid = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "need_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "clearances",
+            "name": "need_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2faa741eb3ee4d8c1b349c4ff8759c82a39ecf6fbb6f7001ead4d76720d3ee60"
+}

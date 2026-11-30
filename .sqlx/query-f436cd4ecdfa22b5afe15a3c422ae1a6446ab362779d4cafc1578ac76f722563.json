@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE publication_templates\n                SET video_template_id = $2, channel_id = $3, visibility_id = $4, is_premiere = $5,\n                    title = $6, description = $7,\n                    tags = array_remove(regexp_split_to_array(btrim(coalesce($8, '')), '\\s*,\\s*'), '')\n              WHERE pkid = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Bool",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f436cd4ecdfa22b5afe15a3c422ae1a6446ab362779d4cafc1578ac76f722563"
+}

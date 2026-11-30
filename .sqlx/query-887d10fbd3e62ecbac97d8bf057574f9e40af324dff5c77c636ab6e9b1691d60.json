@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE workflows SET is_default = FALSE, archived_at = now()\n          WHERE kind = $1 AND lower(name) = lower($2) AND pkid <> $3\n            AND published_at IS NOT NULL AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "887d10fbd3e62ecbac97d8bf057574f9e40af324dff5c77c636ab6e9b1691d60"
+}

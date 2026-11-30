@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"n!\" FROM publications p JOIN workflow_states ws ON ws.pkid = p.state_id\n            WHERE p.video_id = $1 AND ws.code = 'planned'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f5482a34fe75c55b580ad076ffc26f316e1c64e592e69d47d7141b504cddefae"
+}

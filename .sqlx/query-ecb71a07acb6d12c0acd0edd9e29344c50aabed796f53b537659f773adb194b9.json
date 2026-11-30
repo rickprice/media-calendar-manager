@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.code, rp.can_insert, rp.can_modify FROM role_permissions rp\n           JOIN screens s ON s.pkid = rp.screen_id\n          WHERE rp.role_id = $1 AND rp.archived_at IS NULL ORDER BY s.code",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "code",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "screens",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "can_insert",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "role_permissions",
+            "name": "can_insert"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "can_modify",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "role_permissions",
+            "name": "can_modify"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "ecb71a07acb6d12c0acd0edd9e29344c50aabed796f53b537659f773adb194b9"
+}

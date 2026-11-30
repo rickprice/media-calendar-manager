@@ -1,0 +1,82 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.video_id, v.working_title AS \"working_title!\", c.name AS calendar,\n                      to_char(a.starts_at AT TIME ZONE $2, $3) || ' to '\n                        || to_char(a.ends_at AT TIME ZONE $2, $3) AS \"when!\",\n                      coalesce(a.location, '') AS \"location!\",\n                      to_char(local_to_utc(v.finish_local - a.needed_before, v.zone) AT TIME ZONE $2, $3)\n                        AS \"needed_by!\",\n                      a.ends_at > local_to_utc(v.finish_local - a.needed_before, v.zone) AS \"too_late!\"\n                 FROM appointments a\n                 JOIN planned_videos v ON v.pkid = a.video_id\n                 JOIN calendars c ON c.pkid = a.calendar_id\n                WHERE a.pkid = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "video_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "video_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "working_title!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "planned_videos",
+            "name": "working_title"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "calendar",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "calendars",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "when!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "location!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "needed_by!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "too_late!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "3709cf686adf3c550b482c481928afeef00f14f111c242e1f8d710374150e668"
+}

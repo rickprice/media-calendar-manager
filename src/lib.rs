@@ -1,15 +1,29 @@
+pub mod access;
+pub mod admin;
+pub mod audit;
 pub mod auth;
+pub mod bootstrap;
+pub mod crud;
+pub mod csrf;
 pub mod error;
+pub mod gear;
+pub mod library;
+pub mod markdown;
 pub mod models;
+pub mod password;
+pub mod planning;
+pub mod shoots;
+pub mod tz;
+pub mod workflows;
 
 use askama::Template;
 use axum::{response::Redirect, routing::get, Router};
-use axum_login::{login_required, AuthManagerLayerBuilder};
-use tower_sessions::SessionManagerLayer;
+use axum_login::AuthManagerLayerBuilder;
+use tower_sessions::{cookie::time::Duration, Expiry, Session, SessionManagerLayer};
 use tower_sessions_sqlx_store::PostgresStore;
 
 use crate::{
-    auth::{AuthSession, Backend},
+    auth::{Backend, SignedIn},
     error::{render, AppError},
 };
 
@@ -21,8 +35,292 @@ pub struct AppState {
 #[derive(Template)]
 #[template(path = "dashboard.html")]
 struct DashboardTemplate {
-    email: String,
+    display_name: String,
+    is_admin: bool,
+    can_read_activity: bool,
+    can_open_workflows: bool,
+    screens: Vec<&'static str>,
+    /// Planning pages the person can open: (path, name, what it is).
+    planning: Vec<(&'static str, &'static str, &'static str)>,
+    csrf_token: String,
 }
+
+/// The planning pages, and the screen each needs on at least one calendar.
+const PLANNING: [(access::Screen, &str, &str, &str); 45] = [
+    (
+        access::Screen::Videos,
+        "/calendar",
+        "Calendar",
+        "everything due, day by day",
+    ),
+    (
+        access::Screen::Videos,
+        "/problems",
+        "Problems",
+        "late stages, overdue milestones, assets, uploads, releases, shoots and gear",
+    ),
+    (
+        access::Screen::Series,
+        "/series",
+        "Series",
+        "every video belongs to one",
+    ),
+    (
+        access::Screen::Series,
+        "/series/wizard",
+        "New series wizard",
+        "a new show or season with its cadence and a run of episode slots",
+    ),
+    (
+        access::Screen::Videos,
+        "/videos",
+        "Videos",
+        "releases, stages and finish dates",
+    ),
+    (
+        access::Screen::Segments,
+        "/segments",
+        "Rundown",
+        "each video's segments",
+    ),
+    (
+        access::Screen::Milestones,
+        "/milestones",
+        "Milestones",
+        "points counted back from the finish",
+    ),
+    (
+        access::Screen::Videos,
+        "/video-kits",
+        "Video kits",
+        "the kit lists each video's shoots will need",
+    ),
+    (
+        access::Screen::Templates,
+        "/video-templates",
+        "Video templates",
+        "starting points for new videos: rundown, assets, milestones, kits and publishing",
+    ),
+    (
+        access::Screen::Templates,
+        "/segment-templates",
+        "Segment library",
+        "standard intros, sponsor reads and other reusable segments",
+    ),
+    (
+        access::Screen::Templates,
+        "/series-templates",
+        "Series templates",
+        "starting points for new shows and seasons",
+    ),
+    (
+        access::Screen::Templates,
+        "/template-rundown",
+        "Template rundowns",
+        "the library segments in each video template, in order",
+    ),
+    (
+        access::Screen::Templates,
+        "/template-assets",
+        "Template assets",
+        "assets each video template always uses",
+    ),
+    (
+        access::Screen::Templates,
+        "/segment-template-assets",
+        "Library segment assets",
+        "assets each library segment always uses",
+    ),
+    (
+        access::Screen::Templates,
+        "/template-milestones",
+        "Template milestones",
+        "milestones each video template brings, counted back from the finish",
+    ),
+    (
+        access::Screen::Templates,
+        "/template-kits",
+        "Template kits",
+        "kit lists each video template brings",
+    ),
+    (
+        access::Screen::Templates,
+        "/publishing-defaults",
+        "Publishing defaults",
+        "each video template's channels, visibility, title and tags",
+    ),
+    (
+        access::Screen::Assets,
+        "/assets",
+        "Assets",
+        "the calendar's asset library, and where each is used",
+    ),
+    (
+        access::Screen::Assets,
+        "/video-assets",
+        "Assets used by videos",
+        "each video's thumbnails, captions and other assets",
+    ),
+    (
+        access::Screen::Assets,
+        "/segment-assets",
+        "Assets used by segments",
+        "the clips and music each segment uses",
+    ),
+    (
+        access::Screen::Publications,
+        "/publications",
+        "Publishing",
+        "each video on each channel: go-live, upload deadline, title and tags",
+    ),
+    (
+        access::Screen::Releases,
+        "/clearance-needs",
+        "Clearances needed",
+        "location releases and content clearances each video needs",
+    ),
+    (
+        access::Screen::Releases,
+        "/clearances",
+        "Signed clearances",
+        "the signed copies, and when they expire",
+    ),
+    (
+        access::Screen::Appointments,
+        "/appointments",
+        "Appointments",
+        "shoots, studio slots and interviews, and who and what each books",
+    ),
+    (
+        access::Screen::Appointments,
+        "/appointment-people",
+        "People booked",
+        "who is booked where; nobody can be in two places at once",
+    ),
+    (
+        access::Screen::Appointments,
+        "/appointment-resources",
+        "Rooms booked",
+        "which rooms and studios each appointment books",
+    ),
+    (
+        access::Screen::Appointments,
+        "/talent-bookings",
+        "Talent booked",
+        "who appears on each shoot, and whether they signed a release",
+    ),
+    (
+        access::Screen::ShootNeeds,
+        "/shoot-needs",
+        "Shoot needs",
+        "food, rentals, permits and the rest, with their deadlines",
+    ),
+    (
+        access::Screen::Releases,
+        "/talent-releases",
+        "Signed talent releases",
+        "what each person on a shoot signed, and when it expires",
+    ),
+    (
+        access::Screen::Packages,
+        "/packages",
+        "Packages",
+        "gear packed for each appointment: ticked, checked out and back in",
+    ),
+    (
+        access::Screen::Packages,
+        "/package-needs",
+        "Package needs",
+        "what each package should hold, by model",
+    ),
+    (
+        access::Screen::Packages,
+        "/packed-items",
+        "Packed gear",
+        "every tagged piece in a package, and whether it is out or back",
+    ),
+    (
+        access::Screen::Packages,
+        "/package-supplies",
+        "Packed supplies",
+        "batteries, tape and other consumables, counted",
+    ),
+    (
+        access::Screen::Equipment,
+        "/equipment",
+        "Equipment",
+        "company-wide: every tagged piece, its state and where it is kept",
+    ),
+    (
+        access::Screen::Equipment,
+        "/equipment-models",
+        "Equipment models",
+        "company-wide: kinds of gear, such as Sony FX3",
+    ),
+    (
+        access::Screen::Equipment,
+        "/storage-locations",
+        "Storage locations",
+        "company-wide: rooms, shelves and cages gear lives in",
+    ),
+    (
+        access::Screen::Equipment,
+        "/equipment-issues",
+        "Wear and damage",
+        "company-wide: what was found wrong with each piece",
+    ),
+    (
+        access::Screen::Kits,
+        "/kits",
+        "Kits",
+        "company-wide: crates that keep their gear between jobs",
+    ),
+    (
+        access::Screen::Kits,
+        "/kit-lists",
+        "Kit lists",
+        "company-wide: what a kind of job needs, by model",
+    ),
+    (
+        access::Screen::Kits,
+        "/kit-list-items",
+        "Kit list lines",
+        "company-wide: each model on each kit list",
+    ),
+    (
+        access::Screen::Resources,
+        "/rooms",
+        "Rooms and studios",
+        "company-wide: rooms that can be booked once at a time",
+    ),
+    (
+        access::Screen::Crews,
+        "/crews",
+        "Crews",
+        "company-wide: named teams, booked in one go",
+    ),
+    (
+        access::Screen::Crews,
+        "/crew-members",
+        "Crew members",
+        "company-wide: who is on which crew, and who leads it",
+    ),
+    (
+        access::Screen::Vendors,
+        "/vendors",
+        "Vendors",
+        "company-wide: caterers, rental houses, city offices",
+    ),
+    (
+        access::Screen::Talent,
+        "/talent",
+        "Talent",
+        "company-wide: actors, models and guests, with their contact details",
+    ),
+];
+
+/// Sessions end after this long without a click (guess; see the Security baseline).
+const SESSION_IDLE_HOURS: i64 = 8;
 
 /// Builds the full application router: session middleware, auth middleware,
 /// and all routes. Split out from `main` so tests can exercise the router
@@ -35,20 +333,24 @@ pub async fn build_router(pool: sqlx::PgPool, secure_cookies: bool) -> Result<Ro
     let session_store = PostgresStore::new(pool.clone());
     session_store.migrate().await?;
 
-    let session_layer = SessionManagerLayer::new(session_store).with_secure(secure_cookies);
+    let session_layer = SessionManagerLayer::new(session_store)
+        .with_secure(secure_cookies)
+        .with_expiry(Expiry::OnInactivity(Duration::hours(SESSION_IDLE_HOURS)));
 
     let backend = Backend::new(pool.clone());
     let auth_layer = AuthManagerLayerBuilder::new(backend, session_layer).build();
 
     let state = AppState { pool };
 
-    let protected: Router<AppState> = Router::new()
-        .route("/dashboard", get(dashboard))
-        .route_layer(login_required!(Backend, login_url = "/login"));
-
     let app = Router::new()
-        .merge(protected)
+        .route("/dashboard", get(dashboard))
         .merge(auth::router())
+        .merge(admin::router())
+        .merge(workflows::router())
+        .merge(planning::router())
+        .merge(shoots::router())
+        .merge(gear::router())
+        .merge(library::router())
         .route("/", get(root))
         .with_state(state)
         .layer(auth_layer);
@@ -60,7 +362,33 @@ async fn root() -> Redirect {
     Redirect::to("/login")
 }
 
-async fn dashboard(auth_session: AuthSession) -> Result<axum::response::Response, AppError> {
-    let user = auth_session.user().await.ok_or(AppError::Internal)?;
-    render(DashboardTemplate { email: user.email })
+async fn dashboard(
+    signed_in: SignedIn,
+    session: Session,
+) -> Result<axum::response::Response, AppError> {
+    render(DashboardTemplate {
+        display_name: signed_in.user.display_name,
+        is_admin: signed_in.access.is_admin(),
+        can_read_activity: <admin::activity::Activity as crud::ListResource>::can_view(
+            &signed_in.access,
+        ),
+        can_open_workflows: workflows::allows(&signed_in.access, access::Permission::View),
+        screens: signed_in
+            .access
+            .viewable_screens()
+            .into_iter()
+            .map(|screen| screen.label())
+            .collect(),
+        planning: PLANNING
+            .iter()
+            .filter(|(screen, ..)| {
+                !signed_in
+                    .access
+                    .reach(*screen, access::Permission::View)
+                    .is_empty()
+            })
+            .map(|(_, path, name, about)| (*path, *name, *about))
+            .collect(),
+        csrf_token: csrf::token(&session).await?,
+    })
 }

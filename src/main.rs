@@ -1,28 +1,68 @@
-use std::net::SocketAddr;
+use std::{net::SocketAddr, process::ExitCode};
 
 use axum_server::tls_rustls::RustlsConfig;
-use media_calendar_manager::build_router;
-use sqlx::postgres::PgPoolOptions;
+use media_calendar_manager::{bootstrap::bootstrap_admin, build_router};
+use sqlx::{postgres::PgPoolOptions, PgPool};
+
+const USAGE: &str = "usage: media-calendar-manager [bootstrap-admin]
+
+  (no command)      run the web server
+  bootstrap-admin   give the first admin a one-time password, shown here once";
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn main() -> ExitCode {
     dotenvy::dotenv().ok();
     tracing_subscriber::fmt::init();
 
-    let database_url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set");
+    let command = std::env::args().nth(1);
+    let result = match command.as_deref() {
+        None => serve().await,
+        Some("bootstrap-admin") => bootstrap().await,
+        Some(_) => {
+            eprintln!("{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
 
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("error: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn connect() -> Result<PgPool, Box<dyn std::error::Error>> {
+    let database_url = std::env::var("DATABASE_URL").map_err(|_| "DATABASE_URL must be set")?;
     let pool = PgPoolOptions::new()
         .max_connections(5)
         .connect(&database_url)
         .await?;
-
     sqlx::migrate!().run(&pool).await?;
+    Ok(pool)
+}
+
+async fn bootstrap() -> Result<(), Box<dyn std::error::Error>> {
+    let pool = connect().await?;
+    let password = bootstrap_admin(&pool).await?;
+    // Printed to this terminal only; never logged.
+    println!(
+        "Sign in as 'admin' with this one-time password, then choose your own:\n\n    {password}\n"
+    );
+    Ok(())
+}
+
+async fn serve() -> Result<(), Box<dyn std::error::Error>> {
+    let pool = connect().await?;
 
     let tls_paths = std::env::var("TLS_CERT_PATH")
         .ok()
         .zip(std::env::var("TLS_KEY_PATH").ok());
 
     let app = build_router(pool, tls_paths.is_some()).await?;
+    // Connection info gives the audit log each request's IP address.
+    let service = app.into_make_service_with_connect_info::<SocketAddr>();
 
     // PORT lets multiple instances (e.g. a prod and a dev deployment) share a
     // host without colliding; it defaults to the conventional port for
@@ -39,14 +79,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let addr = SocketAddr::from(([0, 0, 0, 0], port));
             tracing::info!("listening on {addr} (TLS)");
             axum_server::bind_rustls(addr, config)
-                .serve(app.into_make_service())
+                .serve(service)
                 .await?;
         }
         None => {
             let addr = SocketAddr::from(([0, 0, 0, 0], port));
             let listener = tokio::net::TcpListener::bind(addr).await?;
             tracing::info!("listening on {}", listener.local_addr()?);
-            axum::serve(listener, app).await?;
+            axum::serve(listener, service).await?;
         }
     }
 

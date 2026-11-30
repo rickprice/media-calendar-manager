@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+
+{% block title %}Calendar{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<article>
+    <h1>Calendar</h1>
+    <p>Every date here is worked out from each video's release. Times are yours ({{ zone }}).</p>
+    <form method="get" action="/calendar">
+        <div role="group">
+            <input type="date" name="from" value="{{ from }}" aria-label="From">
+            <input type="number" name="days" value="{{ days }}" min="1" max="92" aria-label="Days">
+            <select name="calendar" aria-label="Calendar">
+                <option value="">Every calendar</option>
+                {% for c in calendars %}
+                <option value="{{ c.pkid }}" {% if c.selected %}selected{% endif %}>{{ c.name }}</option>
+                {% endfor %}
+            </select>
+            <button type="submit">Show</button>
+        </div>
+    </form>
+    <nav><ul><li><a href="{{ prev }}">Earlier</a></li><li><a href="{{ next }}">Later</a></li></ul></nav>
+    {% if entries.is_empty() %}
+    <p>Nothing is due in these {{ days }} days.</p>
+    {% else %}
+    <table>
+        <thead><tr><th>Time</th><th>What</th><th>Item</th><th>Video</th><th>Calendar</th><th>Done</th></tr></thead>
+        <tbody>
+        {% for e in entries %}
+        {% if e.first_of_day %}
+        <tr><th colspan="6" scope="rowgroup">{{ e.day }}</th></tr>
+        {% endif %}
+        <tr>
+            <td>{{ e.time }}</td>
+            <td>{{ e.kind }}</td>
+            <td>{{ e.label }}</td>
+            <td><a href="/videos/{{ e.video_id }}">{{ e.video }}</a></td>
+            <td>{{ e.calendar }}</td>
+            <td>{{ e.done }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+</article>
+{% endblock %}

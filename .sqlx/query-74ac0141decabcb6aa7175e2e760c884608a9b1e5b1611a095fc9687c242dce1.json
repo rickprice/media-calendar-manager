@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) FILTER (WHERE state_id IN ($2, $3)) AS \"stages!\",\n                  EXISTS (SELECT 1 FROM workflow_transitions\n                           WHERE workflow_id = $1 AND from_state_id = $2 AND to_state_id = $3) AS \"exists!\"\n             FROM workflow_state_usage WHERE workflow_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "stages!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "exists!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "74ac0141decabcb6aa7175e2e760c884608a9b1e5b1611a095fc9687c242dce1"
+}

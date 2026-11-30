@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE company_grants SET ends_at = now()\n              WHERE pkid = $1 AND starts_at < now() AND (ends_at IS NULL OR ends_at > now())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "815d9cfac73fc60c75dfe580715306a89866a4626a396f78cb696f432ad5c0b7"
+}

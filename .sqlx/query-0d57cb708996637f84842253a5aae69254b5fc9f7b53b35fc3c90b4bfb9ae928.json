@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM crew_members m JOIN crews cr ON cr.pkid = m.crew_id\n                           WHERE m.user_id = $1 AND m.is_lead AND cr.archived_at IS NULL\n                             AND tstzrange(m.starts_at, m.ends_at, '[)') @> now()) AS \"leads!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "leads!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "0d57cb708996637f84842253a5aae69254b5fc9f7b53b35fc3c90b4bfb9ae928"
+}

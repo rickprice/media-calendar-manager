@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO videos (calendar_id, series_id, primary_channel_id, working_title,\n                                 format_id, workflow_id, state_id, release_local)\n             SELECT $2, s.pkid, s.primary_channel_id, 'Stray',\n                    (SELECT pkid FROM video_formats LIMIT 1), w.pkid, u.state_id, '2026-06-01 10:00'\n               FROM series s, workflows w\n               JOIN workflow_state_usage u ON u.workflow_id = w.pkid AND u.is_initial\n              WHERE s.pkid = $1 AND w.kind = 'video' AND w.is_default",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e914f98635e939e0f2fdf33675521855d35e5fa0770fe34c7332b6ff9312c5a5"
+}

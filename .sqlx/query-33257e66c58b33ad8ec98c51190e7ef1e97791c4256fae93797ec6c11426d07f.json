@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO system_roles (user_id, role, starts_at, employment)\n             SELECT pkid, 'auditor', started_at - interval '1 day', employment FROM users WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "33257e66c58b33ad8ec98c51190e7ef1e97791c4256fae93797ec6c11426d07f"
+}

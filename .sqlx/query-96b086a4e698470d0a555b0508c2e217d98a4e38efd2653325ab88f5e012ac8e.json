@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT n.pkid, n.calendar_id, c.name || ': ' || v.working_title || ', ' || n.name AS \"label!\"\n             FROM clearance_needs n\n             JOIN videos v ON v.pkid = n.video_id AND v.archived_at IS NULL\n             JOIN series s ON s.pkid = v.series_id AND s.archived_at IS NULL\n             JOIN calendars c ON c.pkid = n.calendar_id AND c.archived_at IS NULL\n            WHERE n.archived_at IS NULL\n            ORDER BY lower(c.name), v.release_local, lower(n.name)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "clearance_needs",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "calendar_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "clearance_needs",
+            "name": "calendar_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "label!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "96b086a4e698470d0a555b0508c2e217d98a4e38efd2653325ab88f5e012ac8e"
+}

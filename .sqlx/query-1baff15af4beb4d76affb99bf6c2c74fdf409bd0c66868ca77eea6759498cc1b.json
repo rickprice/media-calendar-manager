@@ -1,0 +1,63 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT cg.pkid, g.name AS group_name,\n                      to_char(cg.starts_at AT TIME ZONE $2, $3) AS \"starts!\",\n                      coalesce(to_char(cg.ends_at AT TIME ZONE $2, $3), '') AS \"ends!\",\n                      tstzrange(cg.starts_at, cg.ends_at, '[)') @> now() AS \"current!\"\n                 FROM company_grants cg JOIN groups g ON g.pkid = cg.group_id\n                WHERE cg.role_id = $1 AND g.archived_at IS NULL\n                ORDER BY cg.starts_at DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "company_grants",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "group_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "groups",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "starts!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "ends!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "current!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "1baff15af4beb4d76affb99bf6c2c74fdf409bd0c66868ca77eea6759498cc1b"
+}

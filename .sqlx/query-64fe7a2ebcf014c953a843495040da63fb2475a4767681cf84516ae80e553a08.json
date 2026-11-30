@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE channel_grants g\n                SET calendar_id = ch.calendar_id, channel_id = ch.pkid, group_id = $3,\n                    role_id = $4, starts_at = $5, ends_at = $6\n               FROM channels ch\n              WHERE g.pkid = $1 AND ch.pkid = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "64fe7a2ebcf014c953a843495040da63fb2475a4767681cf84516ae80e553a08"
+}

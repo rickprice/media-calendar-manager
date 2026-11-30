@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO milestones (calendar_id, video_id, name, before_finish)\n             VALUES ($2, $1, 'Lock', '1 day')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "796c4d68e0af7a11d3e2272950bd184edca391ea8ec2c2072a1f5e9cd8ad053e"
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO publications (calendar_id, video_id, channel_id, primary_channel_id,\n                                   workflow_id, state_id, visibility_id)\n         SELECT v.calendar_id, v.pkid, ch.pkid, v.primary_channel_id, $2, $3,\n                (SELECT pkid FROM visibilities WHERE code = 'public')\n           FROM videos v\n           JOIN channels ch ON ch.primary_channel_id = v.primary_channel_id AND ch.archived_at IS NULL\n          WHERE v.pkid = ANY($1) AND v.archived_at IS NULL\n            AND NOT EXISTS (SELECT 1 FROM publications p\n                             WHERE p.video_id = v.pkid AND p.channel_id = ch.pkid\n                               AND p.archived_at IS NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2e2ef603a02ccf6092d0adc9fd2c319183d4e2315cc518cafe64d3fda3faf458"
+}

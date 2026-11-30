@@ -1,0 +1,199 @@
+# Deployment
+
+How to run Media Calendar Manager on a real server, back it up, and upgrade it. The examples
+use NixOS, but the steps are the same anywhere: Postgres, one binary, and its environment.
+
+## What the server needs
+
+- **PostgreSQL 15 or newer.** The migrations use the `btree_gist` extension, which ships with
+  Postgres (NixOS includes it). The database owner can create it; no superuser is needed.
+  Saved list views use `UNIQUE ... NULLS NOT DISTINCT`, which is also new in 15.
+- **The binary**, `media-calendar-manager`, built from this repo.
+- **Environment:**
+
+  | Variable | Needed | Meaning |
+  | --- | --- | --- |
+  | `DATABASE_URL` | yes | e.g. `postgres:///media_calendar?host=/run/postgresql` (Unix socket, peer auth) |
+  | `TLS_CERT_PATH`, `TLS_KEY_PATH` | no | PEM files. With both set the app serves HTTPS on port 443; without them, plain HTTP on port 3000 (put a TLS proxy such as Caddy or nginx in front). |
+  | `RUST_LOG` | no | Log level, e.g. `info` |
+
+On start the app applies any migrations the database doesn't have yet (each in its own
+transaction, so a failed one leaves the database as it was), then creates its session table
+(schema `tower_sessions`) if missing.
+
+**People's browsers** load Pico.css, HTMX and (on pages with a diagram) Mermaid from
+`cdn.jsdelivr.net`, each at a pinned version with an integrity hash, so the browser refuses a
+file that was changed. The server itself fetches nothing. If your users sit behind a proxy that
+blocks jsDelivr, pages still work but look plain, and diagrams show as their text.
+
+## NixOS
+
+### Postgres and nightly backups
+
+```nix
+# configuration.nix
+{ pkgs, ... }:
+{
+  services.postgresql = {
+    enable = true;
+    package = pkgs.postgresql_16;
+    ensureDatabases = [ "media_calendar" ];
+    ensureUsers = [{
+      name = "media_calendar";       # the system user the app runs as (peer auth over the socket)
+      ensureDBOwnership = true;
+    }];
+  };
+
+  # A compressed pg_dump of the database every night, kept in /var/backup/postgresql.
+  services.postgresqlBackup = {
+    enable = true;
+    databases = [ "media_calendar" ];
+    startAt = "*-*-* 02:15:00";
+    compression = "zstd";
+  };
+}
+```
+
+Copy `/var/backup/postgresql` off the machine too (restic, borg or similar). A backup on the same
+disk does not survive the disk.
+
+### The app as a service
+
+```nix
+{
+  users.users.media_calendar = { isSystemUser = true; group = "media_calendar"; };
+  users.groups.media_calendar = { };
+
+  systemd.services.media-calendar-manager = {
+    description = "Media Calendar Manager";
+    after = [ "network.target" "postgresql.service" ];
+    requires = [ "postgresql.service" ];
+    wantedBy = [ "multi-user.target" ];
+    environment = {
+      DATABASE_URL = "postgres:///media_calendar?host=/run/postgresql";
+      RUST_LOG = "info";
+    };
+    serviceConfig = {
+      User = "media_calendar";
+      ExecStart = "/opt/media-calendar-manager/media-calendar-manager";
+      Restart = "on-failure";
+      NoNewPrivileges = true;
+      ProtectSystem = "strict";
+      ProtectHome = true;
+      PrivateTmp = true;
+    };
+  };
+}
+```
+
+If the app serves TLS itself on port 443, also add `AmbientCapabilities = "CAP_NET_BIND_SERVICE";`
+and the two `TLS_*` variables. Running it on port 3000 behind Caddy or nginx is simpler.
+
+### Building on NixOS
+
+A shell with the Rust toolchain is enough. The project uses rustls, so it needs no OpenSSL:
+
+```sh
+nix-shell -p cargo rustc gcc
+cargo build --release
+# result: target/release/media-calendar-manager
+```
+
+The `sqlx::query!` macros check every query against a database when compiling. There are two
+ways to give them one:
+
+- **Your development database** (what you use day to day): set `DATABASE_URL` to it and run
+  `sqlx migrate run` first, so its schema matches the code.
+- **The offline cache** in `.sqlx/` (committed in this repo): build with `SQLX_OFFLINE=true` and no
+  database at all. This is what a Nix derivation (`rustPlatform.buildRustPackage`) needs, since
+  Nix builds can't reach a database. Whoever changes a query refreshes the cache before
+  committing:
+
+  ```sh
+  cargo install sqlx-cli --no-default-features --features postgres,rustls,sqlx-toml
+  cargo sqlx prepare --workspace -- --all-targets     # rewrites .sqlx/ from your dev database
+  cargo sqlx prepare --workspace --check -- --all-targets   # fails if .sqlx/ is out of date
+  ```
+
+## First install
+
+1. Deploy the config above (`nixos-rebuild switch`), copy the binary to
+   `/opt/media-calendar-manager/`, and start the service. The migrations run on start.
+2. Give the first admin a password, once:
+
+   ```sh
+   sudo -u media_calendar DATABASE_URL='postgres:///media_calendar?host=/run/postgresql' \
+       /opt/media-calendar-manager/media-calendar-manager bootstrap-admin
+   ```
+
+   It prints a one-time password for the user `admin`, to that terminal only. Sign in with it
+   and choose your own. The command refuses to run again once the admin has a password.
+
+## Upgrading
+
+Every upgrade is the same: back up, swap the binary, restart. New migrations run on start.
+
+```sh
+# 1. Build the new version (on your dev machine or the server), from the merged main branch.
+git pull && cargo build --release
+
+# 2. Back up just before the upgrade, whatever the nightly job did.
+sudo -u postgres pg_dump -Fc media_calendar > ~/media_calendar-$(date +%F-%H%M).dump
+
+# 3. Stop, replace, start.
+sudo systemctl stop media-calendar-manager
+sudo install -m 755 target/release/media-calendar-manager /opt/media-calendar-manager/
+sudo systemctl start media-calendar-manager
+
+# 4. Check the migrations ran and the app is up.
+journalctl -u media-calendar-manager -n 50
+sudo -u postgres psql media_calendar -c 'SELECT version, description, success FROM _sqlx_migrations ORDER BY version'
+```
+
+To apply migrations by hand before starting the new binary (to watch them run, say), use
+`DATABASE_URL=... sqlx migrate run` from the repo checkout instead.
+
+Keep the previous binary (`cp` it to `media-calendar-manager.prev` before step 3). A new binary
+refuses to start on a database it can't migrate, and an old binary refuses one with migrations
+it doesn't know, so the binary and the database move together.
+
+### Upgrading to stage 1 from the first version
+
+Stage 1 changes the `users` table. Accounts made on the old register page are kept: each one's
+login name becomes its email in lower case, its old password still works, and it must choose a
+new password at first sign-in. These accounts see no screens until an admin gives them access.
+The `admin` user is new. Run `bootstrap-admin` after the upgrade.
+
+### Upgrading to stage 2 (the CRUD toolkit)
+
+Nothing to do beyond the usual steps. Migration `0005_lists` adds the saved list views
+(`lists`, `list_views`, `list_view_filters`) and an empty Markdown `description` on groups and
+roles. Admins now manage users, groups, roles and grants in the app (Dashboard, Admin), so the
+`bootstrap-admin` command is only needed once, for the very first admin. Exports (CSV and Excel)
+are written to the audit log as `export.csv` and `export.xlsx`.
+
+## Restoring a backup
+
+There are no down migrations: going back means restoring a dump taken before the upgrade, and
+running the binary that matches it.
+
+```sh
+sudo systemctl stop media-calendar-manager
+sudo -u postgres dropdb media_calendar
+sudo -u postgres createdb -O media_calendar media_calendar
+sudo -u postgres pg_restore -d media_calendar --no-owner --role=media_calendar ~/media_calendar-2026-11-29-0400.dump
+sudo install -m 755 /opt/media-calendar-manager/media-calendar-manager.prev /opt/media-calendar-manager/media-calendar-manager
+sudo systemctl start media-calendar-manager
+```
+
+`services.postgresqlBackup` writes plain SQL (`media_calendar.sql.zstd`). Restore one of those with
+`zstdcat media_calendar.sql.zstd | sudo -u postgres psql media_calendar` into a fresh database.
+
+`pg_restore` loads the rows directly, so the audit triggers and the no-delete guard don't get in
+its way, and the audit log's hash chain comes back intact. Check it after a restore:
+
+```sh
+sudo -u postgres psql media_calendar -c 'SELECT * FROM audit_chain_breaks()'   # no rows = intact
+```
+
+Test a restore into a scratch database now and then. A backup you have never restored is a guess.

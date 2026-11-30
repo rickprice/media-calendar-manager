@@ -1,0 +1,112 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT u.display_name, a.pkid, a.calendar_id, a.name,\n                          coalesce(a.location, '') AS \"location!\", a.starts_at,\n                          to_char(a.starts_at AT TIME ZONE $3, $4) AS \"starts!\",\n                          to_char(a.ends_at AT TIME ZONE $3, $4) AS \"ends!\", v.working_title\n                     FROM crew_members lead\n                     JOIN crews cr              ON cr.pkid = lead.crew_id AND cr.archived_at IS NULL\n                     JOIN crew_members cm       ON cm.crew_id = lead.crew_id\n                                               AND tstzrange(cm.starts_at, cm.ends_at, '[)') @> now()\n                     JOIN users u               ON u.pkid = cm.user_id\n                     JOIN appointment_people ap ON ap.user_id = cm.user_id AND ap.archived_at IS NULL\n                     JOIN appointments a        ON a.pkid = ap.appointment_id AND a.archived_at IS NULL\n                     JOIN videos v              ON v.pkid = a.video_id AND v.archived_at IS NULL\n                     JOIN calendars c           ON c.pkid = a.calendar_id AND c.archived_at IS NULL\n                    WHERE lead.user_id = $1 AND lead.is_lead\n                      AND tstzrange(lead.starts_at, lead.ends_at, '[)') @> now()\n                      AND a.ends_at >= $2\n                    ORDER BY a.starts_at, u.display_name\n                    LIMIT 2000",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "display_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "calendar_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "calendar_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "location!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "starts_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "starts_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "starts!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "ends!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "working_title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "working_title"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      null,
+      false,
+      null,
+      null,
+      false
+    ]
+  },
+  "hash": "1a5f6d85caa1ed9809e5d1380bb7eb04150b0e3bdea9c4fbcf81936e170e4e10"
+}

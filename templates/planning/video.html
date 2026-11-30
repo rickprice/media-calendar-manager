@@ -1,0 +1,202 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block head %}{% if has_diagram %}{% include "mermaid.html" %}{% endif %}{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb"><ul><li><a href="{{ path }}">Videos</a></li><li><a href="/series/{{ series_id }}">{{ series }}</a></li><li>{{ title }}</li></ul></nav>
+{% if let Some(notice) = notice %}<p role="status">{{ notice }}</p>{% endif %}
+
+<article>
+    <h1>{{ title }}</h1>
+    <p>{{ calendar }} · {{ series }}</p>
+    {% include "planning/steps.html" %}
+    <p>Release: <strong>{{ release_clock }}</strong> on the primary channel's clock ({{ time_zone }}),
+        which is {{ release_yours }} your time ({{ your_zone }}).<br>
+        Finish: <strong>{{ finish_yours }}</strong> your time. Milestones and stage deadlines count back from it.</p>
+    <table>
+        <thead><tr><th>Channel</th><th>Publication</th><th>Goes live (your time)</th><th>Upload by (your time)</th></tr></thead>
+        <tbody>
+        {% for c in channels %}
+        <tr>
+            <td>{{ c.channel }}{% if c.is_primary %} (primary){% endif %}</td>
+            <td>{% if let Some(link) = c.link %}<a href="/publications/{{ link }}">{{ c.stage }}</a>{% else %}{{ c.stage }}{% endif %}</td>
+            <td>{% if c.goes_out %}{{ c.go_live }}{% else %}<s>{{ c.go_live }}</s>{% endif %}</td>
+            <td>{% if c.goes_out %}{{ c.upload_by }}{% else %}<s>{{ c.upload_by }}</s>{% endif %}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    <p><small>A skipped channel doesn't count towards the finish.</small></p>
+</article>
+
+{% if let Some(releases) = releases %}
+<article>
+    <h2>Releases</h2>
+    {% if releases.is_empty() %}
+    <p>No clearances listed and no talent booked for this video.</p>
+    {% else %}
+    <table>
+        <thead><tr><th>Kind</th><th>For</th><th>Status</th><th>Expires (your time)</th></tr></thead>
+        <tbody>
+        {% for r in releases %}
+        <tr>
+            <td>{{ r.kind }}</td>
+            <td><a href="{{ r.link }}">{{ r.label }}</a></td>
+            <td>{% if r.status == "In hand" %}{{ r.status }}{% else %}<strong>{{ r.status }}</strong>{% endif %}</td>
+            <td>{{ r.expires }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    <p><small>While any is missing or expired, no publication of this video can be uploaded or go live.</small></p>
+    {% endif %}
+    <p><a href="/clearance-needs/new">List a clearance it needs</a></p>
+</article>
+{% endif %}
+
+{% if let Some(assets) = assets %}
+<article>
+    <h2>Assets</h2>
+    {% if assets.is_empty() %}
+    <p>No assets used yet.</p>
+    {% else %}
+    <table>
+        <thead><tr><th>Asset</th><th>Kind</th><th>Used in</th><th>Stage</th><th>Needed by (your time)</th></tr></thead>
+        <tbody>
+        {% for a in assets %}
+        <tr>
+            <td><a href="/assets/{{ a.pkid }}">{{ a.name }}</a></td>
+            <td>{{ a.kind }}</td>
+            <td>{% if a.segment.is_empty() %}Whole video{% else %}{{ a.segment }}{% endif %}</td>
+            <td>{% if a.waiting %}<strong>{{ a.stage }}</strong>{% else %}{{ a.stage }}{% endif %}</td>
+            <td>{{ a.needed }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+    <p><a href="/video-assets/new">Use an asset in this video</a></p>
+</article>
+{% endif %}
+
+<article>
+    <h2>Details</h2>
+    {% include "crud/form.html" %}
+</article>
+
+{% if let Some(segments) = segments %}
+<article>
+    <h2>Rundown</h2>
+    {% if segments.is_empty() %}
+    <p>No segments yet.</p>
+    {% else %}
+    <table>
+        <thead><tr><th>#</th><th>Segment</th><th>Kind</th><th>Stage</th><th>Seconds</th></tr></thead>
+        <tbody>
+        {% for g in segments %}
+        <tr>
+            <td>{{ g.position }}</td>
+            <td><a href="/segments/{{ g.pkid }}">{{ g.title }}</a></td>
+            <td>{{ g.kind }}</td>
+            <td>{{ g.stage }}</td>
+            <td>{{ g.planned_seconds }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+    <p><a href="/segments/new">Add a segment</a></p>
+</article>
+{% endif %}
+
+{% if let Some(milestones) = milestones %}
+<article>
+    <h2>Milestones</h2>
+    {% if milestones.is_empty() %}
+    <p>No milestones yet.</p>
+    {% else %}
+    <table>
+        <thead><tr><th>Milestone</th><th>Due (your time)</th><th>Done</th></tr></thead>
+        <tbody>
+        {% for m in milestones %}
+        <tr>
+            <td><a href="/milestones/{{ m.pkid }}">{{ m.name }}</a></td>
+            <td>{{ m.due }}</td>
+            <td>{{ m.done }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+    <p><a href="/milestones/new">Add a milestone</a></p>
+</article>
+{% endif %}
+
+{% if let Some(appointments) = appointments %}
+<article>
+    <h2>Appointments</h2>
+    {% if appointments.is_empty() %}
+    <p>No shoots or other appointments yet.</p>
+    {% else %}
+    <table>
+        <thead><tr><th>Appointment</th><th>When (your time)</th><th></th></tr></thead>
+        <tbody>
+        {% for a in appointments %}
+        <tr>
+            <td><a href="/appointments/{{ a.pkid }}">{{ a.name }}</a></td>
+            <td>{{ a.when }}</td>
+            <td>{% if a.too_late %}<strong>Ends too late for the finish</strong>{% endif %}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+    <p><a href="/appointments/new">Add an appointment</a></p>
+</article>
+{% endif %}
+
+<article>
+    <h2>Kits</h2>
+    {% if kits.is_empty() %}<p>No kit lists yet.</p>{% else %}
+    <ul>{% for k in kits %}<li><a href="/video-kits/{{ k.pkid }}">{{ k.name }}</a></li>{% endfor %}</ul>
+    {% endif %}
+    <p><a href="/video-kits/new">Add a kit list</a></p>
+</article>
+
+{% if can_step %}
+<article>
+    <h2>Move this and every later episode</h2>
+    <form method="post" action="{{ path }}/{{ id }}/shift-later">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label for="sh_by">By *</label>
+        <input id="sh_by" name="by" required maxlength="100" placeholder="7 days">
+        <small>For when the whole run slips: moves this video and every later one in {{ series }} by the same time on the primary channel's clock. -2 days moves them earlier.</small>
+        <button type="submit" class="secondary">Move them</button>
+    </form>
+</article>
+{% endif %}
+
+{% if can_save_template %}
+<article>
+    <h2>Save as template</h2>
+    <form method="post" action="{{ path }}/{{ id }}/save-as-template">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label for="st_name">Template name *</label>
+        <input id="st_name" name="name" required maxlength="200">
+        <small>Copies its format, workflow, brief, script, rundown (each segment joins the library), assets, milestones, kits and the channels it goes out on. Dates are kept as offsets from the release.</small>
+        <button type="submit" class="secondary">Save as template</button>
+    </form>
+</article>
+{% endif %}
+
+{% if can_archive %}
+<form method="post" action="{{ path }}/{{ id }}/archive">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="secondary">Archive</button>
+</form>
+{% endif %}
+{% endblock %}

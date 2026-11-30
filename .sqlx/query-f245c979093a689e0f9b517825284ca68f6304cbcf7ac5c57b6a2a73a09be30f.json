@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT video_template_id FROM video_template_segments\n              WHERE pkid = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "video_template_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "video_template_segments",
+            "name": "video_template_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f245c979093a689e0f9b517825284ca68f6304cbcf7ac5c57b6a2a73a09be30f"
+}

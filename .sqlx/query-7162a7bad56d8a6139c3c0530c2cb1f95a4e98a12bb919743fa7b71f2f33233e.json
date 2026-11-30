@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE group_members SET ends_at = now() - interval '1 hour' WHERE user_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7162a7bad56d8a6139c3c0530c2cb1f95a4e98a12bb919743fa7b71f2f33233e"
+}

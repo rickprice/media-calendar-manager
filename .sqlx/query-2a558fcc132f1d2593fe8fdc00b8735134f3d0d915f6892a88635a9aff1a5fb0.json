@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO group_members (group_id, user_id, starts_at, employment)\n         SELECT $1, pkid, started_at, employment FROM users WHERE pkid = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2a558fcc132f1d2593fe8fdc00b8735134f3d0d915f6892a88635a9aff1a5fb0"
+}

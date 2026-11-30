@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO video_assets (calendar_id, video_id, asset_id, needed_before, notes)\n             SELECT v.calendar_id, v.pkid, $2, $3::text::interval, $4 FROM videos v WHERE v.pkid = $1\n             RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "video_assets",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "639c91afe267376692b1688a31f15a284f247d734fdde0ecc3f1766d5675de98"
+}

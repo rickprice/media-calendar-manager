@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block head %}{% if has_diagram %}{% include "mermaid.html" %}{% endif %}{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb"><ul><li><a href="{{ path }}">Video templates</a></li><li>{{ title }}</li></ul></nav>
+{% if let Some(notice) = notice %}<p role="status">{{ notice }}</p>{% endif %}
+
+<article>
+    <h1>{{ title }}</h1>
+    <p>A starting point for new videos. Editing it never changes videos already made from it.</p>
+    {% include "crud/form.html" %}
+</article>
+
+{% if let Some(series) = series %}
+<article>
+    <h2>New video from this template</h2>
+    {% if series.is_empty() %}
+    <p>This calendar has no series yet. <a href="/series/wizard">Start one</a>.</p>
+    {% else %}
+    <form method="post" action="{{ path }}/{{ id }}/new-video">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label for="nv_series">Series *</label>
+        <select id="nv_series" name="series_id" required>
+            {% for s in series %}<option value="{{ s.value }}">{{ s.label }}</option>{% endfor %}
+        </select>
+        <label for="nv_title">Working title *</label>
+        <input id="nv_title" name="working_title" required maxlength="200">
+        <label for="nv_episode">Episode number (optional)</label>
+        <input id="nv_episode" name="episode_number" inputmode="numeric">
+        <label for="nv_release">Release *</label>
+        <input type="datetime-local" id="nv_release" name="release_local" required>
+        <small>A clock time on the series' primary channel. Milestones, assets and stage deadlines count back from it.</small>
+        <button type="submit">Make the video</button>
+    </form>
+    {% endif %}
+</article>
+{% endif %}
+
+<article>
+    <h2>Rundown</h2>
+    {% if rundown.is_empty() %}
+    <p>No library segments yet.</p>
+    {% else %}
+    <table>
+        <thead><tr><th>#</th><th>Library segment</th><th>Kind</th><th>Seconds</th><th></th></tr></thead>
+        <tbody>
+        {% for r in rundown %}
+        <tr>
+            <td>{{ r.position }}</td>
+            <td><a href="/segment-templates/{{ r.segment_id }}">{{ r.name }}</a></td>
+            <td>{{ r.kind }}</td>
+            <td>{{ r.seconds }}</td>
+            <td><a href="/template-rundown/{{ r.pkid }}">Change</a></td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+    <p><a href="/template-rundown/new">Add a library segment</a></p>
+</article>
+
+<article>
+    <h2>Assets it always uses</h2>
+    {% if assets.is_empty() %}<p>None.</p>{% else %}
+    <ul>{% for a in assets %}<li><a href="/template-assets/{{ a.pkid }}">{{ a.name }}</a>, {{ a.detail }}</li>{% endfor %}</ul>
+    {% endif %}
+    <p><a href="/template-assets/new">Add an asset</a></p>
+</article>
+
+<article>
+    <h2>Milestones</h2>
+    {% if milestones.is_empty() %}<p>None.</p>{% else %}
+    <ul>{% for m in milestones %}<li><a href="/template-milestones/{{ m.pkid }}">{{ m.name }}</a>, {{ m.detail }}</li>{% endfor %}</ul>
+    {% endif %}
+    <p><a href="/template-milestones/new">Add a milestone</a></p>
+</article>
+
+<article>
+    <h2>Kits</h2>
+    {% if kits.is_empty() %}<p>None.</p>{% else %}
+    <ul>{% for k in kits %}<li><a href="/template-kits/{{ k.pkid }}">{{ k.name }}</a></li>{% endfor %}</ul>
+    {% endif %}
+    <p><a href="/template-kits/new">Add a kit list</a></p>
+</article>
+
+<article>
+    <h2>Publishing defaults</h2>
+    {% if publishing.is_empty() %}
+    <p>None, so new videos start as a Draft on every channel of their series.</p>
+    {% else %}
+    <ul>{% for p in publishing %}<li><a href="/publishing-defaults/{{ p.pkid }}">{{ p.name }}</a>: {{ p.detail }}</li>{% endfor %}</ul>
+    <p><small>New videos start Skipped on channels not listed here.</small></p>
+    {% endif %}
+    <p><a href="/publishing-defaults/new">Add a channel</a></p>
+</article>
+
+{% if can_archive %}
+<form method="post" action="{{ path }}/{{ id }}/archive">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="secondary">Archive</button>
+</form>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO video_templates (calendar_id, name, format_id, workflow_id, brief, script)\n         SELECT calendar_id, $2, format_id, workflow_id, brief, script\n           FROM videos WHERE pkid = $1 AND archived_at IS NULL\n         RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "video_templates",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "fd11530f0e1d4ed3a56e7b0ac5aaac0b971e9feecc98c1786459d8c01e6c5aa5"
+}

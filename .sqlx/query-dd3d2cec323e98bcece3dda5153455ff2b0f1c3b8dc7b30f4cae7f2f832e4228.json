@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users SET locked_at = NULL, locked_reason = NULL, locked_until = NULL,\n                          failed_logins = 0\n          WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dd3d2cec323e98bcece3dda5153455ff2b0f1c3b8dc7b30f4cae7f2f832e4228"
+}

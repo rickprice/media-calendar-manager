@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO channel_grants (calendar_id, channel_id, group_id, role_id, starts_at)\n         SELECT calendar_id, pkid, $2, $3, now() - interval '1 day' FROM channels WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5ed68b3fbdfa17be172b70b22777024f58b75fb3e569d5277b08970fcbf4194d"
+}
