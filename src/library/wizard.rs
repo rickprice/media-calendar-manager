@@ -1,19 +1,21 @@
 //! The series wizard, cadences and slots.
 //!
+//! A cadence is a release rule typed in English ("every Monday at 10:00", "the first and third
+//! Wednesday of the month at 18:00", see [`super::rule`]) and the video template its slots
+//! start from. A series can have several, so Mondays can use one template and Fridays another.
+//! Rules count on the series' clock (its time zone) from the series' start, and stop at its
+//! end. How many episodes that plans is worked out from the rules, never stored.
+//!
 //! The wizard makes a new series in one go: pick a series template or start blank, name the
-//! series and its primary channel, choose the video template its episodes start from, set the
-//! cadence (a cycle and its release times) and the number of slots, then review the laid-out
-//! dates and confirm. One transaction creates the series, its cadence and every slot video,
-//! each filled from the video template.
+//! series, its primary channel, time zone, start and optional end, give up to three cadences,
+//! then review the laid-out dates and confirm. With an end, every slot up to it is laid out;
+//! without one, the number asked for. One transaction creates the series, its cadences and every
+//! slot video, each filled from its cadence's template.
 //!
-//! A series page can later change the cadence (existing slots never move; only slots added
-//! later follow the new one) and add more slots after the last episode. A video's page can
-//! move it and every later episode of its series by the same amount, when the whole run slips.
-//!
-//! Release times are typed as example clock times on the primary channel ('2027-01-05 10:00'):
-//! in a 7-day cycle that is every Tuesday at 10:00, in a 14-day cycle every other Tuesday, in a
-//! monthly cycle the 5th of each month. Slots keep their clock time on the primary channel
-//! across daylight saving changes.
+//! A series page can later add or retire cadences (slots already laid out never move; only
+//! slots added later follow the new rules) and add more slots after the last episode. A video's
+//! page can move it and every later episode of its series by the same amount, when the whole run
+//! slips.
 
 use std::collections::HashMap;
 
@@ -30,7 +32,7 @@ use sqlx::PgConnection;
 use tower_sessions::Session;
 use uuid::Uuid;
 
-use super::{copy, video_template_choices, video_templates::parse_local, SCREEN};
+use super::{copy, rule::Rule, video_template_choices, SCREEN};
 use crate::{
     access::{Access, Permission, Scope, Screen},
     admin::SHOW_TIME,
@@ -44,14 +46,18 @@ use crate::{
     },
     csrf,
     error::{render, AppError},
-    planning::{choice, on, series::Series, videos::Videos},
+    planning::{
+        choice, on,
+        series::{insert_series, new_series_values, zone_choices, Series},
+        videos::Videos,
+    },
     AppState,
 };
 
 /// The most slots laid out at once, as for a series template.
 pub const MAX_SLOTS: i32 = 500;
-/// The most release times in one cycle.
-const MAX_TIMES: usize = 31;
+/// How many cadences the wizard takes; a series page can add more.
+const WIZARD_CADENCES: usize = 3;
 
 const WIZARD_PATH: &str = "/series/wizard";
 
@@ -59,8 +65,12 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route(WIZARD_PATH, get(wizard_page).post(wizard_post))
         .route(
-            &format!("{}/{{id}}/cadence", Series::PATH),
-            post(set_cadence),
+            &format!("{}/{{id}}/cadences", Series::PATH),
+            post(add_cadence),
+        )
+        .route(
+            &format!("{}/{{id}}/cadences/{{cadence}}/archive", Series::PATH),
+            post(archive_cadence),
         )
         .route(&format!("{}/{{id}}/slots", Series::PATH), post(add_slots))
         .route(
@@ -72,118 +82,50 @@ pub fn routes() -> Router<AppState> {
 pub fn explain(constraint: &str) -> Option<&'static str> {
     Some(match constraint {
         "series_title_unique" => "That calendar already has a series with that title.",
-        "series_cadences_cycle_ok" => "A cycle must be longer than zero.",
-        "cadence_times_unique" => "Two release times fall at the same place in the cycle.",
-        "cadence_times_inside_cycle" | "cadence_times_offset_ok" => {
-            "Every release time must fall inside its cycle."
+        "series_dates_ok" => "A series ends after it starts.",
+        "series_on_a_primary" => {
+            "A series releases on a primary channel of its own calendar, not a follower."
         }
-        "cadence_times_in_every_month" => {
-            "In a monthly cycle, release times fall on days 1 to 28, so every month has them."
-        }
+        "cadences_template_on_calendar" => "Pick a video template on the series' calendar.",
         "videos_episode_unique" => "That series already has a video with that episode number.",
         _ => return None,
     })
 }
 
-// ===== Cadences, checked before anything is written =====
+// ===== Laying slots out =====
 
-/// Reads release times typed one per line, as clock times on the primary channel.
-pub fn parse_times(text: &str) -> Result<Vec<NaiveDateTime>, &'static str> {
-    let mut times = Vec::new();
-    for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
-        times.push(parse_local(line).ok_or("Write each release time as YYYY-MM-DD HH:MM.")?);
-    }
-    if times.is_empty() {
-        return Err("Give at least one release time.");
-    }
-    if times.len() > MAX_TIMES {
-        return Err("Give at most 31 release times in one cycle.");
-    }
-    times.sort();
-    Ok(times)
-}
-
-/// None when `cycle` (interval text) and `times` make a cadence the database will take, or
-/// words saying why not.
-pub async fn check_cadence(
-    conn: &mut PgConnection,
-    cycle: &str,
-    times: &[NaiveDateTime],
-) -> Result<Option<&'static str>, sqlx::Error> {
-    let valid = sqlx::query_scalar!(
-        r#"SELECT pg_input_is_valid($1, 'interval') AS "ok!""#,
-        cycle
-    )
-    .fetch_one(&mut *conn)
-    .await?;
-    if !valid {
-        return Ok(Some(
-            "Give the cycle as a length of time, such as 7 days, 14 days or 1 month.",
-        ));
-    }
-    let positive = sqlx::query_scalar!(
-        r#"SELECT $1::text::interval > INTERVAL '0' AS "ok!""#,
-        cycle
-    )
-    .fetch_one(&mut *conn)
-    .await?;
-    if !positive {
-        return Ok(Some("A cycle must be longer than zero."));
-    }
-    let row = sqlx::query!(
-        r#"SELECT count(*) = count(DISTINCT o) AS "distinct!",
-                  coalesce(bool_and((extract(year FROM c) = 0 AND extract(month FROM c) = 0)
-                                    OR o < INTERVAL '28 days'), TRUE) AS "monthly_ok!"
-             FROM (SELECT $1::text::interval AS c) i
-            CROSS JOIN LATERAL (SELECT t - cadence_cycle_start(t, i.c) AS o
-                                  FROM unnest($2::timestamp[]) t) x"#,
-        cycle,
-        times
-    )
-    .fetch_one(conn)
-    .await?;
-    Ok(if !row.distinct {
-        Some("Two release times fall at the same place in the cycle.")
-    } else if !row.monthly_ok {
-        Some("In a monthly cycle, release times fall on days 1 to 28, so every month has them.")
-    } else {
-        None
-    })
-}
-
-/// One laid-out slot: its clock time on the primary channel and the same moment in the
-/// viewer's zone.
+/// One laid-out slot: its clock time on the series' clock, the same moment in the viewer's
+/// zone, and the template it starts from.
 pub struct SlotRow {
     pub n: i64,
     pub clock: String,
     pub yours: String,
+    pub template: String,
 }
 
-/// The first `how_many` release times of the cadence (`cycle`, the places in it of `times`)
-/// from the earliest of `times`, on a primary channel in `zone`, shown in `yours`.
-pub async fn lay_out(
+/// The slots `slots` of series `series_id` (from [`copy::slots_from`]), shown on its clock and
+/// in `yours`.
+async fn show_slots(
     conn: &mut PgConnection,
-    cycle: &str,
-    times: &[NaiveDateTime],
-    how_many: i32,
-    zone: &str,
+    series_id: Uuid,
+    slots: &[(NaiveDateTime, Uuid)],
     yours: &str,
 ) -> Result<Vec<SlotRow>, sqlx::Error> {
+    let (at, templates): (Vec<NaiveDateTime>, Vec<Uuid>) = slots.iter().copied().unzip();
     Ok(sqlx::query!(
-        r#"SELECT row_number() OVER (ORDER BY r) AS "n!",
-                  to_char(r, $5) AS "clock!",
-                  to_char(local_to_utc(r, $3) AT TIME ZONE $4, $5) AS "yours!"
-             FROM cadence_slots($1::text::interval,
-                                (SELECT array_agg(DISTINCT t - cadence_cycle_start(t, $1::text::interval))
-                                   FROM unnest($2::timestamp[]) t),
-                                (SELECT min(t) FROM unnest($2::timestamp[]) t), $6) r
-            ORDER BY r"#,
-        cycle,
-        times,
-        zone,
+        r#"SELECT x.n AS "n!", to_char(x.at, $5) AS "clock!",
+                  to_char(local_to_utc(x.at, tz.code) AT TIME ZONE $4, $5) AS "yours!",
+                  t.name AS template
+             FROM unnest($2::timestamp[], $3::uuid[]) WITH ORDINALITY AS x(at, template_id, n)
+             JOIN video_templates t ON t.pkid = x.template_id
+             JOIN series s ON s.pkid = $1
+             JOIN time_zones tz ON tz.pkid = s.time_zone_id
+            ORDER BY x.n"#,
+        series_id,
+        &at,
+        &templates,
         yours,
-        SHOW_TIME,
-        how_many
+        SHOW_TIME
     )
     .fetch_all(conn)
     .await?
@@ -192,26 +134,47 @@ pub async fn lay_out(
         n: r.n,
         clock: r.clock,
         yours: r.yours,
+        template: r.template,
     })
     .collect())
 }
 
+/// The slots to lay out from `from_local`: the next `how_many`, or with None every one up to
+/// the series' end. Words instead when that is more than [`MAX_SLOTS`] or none at all.
+async fn slots_to_add(
+    conn: &mut PgConnection,
+    series_id: Uuid,
+    from_local: NaiveDateTime,
+    how_many: Option<i32>,
+) -> Result<Result<Vec<(NaiveDateTime, Uuid)>, String>, sqlx::Error> {
+    let slots = copy::slots_from(conn, series_id, from_local, how_many, MAX_SLOTS + 1).await?;
+    Ok(if slots.is_empty() {
+        Err("The cadences give no release dates between the series' start and end.".into())
+    } else if slots.len() > MAX_SLOTS as usize {
+        Err(format!(
+            "That is more than {MAX_SLOTS} episodes at once. Give a number of slots, or an earlier end."
+        ))
+    } else {
+        Ok(slots)
+    })
+}
+
 // ===== The wizard =====
 
-static FIELDS: [Field; 8] = [
+static FIELDS: [Field; 14] = [
     Field {
         name: "series_template_id",
         label: "Series template (optional)",
         kind: FieldKind::Choice,
         required: false,
-        help: "Fills in the video template, the number of slots and the description when they are left empty.",
+        help: "Fills in the cadences' video template, the number of slots and the description when they are left empty.",
     },
     Field {
         name: "primary_channel_id",
         label: "Primary channel",
         kind: FieldKind::Choice,
         required: true,
-        help: "Episodes release here, at clock times in its time zone; its followers get them after their delays.",
+        help: "Episodes release here; its followers get them after their delays.",
     },
     Field {
         name: "title",
@@ -221,32 +184,74 @@ static FIELDS: [Field; 8] = [
         help: "",
     },
     Field {
-        name: "video_template_id",
-        label: "Episodes start from",
+        name: "time_zone_id",
+        label: "Time zone",
+        kind: FieldKind::Choice,
+        required: true,
+        help: "The series' clock: releases, delays, upload leads, deadlines and cadences all count on it.",
+    },
+    Field {
+        name: "starts_at",
+        label: "Starts",
+        kind: FieldKind::LocalTime,
+        required: true,
+        help: "On the series' clock. The first episode is the cadences' first date from here.",
+    },
+    Field {
+        name: "ends_at",
+        label: "Ends (optional)",
+        kind: FieldKind::LocalTime,
+        required: false,
+        help: "On the series' clock. With an end, every episode up to it is laid out.",
+    },
+    Field {
+        name: "rule_1",
+        label: "Cadence",
+        kind: FieldKind::Text(200),
+        required: true,
+        help: "In English: every Monday at 10:00, every other Friday at 6pm, the first and third Wednesday of the month at 18:00, the 1st of every month at 9am.",
+    },
+    Field {
+        name: "template_1",
+        label: "Its episodes start from",
         kind: FieldKind::Choice,
         required: false,
-        help: "The video template each slot is made from, on the channel's calendar.",
+        help: "The video template for this cadence's slots, on the channel's calendar.",
     },
     Field {
-        name: "cycle",
-        label: "Cycle",
-        kind: FieldKind::Duration,
-        required: true,
-        help: "How often the pattern repeats: 7 days, 14 days or 1 month.",
+        name: "rule_2",
+        label: "Second cadence (optional)",
+        kind: FieldKind::Text(200),
+        required: false,
+        help: "Another rule with its own template, such as every Friday at 18:00.",
     },
     Field {
-        name: "release_times",
-        label: "Release times",
-        kind: FieldKind::Markdown,
-        required: true,
-        help: "The first release of each time in the cycle, one per line, as YYYY-MM-DD HH:MM on the primary channel's clock. 2027-01-05 10:00 and 2027-01-07 10:00 in a 7-day cycle is Tuesdays and Thursdays at 10:00, starting 5 January.",
+        name: "template_2",
+        label: "Its episodes start from",
+        kind: FieldKind::Choice,
+        required: false,
+        help: "",
+    },
+    Field {
+        name: "rule_3",
+        label: "Third cadence (optional)",
+        kind: FieldKind::Text(200),
+        required: false,
+        help: "",
+    },
+    Field {
+        name: "template_3",
+        label: "Its episodes start from",
+        kind: FieldKind::Choice,
+        required: false,
+        help: "",
     },
     Field {
         name: "slots",
         label: "Slots",
         kind: FieldKind::Int,
         required: false,
-        help: "How many episodes to lay out, from 1 to 500.",
+        help: "How many episodes to lay out, from 1 to 500. Leave empty with an end to lay out every one up to it.",
     },
     Field {
         name: "description",
@@ -257,15 +262,22 @@ static FIELDS: [Field; 8] = [
     },
 ];
 
+/// One cadence as the wizard read it, said back in English.
+pub struct PlannedCadence {
+    pub rule: String,
+    pub template: String,
+}
+
 #[derive(Template)]
 #[template(path = "library/wizard.html")]
 struct WizardPage {
     form: FormView,
-    /// The laid-out dates, after a preview with no problems.
+    /// The cadences as read and the laid-out dates, after a preview with no problems.
+    cadences: Vec<PlannedCadence>,
     slots: Option<Vec<SlotRow>>,
     /// What the confirm form sends again, as the preview read it.
     values: Vec<(&'static str, String)>,
-    channel_zone: String,
+    series_zone: String,
     your_zone: String,
     csrf_token: String,
 }
@@ -287,10 +299,9 @@ async fn choices(
     let series_calendars = access.calendars(Screen::Series, Permission::Insert);
     let template_calendars = access.calendars(SCREEN, Permission::View);
     let channels = sqlx::query!(
-        r#"SELECT ch.pkid, ch.calendar_id, c.name || ': ' || ch.name || ' (' || tz.code || ')' AS "label!"
+        r#"SELECT ch.pkid, ch.calendar_id, c.name || ': ' || ch.name AS "label!"
              FROM channels ch
              JOIN calendars c ON c.pkid = ch.calendar_id AND c.archived_at IS NULL
-             JOIN time_zones tz ON tz.pkid = ch.time_zone_id
             WHERE ch.is_primary AND ch.archived_at IS NULL
             ORDER BY lower(c.name), lower(ch.name)"#
     )
@@ -305,6 +316,7 @@ async fn choices(
     )
     .fetch_all(&mut *conn)
     .await?;
+    let video_templates = video_template_choices(&mut *conn, &template_calendars).await?;
     Ok(HashMap::from([
         (
             "primary_channel_id",
@@ -326,10 +338,10 @@ async fn choices(
                     .collect(),
             ),
         ),
-        (
-            "video_template_id",
-            video_template_choices(conn, &template_calendars).await?,
-        ),
+        ("time_zone_id", zone_choices(conn).await?),
+        ("template_1", video_templates.clone()),
+        ("template_2", video_templates.clone()),
+        ("template_3", video_templates),
     ]))
 }
 
@@ -343,9 +355,9 @@ async fn wizard_page(
     }
     let mut conn = state.pool.acquire().await?;
     let choices = choices(&mut conn, &signed_in.access).await?;
+    let values = new_series_values(&mut conn, &signed_in.user.time_zone).await?;
     drop(conn);
     let csrf_token = csrf::token(&session).await?;
-    let values = HashMap::from([("cycle".to_string(), "7 days".to_string())]);
     render(WizardPage {
         form: form::view(
             &FIELDS,
@@ -357,51 +369,41 @@ async fn wizard_page(
             &csrf_token,
             None,
         ),
+        cadences: Vec::new(),
         slots: None,
         values: Vec::new(),
-        channel_zone: String::new(),
+        series_zone: String::new(),
         your_zone: signed_in.user.time_zone.clone(),
         csrf_token,
     })
 }
 
-/// What the wizard will make, once the form reads and the template fills the gaps.
+/// What the wizard will make, once the form reads and the series template fills the gaps.
 struct Plan {
     calendar_id: Uuid,
-    channel_id: Uuid,
-    zone: String,
-    title: String,
     description: String,
-    template_id: Uuid,
-    cycle: String,
-    times: Vec<NaiveDateTime>,
-    slots: i32,
+    /// Each cadence as typed, as read, and its template.
+    cadences: Vec<(String, Rule, Uuid)>,
+    how_many: Option<i32>,
 }
 
 /// Works the plan out from the form, or says what is missing.
 async fn plan(conn: &mut PgConnection, input: &Input) -> Result<Result<Plan, String>, sqlx::Error> {
     let from_series_template = match input.id("series_template_id") {
-        Some(id) => sqlx::query!(
-            "SELECT calendar_id, video_template_id, default_slots, description
+        Some(id) => {
+            sqlx::query!(
+                "SELECT calendar_id, video_template_id, default_slots, description
                FROM series_templates WHERE pkid = $1 AND archived_at IS NULL",
-            id
-        )
-        .fetch_optional(&mut *conn)
-        .await?
-        .map(|t| {
-            (
-                t.calendar_id,
-                t.video_template_id,
-                t.default_slots,
-                t.description,
+                id
             )
-        }),
+            .fetch_optional(&mut *conn)
+            .await?
+        }
         None => None,
     };
-    let Some(channel) = sqlx::query!(
-        "SELECT ch.calendar_id, tz.code AS zone FROM channels ch
-           JOIN time_zones tz ON tz.pkid = ch.time_zone_id
-          WHERE ch.pkid = $1 AND ch.is_primary AND ch.archived_at IS NULL",
+    let Some(calendar_id) = sqlx::query_scalar!(
+        "SELECT calendar_id FROM channels
+          WHERE pkid = $1 AND is_primary AND archived_at IS NULL",
         input.id("primary_channel_id")
     )
     .fetch_optional(&mut *conn)
@@ -409,70 +411,112 @@ async fn plan(conn: &mut PgConnection, input: &Input) -> Result<Result<Plan, Str
     else {
         return Ok(Err("Pick a primary channel.".into()));
     };
-    if let Some((calendar, ..)) = &from_series_template {
-        if *calendar != channel.calendar_id {
+    if let Some(t) = &from_series_template {
+        if t.calendar_id != calendar_id {
             return Ok(Err(
                 "Pick a series template on the channel's calendar.".into()
             ));
         }
     }
-    let Some(template_id) = input
-        .id("video_template_id")
-        .or(from_series_template.as_ref().map(|t| t.1))
-    else {
+    let mut cadences = Vec::new();
+    for n in 1..=WIZARD_CADENCES {
+        let text = input.text(&format!("rule_{n}"));
+        if text.trim().is_empty() {
+            continue;
+        }
+        let rule = match Rule::parse(&text) {
+            Ok(rule) => rule,
+            Err(message) => return Ok(Err(format!("Cadence {n}: {message}"))),
+        };
+        let Some(template_id) = input
+            .id(&format!("template_{n}"))
+            .or(from_series_template.as_ref().map(|t| t.video_template_id))
+        else {
+            return Ok(Err(format!(
+                "Cadence {n}: pick the video template its episodes start from."
+            )));
+        };
+        cadences.push((text.trim().to_string(), rule, template_id));
+    }
+    if cadences.is_empty() {
         return Ok(Err(
-            "Pick the video template the episodes start from.".into()
-        ));
-    };
-    let template_calendar = sqlx::query_scalar!(
-        "SELECT calendar_id FROM video_templates WHERE pkid = $1 AND archived_at IS NULL",
-        template_id
-    )
-    .fetch_optional(&mut *conn)
-    .await?;
-    if template_calendar != Some(channel.calendar_id) {
-        return Ok(Err(
-            "Pick a video template on the channel's calendar.".into()
+            "Give at least one cadence, such as every Monday at 10:00.".into(),
         ));
     }
-    let Some(slots) = input
-        .int("slots")
-        .or(from_series_template.as_ref().map(|t| t.2))
-    else {
-        return Ok(Err("Say how many slots to lay out.".into()));
-    };
-    if !(1..=MAX_SLOTS).contains(&slots) {
-        return Ok(Err("Lay out from 1 to 500 slots.".into()));
-    }
-    let times = match parse_times(&input.text("release_times")) {
-        Ok(times) => times,
-        Err(message) => return Ok(Err(message.into())),
-    };
-    let cycle = input.text("cycle");
-    if let Some(message) = check_cadence(&mut *conn, &cycle, &times).await? {
-        return Ok(Err(message.into()));
+    let has_end = input.local_time("ends_at").is_some();
+    let how_many = input.int("slots").or(if has_end {
+        None
+    } else {
+        from_series_template.as_ref().map(|t| t.default_slots)
+    });
+    match how_many {
+        None if !has_end => {
+            return Ok(Err(
+                "Say how many slots to lay out, or give the series an end.".into(),
+            ))
+        }
+        Some(n) if !(1..=MAX_SLOTS).contains(&n) => {
+            return Ok(Err("Lay out from 1 to 500 slots.".into()))
+        }
+        _ => {}
     }
     let description = match input
         .opt_text("description")
         .filter(|text| !text.trim().is_empty())
     {
         Some(text) => text,
-        None => from_series_template.map(|t| t.3).unwrap_or_default(),
+        None => from_series_template
+            .map(|t| t.description)
+            .unwrap_or_default(),
     };
     Ok(Ok(Plan {
-        calendar_id: channel.calendar_id,
-        channel_id: input.id("primary_channel_id").unwrap_or_default(),
-        zone: channel.zone,
-        title: input.text("title"),
+        calendar_id,
         description,
-        template_id,
-        cycle,
-        times,
-        slots,
+        cadences,
+        how_many,
     }))
 }
 
-/// Previews (no `confirm` in the form) or creates the series (with it).
+/// What the wizard made in its transaction: the series and the slots it lays out.
+struct Made {
+    series: Uuid,
+    slots: Vec<(NaiveDateTime, Uuid)>,
+}
+
+/// Creates the series, its cadences and (when `confirm`) its slot videos inside `conn`'s
+/// transaction. Words instead when the cadences give no dates or too many.
+async fn make(
+    conn: &mut PgConnection,
+    input: &Input,
+    plan: &Plan,
+    confirm: bool,
+) -> Result<Result<Made, String>, sqlx::Error> {
+    let series = insert_series(
+        &mut *conn,
+        input.id("primary_channel_id"),
+        &input.text("title"),
+        &plan.description,
+        input.id("time_zone_id"),
+        input.local_time("starts_at"),
+        input.local_time("ends_at"),
+    )
+    .await?;
+    for (text, rule, template) in &plan.cadences {
+        copy::add_cadence(&mut *conn, series, *template, text, rule).await?;
+    }
+    let from = copy::next_slot_from(&mut *conn, series).await?;
+    let slots = match slots_to_add(&mut *conn, series, from, plan.how_many).await? {
+        Ok(slots) => slots,
+        Err(message) => return Ok(Err(message)),
+    };
+    if confirm {
+        copy::add_slots(conn, series, &slots).await?;
+    }
+    Ok(Ok(Made { series, slots }))
+}
+
+/// Previews (no `confirm` in the form) or creates the series (with it). The preview makes
+/// everything in a transaction it then rolls back, so it shows exactly what confirming makes.
 async fn wizard_post(
     State(state): State<AppState>,
     signed_in: SignedIn,
@@ -499,8 +543,7 @@ async fn wizard_post(
         .collect();
     let draw = |errors: FieldErrors,
                 error: Option<String>,
-                slots: Option<Vec<SlotRow>>,
-                channel_zone: String| {
+                preview: Option<(Vec<PlannedCadence>, Vec<SlotRow>, String)>| {
         let mut form = form::view(
             &FIELDS,
             &values,
@@ -512,6 +555,10 @@ async fn wizard_post(
             None,
         );
         form.error = error;
+        let (cadences, slots, series_zone) = match preview {
+            Some((cadences, slots, series_zone)) => (cadences, Some(slots), series_zone),
+            None => (Vec::new(), None, String::new()),
+        };
         render(WizardPage {
             form,
             values: if slots.is_some() {
@@ -522,20 +569,22 @@ async fn wizard_post(
             } else {
                 Vec::new()
             },
+            cadences,
             slots,
-            channel_zone,
+            series_zone,
             your_zone: zone.clone(),
             csrf_token: csrf_token.clone(),
         })
     };
     let input = match form::read(&mut conn, &zone, &FIELDS, &raw, &choices).await? {
         Ok(input) => input,
-        Err(errors) => return draw(errors, None, None, String::new()),
+        Err(errors) => return draw(errors, None, None),
     };
     let plan = match plan(&mut conn, &input).await? {
         Ok(plan) => plan,
-        Err(message) => return draw(FieldErrors::new(), Some(message), None, String::new()),
+        Err(message) => return draw(FieldErrors::new(), Some(message), None),
     };
+    drop(conn);
     let scope = Scope::Calendar(plan.calendar_id);
     let access = &signed_in.access;
     if !access.allows(Screen::Videos, Permission::Insert, scope)
@@ -543,19 +592,7 @@ async fn wizard_post(
     {
         return Err(AppError::Forbidden);
     }
-    if raw.get("confirm").map(String::as_str) != Some("yes") {
-        let slots = lay_out(
-            &mut conn,
-            &plan.cycle,
-            &plan.times,
-            plan.slots,
-            &plan.zone,
-            &zone,
-        )
-        .await?;
-        return draw(FieldErrors::new(), None, Some(slots), plan.zone);
-    }
-    drop(conn);
+    let confirm = raw.get("confirm").map(String::as_str) == Some("yes");
     let mut tx = write::begin(
         &state.pool,
         &signed_in,
@@ -565,70 +602,94 @@ async fn wizard_post(
         Need::Screen(Screen::Series, Permission::Insert, scope),
     )
     .await?;
-    let made = async {
-        let series = sqlx::query_scalar!(
-            "INSERT INTO series (calendar_id, primary_channel_id, title, description)
-             SELECT ch.calendar_id, ch.pkid, $2, $3 FROM channels ch WHERE ch.pkid = $1
-             RETURNING pkid",
-            plan.channel_id,
-            plan.title,
-            plan.description,
-        )
-        .fetch_one(&mut *tx)
-        .await?;
-        copy::set_cadence(&mut tx, series, &plan.cycle, &plan.times).await?;
-        let from = plan.times[0];
-        copy::add_slots(&mut tx, series, plan.template_id, plan.slots, from).await?;
-        Ok::<_, sqlx::Error>(series)
-    }
-    .await;
-    let result = match made {
-        Ok(series) => tx.commit().await.map(|()| series),
-        Err(err) => Err(err),
-    };
-    match result {
-        Ok(series) => {
-            Ok(Redirect::to(&format!("{}/{series}?notice=saved", Series::PATH)).into_response())
+    let made = match make(&mut tx, &input, &plan, confirm).await {
+        Ok(Ok(made)) => made,
+        Ok(Err(message)) => return draw(FieldErrors::new(), Some(message), None),
+        Err(err) => {
+            return match write::refusal_message(&err, explain) {
+                Some(message) => draw(FieldErrors::new(), Some(message), None),
+                None => Err(err.into()),
+            }
         }
-        Err(err) => match write::refusal_message(&err, explain) {
-            Some(message) => draw(FieldErrors::new(), Some(message), None, String::new()),
-            None => Err(err.into()),
-        },
+    };
+    if confirm {
+        tx.commit().await?;
+        return Ok(
+            Redirect::to(&format!("{}/{}?notice=saved", Series::PATH, made.series)).into_response(),
+        );
     }
+    let rows = show_slots(&mut tx, made.series, &made.slots, &zone).await?;
+    let cadences = cadence_rows(&mut tx, made.series)
+        .await?
+        .into_iter()
+        .map(|c| PlannedCadence {
+            rule: c.rule,
+            template: c.template,
+        })
+        .collect();
+    let series_zone = sqlx::query_scalar!(
+        "SELECT code FROM time_zones WHERE pkid = $1",
+        input.id("time_zone_id")
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.rollback().await?;
+    draw(
+        FieldErrors::new(),
+        None,
+        Some((cadences, rows, series_zone)),
+    )
 }
 
-// ===== A series' cadence and slots =====
+// ===== A series' cadences and slots =====
 
-/// The live cadence of a series in words, such as 'Every 7 days: 1 day 10:00, 3 days 10:00
-/// into the cycle', with the next release times it gives.
-pub struct CadenceView {
-    pub cycle: String,
-    pub times: Vec<String>,
+/// A live cadence of a series, said in English, with the template its slots start from.
+pub struct CadenceRow {
+    pub pkid: Uuid,
+    pub rule: String,
+    pub typed: String,
+    pub template: String,
 }
 
-pub async fn cadence_view(
+/// The live cadences of series `series_id`, oldest first.
+pub async fn cadence_rows(
     conn: &mut PgConnection,
     series_id: Uuid,
-) -> Result<Option<CadenceView>, sqlx::Error> {
+) -> Result<Vec<CadenceRow>, sqlx::Error> {
     let rows = sqlx::query!(
-        r#"SELECT c.cycle::text AS "cycle!", t.offset_in_cycle::text AS "offset!"
-             FROM series_cadences c JOIN cadence_times t ON t.cadence_id = c.pkid
+        r#"SELECT c.pkid, c.rule_text, c.frequency, c.every, c.weekdays, c.places, c.month_days,
+                  (extract(epoch FROM c.release_time) / 60)::int AS "minute!",
+                  t.name AS template
+             FROM cadences c JOIN video_templates t ON t.pkid = c.video_template_id
             WHERE c.series_id = $1 AND c.archived_at IS NULL
-            ORDER BY t.offset_in_cycle"#,
+            ORDER BY c.created_at, c.pkid"#,
         series_id
     )
     .fetch_all(conn)
     .await?;
-    let Some(first) = rows.first() else {
-        return Ok(None);
-    };
-    Ok(Some(CadenceView {
-        cycle: first.cycle.clone(),
-        times: rows.into_iter().map(|r| r.offset).collect(),
-    }))
+    let narrow = |v: Vec<i32>| v.into_iter().map(|n| n as i16).collect::<Vec<i16>>();
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            let rule = super::rule::Frequency::from_code(&r.frequency).map(|frequency| Rule {
+                frequency,
+                every: r.every,
+                weekdays: narrow(r.weekdays),
+                places: narrow(r.places),
+                month_days: narrow(r.month_days),
+                minute_of_day: r.minute,
+            });
+            CadenceRow {
+                pkid: r.pkid,
+                rule: rule.map_or_else(|| r.rule_text.clone(), |rule| rule.describe()),
+                typed: r.rule_text,
+                template: r.template,
+            }
+        })
+        .collect())
 }
 
-/// The video templates a series' slots can start from: those on its calendar.
+/// The video templates a series' cadences can start from: those on its calendar.
 pub async fn slot_template_choices(
     conn: &mut PgConnection,
     calendar_id: Uuid,
@@ -672,12 +733,13 @@ async fn done<R: crud::Resource>(
 #[derive(Debug, Deserialize)]
 pub struct CadenceForm {
     pub csrf_token: String,
-    pub cycle: String,
-    pub release_times: String,
+    pub rule: String,
+    pub video_template_id: Uuid,
 }
 
-/// Gives a series a new cadence: Series modify. Existing slots stay where they are.
-async fn set_cadence(
+/// Gives a series another cadence: Series modify, and Templates view to pick its template.
+/// Existing slots stay where they are.
+async fn add_cadence(
     State(state): State<AppState>,
     signed_in: SignedIn,
     session: Session,
@@ -686,6 +748,9 @@ async fn set_cadence(
     Form(form): Form<CadenceForm>,
 ) -> Result<Response, AppError> {
     let scope = crud::stored_scope::<Series>(&state.pool, id).await?;
+    if !signed_in.access.allows(SCREEN, Permission::View, scope) {
+        return Err(AppError::Forbidden);
+    }
     let mut tx = write::begin(
         &state.pool,
         &signed_in,
@@ -695,16 +760,12 @@ async fn set_cadence(
         Need::Screen(Screen::Series, Permission::Modify, scope),
     )
     .await?;
-    let cycle = form.cycle.trim();
     let outcome = async {
-        let times = match parse_times(&form.release_times) {
-            Ok(times) => times,
-            Err(message) => return Ok(Err(message.to_string())),
+        let rule = match Rule::parse(&form.rule) {
+            Ok(rule) => rule,
+            Err(message) => return Ok(Err(message)),
         };
-        if let Some(message) = check_cadence(&mut tx, cycle, &times).await? {
-            return Ok(Err(message.to_string()));
-        }
-        copy::set_cadence(&mut tx, id, cycle, &times).await?;
+        copy::add_cadence(&mut tx, id, form.video_template_id, &form.rule, &rule).await?;
         Ok(Ok(()))
     }
     .await;
@@ -716,14 +777,55 @@ async fn set_cadence(
 }
 
 #[derive(Debug, Deserialize)]
-pub struct SlotsForm {
+pub struct CsrfForm {
     pub csrf_token: String,
-    pub how_many: String,
-    pub video_template_id: Uuid,
 }
 
-/// Adds slots after a series' last episode, from its cadence: Videos insert and Templates view
-/// on its calendar.
+/// Retires one of a series' cadences: Series modify. Slots already laid out stay.
+async fn archive_cadence(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    session: Session,
+    meta: RequestMeta,
+    Path((id, cadence)): Path<(Uuid, Uuid)>,
+    Form(form): Form<CsrfForm>,
+) -> Result<Response, AppError> {
+    let scope = crud::stored_scope::<Series>(&state.pool, id).await?;
+    let mut tx = write::begin(
+        &state.pool,
+        &signed_in,
+        &session,
+        &meta,
+        &form.csrf_token,
+        Need::Screen(Screen::Series, Permission::Modify, scope),
+    )
+    .await?;
+    let result = sqlx::query!(
+        "UPDATE cadences SET archived_at = now()
+          WHERE pkid = $1 AND series_id = $2 AND archived_at IS NULL",
+        cadence,
+        id
+    )
+    .execute(&mut *tx)
+    .await;
+    let result = match result {
+        Ok(done) if done.rows_affected() == 1 => tx.commit().await.map(Ok),
+        Ok(_) => Ok(Err("That cadence is already gone.".to_string())),
+        Err(err) => Err(err),
+    };
+    done::<Series>(&state, &signed_in, &form.csrf_token, id, result).await
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SlotsForm {
+    pub csrf_token: String,
+    /// Empty: every slot up to the series' end.
+    #[serde(default)]
+    pub how_many: String,
+}
+
+/// Adds slots after a series' last episode, from its cadences, each from its cadence's
+/// template: Videos insert and Templates view on its calendar.
 async fn add_slots(
     State(state): State<AppState>,
     signed_in: SignedIn,
@@ -746,20 +848,33 @@ async fn add_slots(
     )
     .await?;
     let outcome = async {
-        let how_many = match form.how_many.trim().parse::<i32>() {
-            Ok(n) if (1..=MAX_SLOTS).contains(&n) => n,
-            _ => return Ok(Err("Add from 1 to 500 slots.".to_string())),
+        let how_many = match form.how_many.trim() {
+            "" => None,
+            text => match text.parse::<i32>() {
+                Ok(n) if (1..=MAX_SLOTS).contains(&n) => Some(n),
+                _ => return Ok(Err("Add from 1 to 500 slots.".to_string())),
+            },
         };
-        if cadence_view(&mut tx, id).await?.is_none() {
+        if cadence_rows(&mut tx, id).await?.is_empty() {
             return Ok(Err("Give the series a cadence first.".to_string()));
         }
-        let from = copy::next_slot_from(&mut tx, id).await?;
-        let made = copy::add_slots(&mut tx, id, form.video_template_id, how_many, from).await?;
-        if made.is_empty() {
+        let has_end = sqlx::query_scalar!(
+            r#"SELECT ends_at IS NOT NULL AS "has_end!" FROM series WHERE pkid = $1"#,
+            id
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if how_many.is_none() && !has_end {
             return Ok(Err(
-                "Pick a video template on the series' calendar.".to_string()
+                "Say how many slots to add, or give the series an end.".to_string()
             ));
         }
+        let from = copy::next_slot_from(&mut tx, id).await?;
+        let slots = match slots_to_add(&mut tx, id, from, how_many).await? {
+            Ok(slots) => slots,
+            Err(message) => return Ok(Err(message)),
+        };
+        copy::add_slots(&mut tx, id, &slots).await?;
         Ok(Ok(()))
     }
     .await;
@@ -777,7 +892,7 @@ pub struct ShiftForm {
 }
 
 /// Moves a video and every later live episode of its series by the same length of time, on the
-/// primary channel's clock ('2 days', '-1 week'): Videos modify. Each keeps its clock time
+/// series' clock ('2 days', '-1 week'): Videos modify. Each keeps its clock time
 /// when the shift is in whole days.
 async fn shift_later(
     State(state): State<AppState>,
@@ -819,7 +934,7 @@ async fn shift_later(
 }
 
 /// Moves live video `video_id` and every live episode of its series released at or after it by
-/// `by` (interval text, already checked), on the primary channel's clock.
+/// `by` (interval text, already checked), on the series' clock.
 pub async fn shift_from(
     conn: &mut PgConnection,
     video_id: Uuid,

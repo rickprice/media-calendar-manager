@@ -48,20 +48,15 @@ struct Setup {
 /// milestone, a kit list and publishing defaults on the primary only.
 async fn setup(conn: &mut PgConnection) -> Setup {
     let calendar = add_calendar(conn, "Main").await;
-    let primary = add_channel(conn, calendar, "YouTube", "America/Toronto", "0", None)
+    let primary = add_channel(conn, calendar, "YouTube", "0", None)
         .await
         .unwrap();
-    let follower = add_channel(
-        conn,
-        calendar,
-        "Facebook",
-        "America/Toronto",
-        "0",
-        Some((primary, "1 day")),
-    )
-    .await
-    .unwrap();
-    let series = add_series(conn, primary, "Weekly").await.unwrap();
+    let follower = add_channel(conn, calendar, "Facebook", "0", Some((primary, "1 day")))
+        .await
+        .unwrap();
+    let series = add_series(conn, primary, "Weekly", "America/Toronto")
+        .await
+        .unwrap();
     let template = add_video_template(conn, calendar, "Weekly episode").await;
     let intro = add_segment_template(conn, calendar, "Standard intro", "Intro", "intro").await;
     let main = add_segment_template(conn, calendar, "Main part", "The story", "main").await;
@@ -266,10 +261,10 @@ async fn using_a_template_needs_videos_insert_and_its_own_calendar(pool: PgPool)
     let mut tx = audit_tx(&pool).await;
     let s = setup(&mut tx).await;
     let other = add_calendar(&mut tx, "Other").await;
-    let other_primary = add_channel(&mut tx, other, "Other YT", "America/Toronto", "0", None)
+    let other_primary = add_channel(&mut tx, other, "Other YT", "0", None)
         .await
         .unwrap();
-    let other_series = add_series(&mut tx, other_primary, "Elsewhere")
+    let other_series = add_series(&mut tx, other_primary, "Elsewhere", "America/Toronto")
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -425,29 +420,45 @@ async fn the_wizard_previews_the_dates_then_creates_the_series_and_its_slots(poo
     .fetch_one(&mut *tx)
     .await
     .unwrap();
+    let roundup = add_video_template(&mut tx, s.calendar, "Roundup").await;
     tx.commit().await.unwrap();
     let mut browser = person(&pool, "wiz", s.calendar, &["series", "videos", "templates"]).await;
     let page = browser.get("/series/wizard").await;
     assert_eq!(page.status, StatusCode::OK);
     let csrf = page.csrf_token();
+    let toronto = zone_id(&pool, "America/Toronto").await;
+    let roundup = roundup.to_string();
     let fields = [
         ("csrf_token", csrf.as_str()),
         ("series_template_id", &series_template.to_string()),
         ("primary_channel_id", &s.primary.to_string()),
         ("title", "Season two"),
-        ("video_template_id", ""),
-        ("cycle", "7 days"),
-        ("release_times", "2026-10-27 10:00\n2026-10-22 10:00"),
+        ("time_zone_id", toronto.as_str()),
+        ("starts_at", "2030-10-24T00:00"),
+        ("ends_at", ""),
+        ("rule_1", "every Tuesday at 10am"),
+        ("template_1", ""),
+        ("rule_2", "Thursdays at 10:00"),
+        ("template_2", roundup.as_str()),
+        ("rule_3", ""),
+        ("template_3", ""),
         ("slots", ""),
         ("description", ""),
     ];
     let page = browser.post("/series/wizard", &fields).await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
-    // Thursday, Tuesday, Thursday at 10:00 Toronto, the third after the clocks change.
-    assert!(page.body.contains("2026-10-22 10:00"));
-    assert!(page.body.contains("2026-10-27 10:00"));
-    assert!(page.body.contains("2026-10-29 10:00"));
-    assert!(!page.body.contains("2026-11-03 10:00"));
+    // The rules said back, then Thursday, Tuesday, Thursday at 10:00 Toronto.
+    assert!(
+        page.body
+            .contains("Every Tuesday at 10:00, from Weekly episode"),
+        "{}",
+        page.body
+    );
+    assert!(page.body.contains("Every Thursday at 10:00, from Roundup"));
+    assert!(page.body.contains("2030-10-24 10:00"));
+    assert!(page.body.contains("2030-10-29 10:00"));
+    assert!(page.body.contains("2030-10-31 10:00"));
+    assert!(!page.body.contains("2030-11-05 10:00"));
     assert!(page.body.contains("Create the series and 3 slots"));
     let none =
         sqlx::query_scalar!(r#"SELECT count(*) AS "n!" FROM series WHERE title = 'Season two'"#)
@@ -467,7 +478,8 @@ async fn the_wizard_previews_the_dates_then_creates_the_series_and_its_slots(poo
         .unwrap();
     assert_eq!(description, "A new season");
     let videos = sqlx::query!(
-        r#"SELECT pkid, working_title FROM videos WHERE series_id = $1 ORDER BY release_local"#,
+        r#"SELECT v.pkid, v.working_title FROM videos v WHERE v.series_id = $1
+            ORDER BY v.release_local"#,
         series
     )
     .fetch_all(&pool)
@@ -475,21 +487,20 @@ async fn the_wizard_previews_the_dates_then_creates_the_series_and_its_slots(poo
     .unwrap();
     let titles: Vec<&str> = videos.iter().map(|v| v.working_title.as_str()).collect();
     assert_eq!(titles, ["Episode 1", "Episode 2", "Episode 3"]);
-    let (segments, ..) = contents(&pool, videos[2].pkid).await;
+    // The Tuesday came from the series template's video template, with its rundown.
+    let (segments, ..) = contents(&pool, videos[1].pkid).await;
     assert_eq!(segments, ["1. Intro", "2. The story"]);
 
-    // The series page shows the cadence and offers more slots, which follow the last one.
+    // The series page shows the rules and offers more slots, which follow the last one.
     let series_uri = format!("/series/{series}");
     let page = browser.get(&series_uri).await;
-    assert!(page.body.contains("1 day 10:00:00"));
+    assert!(page.body.contains("Every Thursday at 10:00"));
+    assert!(page.body.contains("Typed as: Thursdays at 10:00"));
     let page = submit(
         &mut browser,
         &series_uri,
         &format!("{series_uri}/slots"),
-        &[
-            ("how_many", "2"),
-            ("video_template_id", &s.template.to_string()),
-        ],
+        &[("how_many", "2")],
     )
     .await;
     assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
@@ -501,8 +512,100 @@ async fn the_wizard_previews_the_dates_then_creates_the_series_and_its_slots(poo
     .fetch_all(&pool)
     .await
     .unwrap();
-    assert_eq!(clocks.len(), 5);
-    assert!(clocks[3].as_str() > "2026-10-29 10:00");
+    assert_eq!(
+        clocks,
+        [
+            "2030-10-24 10:00",
+            "2030-10-29 10:00",
+            "2030-10-31 10:00",
+            "2030-11-05 10:00",
+            "2030-11-07 10:00"
+        ]
+    );
+
+    // Another rule from the page, then retiring it.
+    let page = submit(
+        &mut browser,
+        &series_uri,
+        &format!("{series_uri}/cadences"),
+        &[
+            ("rule", "the last Friday of the month at 6pm"),
+            ("video_template_id", &roundup),
+        ],
+    )
+    .await;
+    assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
+    let page = browser.get(&series_uri).await;
+    assert!(
+        page.body
+            .contains("The last Friday of every month at 18:00"),
+        "{}",
+        page.body
+    );
+    let last = sqlx::query_scalar!(
+        "SELECT pkid FROM cadences WHERE series_id = $1 AND frequency = 'monthly'",
+        series
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let page = submit(
+        &mut browser,
+        &series_uri,
+        &format!("{series_uri}/cadences/{last}/archive"),
+        &[],
+    )
+    .await;
+    assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
+    let live = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM cadences WHERE series_id = $1 AND archived_at IS NULL"#,
+        series
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(live, 2);
+}
+
+#[sqlx::test]
+async fn the_wizard_lays_out_every_episode_up_to_the_series_end(pool: PgPool) {
+    let mut tx = audit_tx(&pool).await;
+    let s = setup(&mut tx).await;
+    tx.commit().await.unwrap();
+    let mut browser = person(&pool, "wiz", s.calendar, &["series", "videos", "templates"]).await;
+    let csrf = browser.get("/series/wizard").await.csrf_token();
+    let london = zone_id(&pool, "Europe/London").await;
+    let channel = s.primary.to_string();
+    let template = s.template.to_string();
+    let fields = [
+        ("csrf_token", csrf.as_str()),
+        ("primary_channel_id", channel.as_str()),
+        ("title", "Quarterly"),
+        ("time_zone_id", london.as_str()),
+        ("starts_at", "2031-01-01T00:00"),
+        ("ends_at", "2031-03-31T23:59"),
+        ("rule_1", "the 1st and 15th of every month at 8:30"),
+        ("template_1", template.as_str()),
+        ("confirm", "yes"),
+    ];
+    let page = browser.post("/series/wizard", &fields).await;
+    assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
+    let series = id_from(page.location.as_deref().unwrap());
+    let made = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM videos WHERE series_id = $1"#,
+        series
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(made, 6);
+    let page = browser.get(&format!("/series/{series}")).await;
+    assert!(
+        page.body.contains("plan <strong>6</strong> episodes"),
+        "{}",
+        page.body
+    );
+    assert!(page.body.contains("Europe/London"));
 }
 
 #[sqlx::test]
@@ -514,22 +617,35 @@ async fn the_wizard_explains_a_bad_cadence_and_needs_its_screens(pool: PgPool) {
     let csrf = browser.get("/series/wizard").await.csrf_token();
     let channel = s.primary.to_string();
     let template = s.template.to_string();
+    let toronto = zone_id(&pool, "America/Toronto").await;
     let mut fields = vec![
         ("csrf_token", csrf.as_str()),
         ("primary_channel_id", channel.as_str()),
         ("title", "Monthly"),
-        ("video_template_id", template.as_str()),
-        ("cycle", "1 month"),
-        ("release_times", "2026-10-30 10:00"),
+        ("time_zone_id", toronto.as_str()),
+        ("starts_at", "2030-01-01T00:00"),
+        ("rule_1", "every Tuesday"),
+        ("template_1", template.as_str()),
         ("slots", "3"),
     ];
     let page = browser.post("/series/wizard", &fields).await;
     assert_eq!(page.status, StatusCode::OK);
-    assert!(page.body.contains("days 1 to 28"));
+    assert!(page.body.contains("Cadence 1:"), "{}", page.body);
+    assert!(page.body.contains("time"), "{}", page.body);
 
-    fields[5].1 = "next Tuesday";
+    fields[5].1 = "whenever we feel like it at 10:00";
     let page = browser.post("/series/wizard", &fields).await;
-    assert!(page.body.contains("YYYY-MM-DD HH:MM"));
+    assert!(page.body.contains("Cadence 1:"), "{}", page.body);
+
+    // No slots and no end: the wizard can't tell how many to lay out.
+    fields[5].1 = "every Tuesday at 10:00";
+    fields[7].1 = "";
+    let page = browser.post("/series/wizard", &fields).await;
+    assert!(
+        page.body.contains("or give the series an end"),
+        "{}",
+        page.body
+    );
 
     // Without the Templates screen there is no template to pick.
     let mut other = person(&pool, "no_t", s.calendar, &["series", "videos"]).await;
@@ -541,9 +657,10 @@ async fn the_wizard_explains_a_bad_cadence_and_needs_its_screens(pool: PgPool) {
                 ("csrf_token", &csrf),
                 ("primary_channel_id", &s.primary.to_string()),
                 ("title", "Sneaky"),
-                ("video_template_id", &s.template.to_string()),
-                ("cycle", "7 days"),
-                ("release_times", "2026-10-27 10:00"),
+                ("time_zone_id", &toronto),
+                ("starts_at", "2030-01-01T00:00"),
+                ("rule_1", "every Tuesday at 10:00"),
+                ("template_1", &s.template.to_string()),
                 ("slots", "3"),
                 ("confirm", "yes"),
             ],
@@ -563,6 +680,17 @@ async fn the_wizard_explains_a_bad_cadence_and_needs_its_screens(pool: PgPool) {
         viewer.get("/series/wizard").await.status,
         StatusCode::FORBIDDEN
     );
+}
+
+/// A time zone's id, as a form sends it.
+async fn zone_id(pool: &PgPool, code: &str) -> String {
+    sqlx::query_scalar!(
+        r#"SELECT pkid::text AS "id!" FROM time_zones WHERE code = $1"#,
+        code
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
 }
 
 #[sqlx::test]

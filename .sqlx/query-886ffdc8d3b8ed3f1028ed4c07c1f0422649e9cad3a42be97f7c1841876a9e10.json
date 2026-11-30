@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE series SET time_zone_id = (SELECT pkid FROM time_zones WHERE code = 'Europe/London')\n          WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "886ffdc8d3b8ed3f1028ed4c07c1f0422649e9cad3a42be97f7c1841876a9e10"
+}

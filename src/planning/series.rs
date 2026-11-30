@@ -1,6 +1,9 @@
-//! Series: every video belongs to one. A series releases on one primary channel, whose time zone
-//! its release times are clock times in; that channel's followers get every episode after their
-//! delays. The series' calendar is its channel's.
+//! Series: every video belongs to one. A series releases on one primary channel, and that
+//! channel's followers get every episode after their delays. The series owns the clock: its
+//! time zone is the one its releases, delays, upload leads, deadlines and cadences count on.
+//! It runs from a start to an optional end; how many episodes that is comes from its cadences
+//! ([`crate::library::wizard`]) and is worked out, never stored. The series' calendar is its
+//! channel's.
 
 use std::collections::HashMap;
 
@@ -12,7 +15,8 @@ use uuid::Uuid;
 use super::{can_add, can_open, on, viewable};
 use crate::{
     access::{Access, Permission, Scope, Screen},
-    admin::SHOW_TIME,
+    admin::{INPUT_TIME, SHOW_TIME},
+    auth::SignedIn,
     crud::{
         form::{Choice, Field, FieldKind, FormView, Input},
         list::{Column, Kind, ListDef},
@@ -20,14 +24,14 @@ use crate::{
         ListResource, PageContext, Record, Resource,
     },
     error::{render, AppError},
-    library::wizard::{cadence_view, slot_template_choices, CadenceView},
+    library::wizard::{cadence_rows, slot_template_choices, CadenceRow},
 };
 
 pub struct Series;
 
 const SCREEN: Screen = Screen::Series;
 
-static COLUMNS: [Column; 6] = [
+static COLUMNS: [Column; 9] = [
     Column {
         key: "calendar",
         label: "Calendar",
@@ -51,9 +55,30 @@ static COLUMNS: [Column; 6] = [
     },
     Column {
         key: "time_zone",
-        label: "Release time zone",
+        label: "Time zone",
         sql: "tz.code",
         kind: Kind::Text,
+        shown: true,
+    },
+    Column {
+        key: "starts_at",
+        label: "Starts",
+        sql: "s.starts_at",
+        kind: Kind::Time,
+        shown: true,
+    },
+    Column {
+        key: "ends_at",
+        label: "Ends",
+        sql: "s.ends_at",
+        kind: Kind::Time,
+        shown: true,
+    },
+    Column {
+        key: "planned",
+        label: "Planned episodes",
+        sql: "series_planned_count(s.pkid)",
+        kind: Kind::Int,
         shown: true,
     },
     Column {
@@ -78,20 +103,20 @@ static DEF: ListDef = ListDef {
     from: "series s
            JOIN calendars c ON c.pkid = s.calendar_id
            JOIN channels ch ON ch.pkid = s.primary_channel_id
-           JOIN time_zones tz ON tz.pkid = ch.time_zone_id",
+           JOIN time_zones tz ON tz.pkid = s.time_zone_id",
     id: "s.pkid",
     live: Some("s.archived_at IS NULL AND c.archived_at IS NULL"),
     columns: &COLUMNS,
     sort: &[("calendar", false), ("title", false)],
 };
 
-static FIELDS: [Field; 3] = [
+static FIELDS: [Field; 6] = [
     Field {
         name: "primary_channel_id",
         label: "Primary channel",
         kind: FieldKind::Choice,
         required: true,
-        help: "Episodes release here, at clock times in its time zone; its followers get them after their delays. Changing it keeps each episode's clock time, now in the new channel's zone.",
+        help: "Episodes release here; its followers get them after their delays.",
     },
     Field {
         name: "title",
@@ -99,6 +124,27 @@ static FIELDS: [Field; 3] = [
         kind: FieldKind::Text(200),
         required: true,
         help: "",
+    },
+    Field {
+        name: "time_zone_id",
+        label: "Time zone",
+        kind: FieldKind::Choice,
+        required: true,
+        help: "The series' clock: releases, follower delays, upload leads, deadlines and cadences all count on it. Changing it keeps each episode's clock time, now in the new zone.",
+    },
+    Field {
+        name: "starts_at",
+        label: "Starts",
+        kind: FieldKind::LocalTime,
+        required: true,
+        help: "On the series' clock. Cadences such as every other week count from here.",
+    },
+    Field {
+        name: "ends_at",
+        label: "Ends (optional)",
+        kind: FieldKind::LocalTime,
+        required: false,
+        help: "On the series' clock. With an end, the page shows how many episodes the cadences plan.",
     },
     Field {
         name: "description",
@@ -148,9 +194,12 @@ struct SeriesPage {
     time_zone: String,
     episodes: Vec<EpisodeRow>,
     can_see_videos: bool,
-    cadence: Option<CadenceView>,
+    /// Episodes the cadences plan from the start to the end; None with no end.
+    planned: Option<i64>,
+    cadences: Vec<CadenceRow>,
     can_set_cadence: bool,
-    /// The video templates new slots can start from, when the person may add them.
+    can_add_slots: bool,
+    /// The video templates on the series' calendar, when the person may see them.
     slot_templates: Option<Vec<Choice>>,
 }
 
@@ -195,24 +244,33 @@ impl Resource for Series {
         access: &Access,
     ) -> Result<HashMap<&'static str, Vec<Choice>>, sqlx::Error> {
         let rows = sqlx::query!(
-            r#"SELECT ch.pkid, ch.calendar_id, c.name || ': ' || ch.name || ' (' || tz.code || ')' AS "label!"
+            r#"SELECT ch.pkid, ch.calendar_id, c.name || ': ' || ch.name AS "label!"
                  FROM channels ch
                  JOIN calendars c ON c.pkid = ch.calendar_id AND c.archived_at IS NULL
-                 JOIN time_zones tz ON tz.pkid = ch.time_zone_id
                 WHERE ch.is_primary AND ch.archived_at IS NULL
                 ORDER BY lower(c.name), lower(ch.name)"#
         )
-        .fetch_all(conn)
+        .fetch_all(&mut *conn)
         .await?;
-        Ok(HashMap::from([(
-            "primary_channel_id",
-            on(
-                &viewable(access, SCREEN),
-                rows.into_iter()
-                    .map(|r| (r.pkid, r.calendar_id, r.label))
-                    .collect(),
+        Ok(HashMap::from([
+            (
+                "primary_channel_id",
+                on(
+                    &viewable(access, SCREEN),
+                    rows.into_iter()
+                        .map(|r| (r.pkid, r.calendar_id, r.label))
+                        .collect(),
+                ),
             ),
-        )]))
+            ("time_zone_id", zone_choices(conn).await?),
+        ]))
+    }
+
+    async fn new_values(
+        conn: &mut PgConnection,
+        signed_in: &SignedIn,
+    ) -> Result<HashMap<String, String>, sqlx::Error> {
+        new_series_values(conn, &signed_in.user.time_zone).await
     }
 
     async fn load(
@@ -221,9 +279,14 @@ impl Resource for Series {
         _zone: &str,
     ) -> Result<Option<Record>, sqlx::Error> {
         let row = sqlx::query!(
-            r#"SELECT title, description, primary_channel_id::text AS "primary_channel_id!"
-                 FROM series WHERE pkid = $1 AND archived_at IS NULL"#,
-            id
+            r#"SELECT s.title, s.description, s.primary_channel_id::text AS "primary_channel_id!",
+                      s.time_zone_id::text AS "time_zone_id!",
+                      to_char(s.starts_at AT TIME ZONE tz.code, $2) AS "starts_at!",
+                      coalesce(to_char(s.ends_at AT TIME ZONE tz.code, $2), '') AS "ends_at!"
+                 FROM series s JOIN time_zones tz ON tz.pkid = s.time_zone_id
+                WHERE s.pkid = $1 AND s.archived_at IS NULL"#,
+            id,
+            INPUT_TIME
         )
         .fetch_optional(conn)
         .await?;
@@ -233,20 +296,24 @@ impl Resource for Series {
                 ("title".into(), r.title),
                 ("description".into(), r.description),
                 ("primary_channel_id".into(), r.primary_channel_id),
+                ("time_zone_id".into(), r.time_zone_id),
+                ("starts_at".into(), r.starts_at),
+                ("ends_at".into(), r.ends_at),
             ]),
         }))
     }
 
+    /// The start and end are typed on the series' own clock.
     async fn insert(conn: &mut PgConnection, input: &Input) -> Result<Uuid, sqlx::Error> {
-        sqlx::query_scalar!(
-            "INSERT INTO series (calendar_id, primary_channel_id, title, description)
-             SELECT ch.calendar_id, ch.pkid, $2, $3 FROM channels ch WHERE ch.pkid = $1
-             RETURNING pkid",
+        insert_series(
+            conn,
             input.id("primary_channel_id"),
-            input.text("title"),
-            input.text("description"),
+            &input.text("title"),
+            &input.text("description"),
+            input.id("time_zone_id"),
+            input.local_time("starts_at"),
+            input.local_time("ends_at"),
         )
-        .fetch_one(conn)
         .await
     }
 
@@ -262,12 +329,18 @@ impl Resource for Series {
         super::publications::clear_for_move(&mut *conn, &videos, input.id("primary_channel_id"))
             .await?;
         sqlx::query!(
-            "UPDATE series SET primary_channel_id = $2, title = $3, description = $4
-              WHERE pkid = $1 AND archived_at IS NULL",
+            "UPDATE series s
+                SET primary_channel_id = $2, title = $3, description = $4, time_zone_id = tz.pkid,
+                    starts_at = local_to_utc($6, tz.code), ends_at = local_to_utc($7, tz.code)
+               FROM time_zones tz
+              WHERE s.pkid = $1 AND s.archived_at IS NULL AND tz.pkid = $5",
             id,
             input.id("primary_channel_id"),
             input.text("title"),
             input.text("description"),
+            input.id("time_zone_id"),
+            input.local_time("starts_at"),
+            input.local_time("ends_at"),
         )
         .execute(&mut *conn)
         .await?;
@@ -288,6 +361,7 @@ impl Resource for Series {
     fn explain(constraint: &str) -> Option<&'static str> {
         Some(match constraint {
             "series_title_unique" => "That calendar already has a series with that title.",
+            "series_dates_ok" => "A series ends after it starts.",
             "series_on_a_primary" => {
                 "A series releases on a primary channel of its own calendar, not a follower."
             }
@@ -341,15 +415,15 @@ impl Resource for Series {
             access,
             Need::Screen(Screen::Videos, Permission::View, scope),
         );
-        let time_zone = sqlx::query_scalar!(
-            "SELECT tz.code FROM series s
-               JOIN channels ch ON ch.pkid = s.primary_channel_id
-               JOIN time_zones tz ON tz.pkid = ch.time_zone_id
-              WHERE s.pkid = $1",
+        let head = sqlx::query!(
+            r#"SELECT tz.code AS time_zone, series_planned_count(s.pkid) AS planned
+                 FROM series s JOIN time_zones tz ON tz.pkid = s.time_zone_id
+                WHERE s.pkid = $1"#,
             ctx.id
         )
         .fetch_one(&mut *conn)
         .await?;
+        let time_zone = head.time_zone;
         let episodes = if can_see_videos {
             sqlx::query!(
                 r#"SELECT v.pkid, coalesce(v.episode_number::text, '') AS "episode!", v.working_title,
@@ -377,11 +451,10 @@ impl Resource for Series {
         } else {
             Vec::new()
         };
-        let cadence = cadence_view(&mut conn, ctx.id).await?;
+        let cadences = cadence_rows(&mut conn, ctx.id).await?;
         let slot_templates = match scope {
             Scope::Calendar(calendar_id)
-                if access.allows(Screen::Videos, Permission::Insert, scope)
-                    && access.allows(Screen::Templates, Permission::View, scope) =>
+                if access.allows(Screen::Templates, Permission::View, scope) =>
             {
                 Some(slot_template_choices(&mut conn, calendar_id).await?)
             }
@@ -399,9 +472,78 @@ impl Resource for Series {
             time_zone,
             episodes,
             can_see_videos,
-            cadence,
+            planned: head.planned,
+            cadences,
+            can_add_slots: access.allows(Screen::Videos, Permission::Insert, scope),
             can_set_cadence: access.allows(SCREEN, Permission::Modify, scope),
             slot_templates,
         })
     }
+}
+
+/// Every time zone, for pickers.
+pub async fn zone_choices(conn: &mut PgConnection) -> Result<Vec<Choice>, sqlx::Error> {
+    Ok(
+        sqlx::query!("SELECT pkid, code FROM time_zones WHERE is_active ORDER BY code")
+            .fetch_all(conn)
+            .await?
+            .into_iter()
+            .map(|z| super::choice(z.pkid, z.code))
+            .collect(),
+    )
+}
+
+/// What a new series form starts with: the viewer's time zone, starting today at midnight on
+/// that clock.
+pub async fn new_series_values(
+    conn: &mut PgConnection,
+    zone: &str,
+) -> Result<HashMap<String, String>, sqlx::Error> {
+    let row = sqlx::query!(
+        r#"SELECT pkid::text AS "zone!",
+                  to_char(date_trunc('day', now() AT TIME ZONE code), $2) AS "today!"
+             FROM time_zones WHERE code = $1"#,
+        zone,
+        INPUT_TIME
+    )
+    .fetch_optional(conn)
+    .await?;
+    Ok(row
+        .map(|r| {
+            HashMap::from([
+                ("time_zone_id".to_string(), r.zone),
+                ("starts_at".to_string(), r.today),
+            ])
+        })
+        .unwrap_or_default())
+}
+
+/// Adds a series on primary channel `channel_id` (its calendar is the channel's) on the clock of
+/// zone `zone_id`, from the clock time `starts_local` to `ends_local` on that clock.
+pub async fn insert_series(
+    conn: &mut PgConnection,
+    channel_id: Option<Uuid>,
+    title: &str,
+    description: &str,
+    zone_id: Option<Uuid>,
+    starts_local: Option<chrono::NaiveDateTime>,
+    ends_local: Option<chrono::NaiveDateTime>,
+) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar!(
+        "INSERT INTO series (calendar_id, primary_channel_id, title, description, time_zone_id,
+                             starts_at, ends_at)
+         SELECT ch.calendar_id, ch.pkid, $2, $3, tz.pkid, local_to_utc($5, tz.code),
+                local_to_utc($6, tz.code)
+           FROM channels ch, time_zones tz
+          WHERE ch.pkid = $1 AND tz.pkid = $4
+         RETURNING pkid",
+        channel_id,
+        title,
+        description,
+        zone_id,
+        starts_local,
+        ends_local,
+    )
+    .fetch_one(conn)
+    .await
 }

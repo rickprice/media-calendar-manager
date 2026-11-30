@@ -8,7 +8,7 @@
 <nav aria-label="breadcrumb"><ul><li><a href="/series">Series</a></li><li>New series</li></ul></nav>
 <article>
     <h1>New series</h1>
-    <p>Name the series, pick the template its episodes start from and its cadence, then check the dates before creating it.</p>
+    <p>Name the series, set its clock and dates, and say when episodes come out in plain English, each rule with the template its episodes start from. Then check the dates before creating it.</p>
     {% if let Some(error) = form.error %}
     <p role="alert"><strong>{{ error }}</strong></p>
     {% endif %}
@@ -41,13 +41,18 @@
 
 {% if let Some(slots) = slots %}
 <article>
+    <h2>The cadences</h2>
+    <p>Check each rule reads as you meant it.</p>
+    <ul>
+        {% for c in cadences %}<li>{{ c.rule }}, from {{ c.template }}</li>{% endfor %}
+    </ul>
     <h2>The slots</h2>
-    <p>Each slot is an ordinary video in its workflow's first stage, made from the template. Move any of them later.</p>
+    <p>Each slot is an ordinary video in its workflow's first stage, made from its cadence's template. Move any of them later.</p>
     <table>
-        <thead><tr><th>#</th><th>Release ({{ channel_zone }})</th><th>Your time ({{ your_zone }})</th></tr></thead>
+        <thead><tr><th>#</th><th>Release ({{ series_zone }})</th><th>Your time ({{ your_zone }})</th><th>From</th></tr></thead>
         <tbody>
         {% for s in slots %}
-        <tr><td>{{ s.n }}</td><td>{{ s.clock }}</td><td>{{ s.yours }}</td></tr>
+        <tr><td>{{ s.n }}</td><td>{{ s.clock }}</td><td>{{ s.yours }}</td><td>{{ s.template }}</td></tr>
         {% endfor %}
         </tbody>
     </table>

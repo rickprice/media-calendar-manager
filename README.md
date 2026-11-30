@@ -82,18 +82,18 @@ gear and shoot needs). Tables that follow a workflow attach with
 
 ## Release times
 
-A video stores one plan date: its release, a clock time on its series' primary channel
-(`videos.release_local`, the one `TIMESTAMP` in the schema). Everything else is worked out from it
+A video stores one plan date: its release, a clock time on its series' clock (the series owns
+the time zone; channels have none) (`videos.release_local`, the one `TIMESTAMP` in the schema). Everything else is worked out from it
 in Postgres, so moving the release moves everything:
 
 - `local_to_utc(clock, zone)` turns a clock time into a moment the way iCalendar does: a time the
   clocks skip uses the offset from before the jump, and a time that happens twice is the first.
 - `publication_times`: each publication (one per video and channel, on the primary or one of its
   followers) goes live at the release plus the channel's follow delay and needs the video its
-  upload lead before that, both counted on the primary channel's clock.
+  upload lead before that, both counted on the series' clock.
 - `planned_videos`: the release in UTC and the finish: the earliest upload deadline over the
   publications that go out (skipped and taken-down ones don't count; with none, the release).
-  Milestones, asset needs and stage deadlines count back from the finish, on the primary's clock.
+  Milestones, asset needs and stage deadlines count back from the finish, on the series' clock.
 - `calendar_entries` and `schedule_problems` feed the calendar and the problems report.
 
 `tests/release_times.rs` covers both sides of a clock change, skipped and repeated clock times,

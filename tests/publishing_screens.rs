@@ -89,26 +89,21 @@ struct World {
 async fn world(pool: &PgPool) -> World {
     let mut tx = audit_tx(pool).await;
     let main = add_calendar(&mut tx, "Main").await;
-    let youtube = add_channel(&mut tx, main, "YouTube", "UTC", "1 day", None)
+    let youtube = add_channel(&mut tx, main, "YouTube", "1 day", None)
         .await
         .unwrap();
-    let facebook = add_channel(
-        &mut tx,
-        main,
-        "Facebook",
-        "UTC",
-        "0",
-        Some((youtube, "1 day")),
-    )
-    .await
-    .unwrap();
-    let series = add_series(&mut tx, youtube, "Weekly").await.unwrap();
+    let facebook = add_channel(&mut tx, main, "Facebook", "0", Some((youtube, "1 day")))
+        .await
+        .unwrap();
+    let series = add_series(&mut tx, youtube, "Weekly", "UTC").await.unwrap();
     let video = add_video(&mut tx, series, "Main episode", "2099-06-10 10:00").await;
     let other = add_calendar(&mut tx, "Other").await;
-    let other_channel = add_channel(&mut tx, other, "Other YouTube", "UTC", "0", None)
+    let other_channel = add_channel(&mut tx, other, "Other YouTube", "0", None)
         .await
         .unwrap();
-    let other_series = add_series(&mut tx, other_channel, "Theirs").await.unwrap();
+    let other_series = add_series(&mut tx, other_channel, "Theirs", "UTC")
+        .await
+        .unwrap();
     let other_video = add_video(&mut tx, other_series, "Other episode", "2099-06-10 10:00").await;
     tx.commit().await.unwrap();
     World {
@@ -535,10 +530,10 @@ async fn a_missing_clearance_holds_up_uploading_until_it_is_filed(pool: PgPool) 
 async fn problem_rows_need_their_own_screen(pool: PgPool) {
     let mut tx = audit_tx(&pool).await;
     let main = add_calendar(&mut tx, "Main").await;
-    let channel = add_channel(&mut tx, main, "YouTube", "UTC", "0", None)
+    let channel = add_channel(&mut tx, main, "YouTube", "0", None)
         .await
         .unwrap();
-    let series = add_series(&mut tx, channel, "Weekly").await.unwrap();
+    let series = add_series(&mut tx, channel, "Weekly", "UTC").await.unwrap();
     let video = add_video(&mut tx, series, "Overdue", "2020-01-01 10:00").await;
     add_clearance_need(&mut tx, video, "Cafe", "location").await;
     tx.commit().await.unwrap();

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE cadences SET archived_at = now()\n          WHERE pkid = $1 AND series_id = $2 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "065c4516d1490bd0bea89233d34b8bbbd7be2ed9465efc158525e713b51de089"
+}

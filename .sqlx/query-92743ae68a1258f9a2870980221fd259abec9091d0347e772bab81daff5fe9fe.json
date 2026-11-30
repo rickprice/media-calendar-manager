@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO series (calendar_id, primary_channel_id, title, description, time_zone_id,\n                             starts_at, ends_at)\n         SELECT ch.calendar_id, ch.pkid, $2, $3, tz.pkid, local_to_utc($5, tz.code),\n                local_to_utc($6, tz.code)\n           FROM channels ch, time_zones tz\n          WHERE ch.pkid = $1 AND tz.pkid = $4\n         RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "series",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid",
+        "Timestamp",
+        "Timestamp"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "92743ae68a1258f9a2870980221fd259abec9091d0347e772bab81daff5fe9fe"
+}

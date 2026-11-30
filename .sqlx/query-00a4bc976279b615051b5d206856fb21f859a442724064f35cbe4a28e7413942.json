@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO videos (calendar_id, series_id, primary_channel_id, episode_number,\n                                   working_title, release_local, format_id, workflow_id, state_id,\n                                   brief, script)\n               SELECT s.calendar_id, s.pkid, s.primary_channel_id, slot.n, 'Episode ' || slot.n,\n                      slot.at, t.format_id, $5, $6, t.brief, t.script\n                 FROM series s\n                 JOIN video_templates t ON t.pkid = $2 AND t.calendar_id = s.calendar_id\n                CROSS JOIN unnest($3::timestamp[], $4::int[]) AS slot(at, n)\n                WHERE s.pkid = $1 AND s.archived_at IS NULL\n                ORDER BY slot.n\n               RETURNING pkid, release_local",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "release_local",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "release_local"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "TimestampArray",
+        "Int4Array",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "00a4bc976279b615051b5d206856fb21f859a442724064f35cbe4a28e7413942"
+}

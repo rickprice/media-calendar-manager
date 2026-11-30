@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE channels\n                SET calendar_id = $2, name = $3, platform_id = $4, url = $5,\n                    upload_lead = coalesce($6::text::interval, INTERVAL '0'),\n                    follows_channel_id = $7,\n                    follow_delay = CASE WHEN $7::uuid IS NULL THEN $8::text::interval\n                                        ELSE coalesce($8::text::interval, INTERVAL '0') END\n              WHERE pkid = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2c50d6292c6f54d5ab57b8e88d1c633756ba34f014c5ce35c4964d182f842181"
+}

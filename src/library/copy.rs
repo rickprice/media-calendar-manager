@@ -7,8 +7,8 @@
 //! * [`save_as_template`]: a video's format, workflow, brief, script, segments (each becomes a
 //!   library segment), asset uses, milestones, kits and the publications that go out become a
 //!   new video template.
-//! * [`add_slots`]: a series' next slots from its cadence, each an ordinary video in the first
-//!   stage of the template's workflow, filled from the template.
+//! * [`add_slots`]: a series' next slots from its cadences, each an ordinary video in the first
+//!   stage of its cadence's template's workflow, filled from that template.
 //!
 //! Dates never need converting: everything on a template is already an offset from the finish.
 //! Archived library segments, assets and kit lists are left out of a copy.
@@ -17,6 +17,7 @@ use chrono::NaiveDateTime;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use super::rule::Rule;
 use crate::planning::{database_error, publications, segments, videos};
 
 /// Copies template `template_id` into the new videos `video_ids`, which have no segments,
@@ -326,47 +327,39 @@ pub async fn save_as_template(
     Ok(template)
 }
 
-/// Archives series `series_id`'s live cadence, if any, and gives it a new one: `cycle`
-/// (Postgres interval text, already checked) with a release time at the place in its cycle of
-/// each clock time in `examples` ('2027-01-05 10:00' in a 7-day cycle is Tuesday 10:00).
-/// Existing slots never move.
-pub async fn set_cadence(
+/// Gives series `series_id` a new cadence: `rule` (as read from `text`), whose slots start from
+/// video template `template_id`. None when the series isn't live. The database refuses a
+/// template on another calendar. Existing slots never move.
+pub async fn add_cadence(
     conn: &mut PgConnection,
     series_id: Uuid,
-    cycle: &str,
-    examples: &[NaiveDateTime],
-) -> Result<Uuid, sqlx::Error> {
-    sqlx::query!(
-        "UPDATE series_cadences SET archived_at = now()
-          WHERE series_id = $1 AND archived_at IS NULL",
-        series_id
-    )
-    .execute(&mut *conn)
-    .await?;
-    let cadence = sqlx::query_scalar!(
-        "INSERT INTO series_cadences (calendar_id, series_id, cycle)
-         SELECT calendar_id, pkid, $2::text::interval FROM series WHERE pkid = $1
+    template_id: Uuid,
+    text: &str,
+    rule: &Rule,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    let wide = |v: &[i16]| v.iter().map(|&n| i32::from(n)).collect::<Vec<i32>>();
+    sqlx::query_scalar!(
+        "INSERT INTO cadences (calendar_id, series_id, video_template_id, rule_text, frequency,
+                               every, weekdays, places, month_days, release_time)
+         SELECT calendar_id, pkid, $2, $3, $4, $5, $6, $7, $8, make_interval(mins => $9)
+           FROM series WHERE pkid = $1 AND archived_at IS NULL
          RETURNING pkid",
         series_id,
-        cycle
+        template_id,
+        text.trim(),
+        rule.frequency.code(),
+        rule.every,
+        &wide(&rule.weekdays),
+        &wide(&rule.places),
+        &wide(&rule.month_days),
+        rule.minute_of_day,
     )
-    .fetch_one(&mut *conn)
-    .await?;
-    sqlx::query!(
-        "INSERT INTO cadence_times (calendar_id, cadence_id, cycle, offset_in_cycle)
-         SELECT DISTINCT c.calendar_id, c.pkid, c.cycle, t - cadence_cycle_start(t, c.cycle)
-           FROM series_cadences c CROSS JOIN unnest($2::timestamp[]) t
-          WHERE c.pkid = $1",
-        cadence,
-        examples
-    )
-    .execute(&mut *conn)
-    .await?;
-    Ok(cadence)
+    .fetch_optional(conn)
+    .await
 }
 
 /// Where the next slots of a series start: just after its latest live episode's release, or
-/// now on its primary channel's clock if that is later.
+/// now on the series' clock if that is later, and never before the series starts.
 pub async fn next_slot_from(
     conn: &mut PgConnection,
     series_id: Uuid,
@@ -374,10 +367,10 @@ pub async fn next_slot_from(
     sqlx::query_scalar!(
         r#"SELECT greatest((SELECT max(v.release_local) + INTERVAL '1 second' FROM videos v
                              WHERE v.series_id = s.pkid AND v.archived_at IS NULL),
-                           now() AT TIME ZONE tz.code) AS "from!"
+                           now() AT TIME ZONE tz.code,
+                           s.starts_at AT TIME ZONE tz.code) AS "from!"
              FROM series s
-             JOIN channels ch ON ch.pkid = s.primary_channel_id
-             JOIN time_zones tz ON tz.pkid = ch.time_zone_id
+             JOIN time_zones tz ON tz.pkid = s.time_zone_id
             WHERE s.pkid = $1"#,
         series_id
     )
@@ -385,69 +378,95 @@ pub async fn next_slot_from(
     .await
 }
 
-/// Adds `how_many` slots to series `series_id` at its cadence's first release times at or after
-/// the clock time `from_local`: videos named 'Episode N', numbered on from the series' highest
-/// live episode, in the first stage of template `template_id`'s workflow and filled from it.
-/// Returns the new videos in release order; none when the series has no cadence or the
-/// template isn't on its calendar.
+/// The slots series `series_id`'s live cadences give from the clock time `from_local`: the
+/// next `how_many`, or (None) every one up to the series' end, at most `limit`. Each is a clock
+/// time on the series' clock and the video template it starts from, in release order.
+pub async fn slots_from(
+    conn: &mut PgConnection,
+    series_id: Uuid,
+    from_local: NaiveDateTime,
+    how_many: Option<i32>,
+    limit: i32,
+) -> Result<Vec<(NaiveDateTime, Uuid)>, sqlx::Error> {
+    let take = i64::from(how_many.unwrap_or(limit).min(limit));
+    Ok(sqlx::query!(
+        r#"SELECT release_local AS "release_local!", video_template_id AS "template!"
+             FROM series_slots($1, $2, NULL) LIMIT $3"#,
+        series_id,
+        from_local,
+        take
+    )
+    .fetch_all(conn)
+    .await?
+    .into_iter()
+    .map(|r| (r.release_local, r.template))
+    .collect())
+}
+
+/// Adds the slots `slots` (from [`slots_from`]) to series `series_id`: videos named
+/// 'Episode N', numbered on from the series' highest live episode in release order, each in
+/// the first stage of its template's workflow and filled from that template. Returns the new
+/// videos in release order.
 pub async fn add_slots(
     conn: &mut PgConnection,
     series_id: Uuid,
-    template_id: Uuid,
-    how_many: i32,
-    from_local: NaiveDateTime,
+    slots: &[(NaiveDateTime, Uuid)],
 ) -> Result<Vec<Uuid>, sqlx::Error> {
-    let Some(workflow_id) = sqlx::query_scalar!(
-        "SELECT workflow_id FROM video_templates WHERE pkid = $1 AND archived_at IS NULL",
-        template_id
+    let top = sqlx::query_scalar!(
+        r#"SELECT coalesce(max(episode_number), 0) AS "top!" FROM videos
+            WHERE series_id = $1 AND archived_at IS NULL"#,
+        series_id
     )
-    .fetch_optional(&mut *conn)
-    .await?
-    else {
-        return Ok(Vec::new());
-    };
-    let at = workflow::start(&mut *conn, &videos::KIND, Some(workflow_id), None)
-        .await
-        .map_err(database_error)?;
-    let slots = sqlx::query!(
-        r#"WITH c AS (
-               SELECT c.cycle, array_agg(t.offset_in_cycle) AS offsets
-                 FROM series_cadences c
-                 JOIN cadence_times t ON t.cadence_id = c.pkid
-                WHERE c.series_id = $1 AND c.archived_at IS NULL
-                GROUP BY c.pkid, c.cycle),
-           slot AS (
-               SELECT r AS release_local, row_number() OVER (ORDER BY r)::int AS n
-                 FROM c CROSS JOIN cadence_slots(c.cycle, c.offsets, $3, $4) r)
-           INSERT INTO videos (calendar_id, series_id, primary_channel_id, episode_number,
-                               working_title, release_local, format_id, workflow_id, state_id,
-                               brief, script)
-           SELECT s.calendar_id, s.pkid, s.primary_channel_id, e.top + slot.n,
-                  'Episode ' || (e.top + slot.n), slot.release_local, t.format_id, $5, $6,
-                  t.brief, t.script
-             FROM series s
-             JOIN video_templates t ON t.pkid = $2 AND t.calendar_id = s.calendar_id
-            CROSS JOIN (SELECT coalesce(max(episode_number), 0) AS top FROM videos
-                         WHERE series_id = $1 AND archived_at IS NULL) e
-            CROSS JOIN slot
-            WHERE s.pkid = $1 AND s.archived_at IS NULL
-            ORDER BY slot.n
-           RETURNING pkid, release_local"#,
-        series_id,
-        template_id,
-        from_local,
-        how_many,
-        at.workflow_id,
-        at.state_id,
-    )
-    .fetch_all(&mut *conn)
+    .fetch_one(&mut *conn)
     .await?;
-    let mut slots: Vec<(Uuid, NaiveDateTime)> = slots
-        .into_iter()
-        .map(|r| (r.pkid, r.release_local))
-        .collect();
-    slots.sort_by_key(|(_, at)| *at);
-    let ids: Vec<Uuid> = slots.into_iter().map(|(id, _)| id).collect();
-    fill_videos(conn, template_id, &ids).await?;
-    Ok(ids)
+    let mut templates: Vec<Uuid> = slots.iter().map(|(_, t)| *t).collect();
+    templates.sort();
+    templates.dedup();
+    let mut made: Vec<(NaiveDateTime, Uuid)> = Vec::new();
+    for template_id in templates {
+        let (releases, episodes): (Vec<NaiveDateTime>, Vec<i32>) = slots
+            .iter()
+            .zip(1..)
+            .filter(|((_, t), _)| *t == template_id)
+            .map(|((at, _), n)| (*at, top + n))
+            .unzip();
+        let Some(workflow_id) = sqlx::query_scalar!(
+            "SELECT workflow_id FROM video_templates WHERE pkid = $1 AND archived_at IS NULL",
+            template_id
+        )
+        .fetch_optional(&mut *conn)
+        .await?
+        else {
+            continue;
+        };
+        let at = workflow::start(&mut *conn, &videos::KIND, Some(workflow_id), None)
+            .await
+            .map_err(database_error)?;
+        let rows = sqlx::query!(
+            r#"INSERT INTO videos (calendar_id, series_id, primary_channel_id, episode_number,
+                                   working_title, release_local, format_id, workflow_id, state_id,
+                                   brief, script)
+               SELECT s.calendar_id, s.pkid, s.primary_channel_id, slot.n, 'Episode ' || slot.n,
+                      slot.at, t.format_id, $5, $6, t.brief, t.script
+                 FROM series s
+                 JOIN video_templates t ON t.pkid = $2 AND t.calendar_id = s.calendar_id
+                CROSS JOIN unnest($3::timestamp[], $4::int[]) AS slot(at, n)
+                WHERE s.pkid = $1 AND s.archived_at IS NULL
+                ORDER BY slot.n
+               RETURNING pkid, release_local"#,
+            series_id,
+            template_id,
+            &releases,
+            &episodes,
+            at.workflow_id,
+            at.state_id,
+        )
+        .fetch_all(&mut *conn)
+        .await?;
+        let ids: Vec<Uuid> = rows.iter().map(|r| r.pkid).collect();
+        fill_videos(conn, template_id, &ids).await?;
+        made.extend(rows.into_iter().map(|r| (r.release_local, r.pkid)));
+    }
+    made.sort();
+    Ok(made.into_iter().map(|(_, id)| id).collect())
 }

@@ -9,13 +9,13 @@ use common::*;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-/// A calendar with a primary channel in `zone` and a series on it.
+/// A calendar with a primary channel and a series on it, in `zone`.
 async fn setup(conn: &mut PgConnection, name: &str, zone: &str) -> (Uuid, Uuid, Uuid) {
     let calendar = add_calendar(conn, name).await;
-    let channel = add_channel(conn, calendar, &format!("{name} YouTube"), zone, "0", None)
+    let channel = add_channel(conn, calendar, &format!("{name} YouTube"), "0", None)
         .await
         .unwrap();
-    let series = add_series(conn, channel, "Weekly").await.unwrap();
+    let series = add_series(conn, channel, "Weekly", zone).await.unwrap();
     (calendar, channel, series)
 }
 
@@ -536,7 +536,7 @@ async fn need_times(pool: &PgPool, need: Uuid) -> (String, Vec<(String, String)>
 #[sqlx::test]
 async fn shoot_need_deadlines_keep_their_clock_time_across_daylight_saving(pool: PgPool) {
     let mut tx = audit_tx(&pool).await;
-    let (_, channel, series) = setup(&mut tx, "Main", "America/Toronto").await;
+    let (_, _, series) = setup(&mut tx, "Main", "America/Toronto").await;
     let video = add_video(&mut tx, series, "Ep", "2027-06-01 10:00").await;
     // Clocks spring forward in Toronto at 02:00 on 2027-03-14 and fall back on 2027-11-07.
     // A shoot at 10:00 EDT on 15 March: food is ordered 2 days ahead, at 10:00 EST on the 13th,
@@ -630,13 +630,13 @@ async fn shoot_need_deadlines_keep_their_clock_time_across_daylight_saving(pool:
     assert_eq!(need_times(&pool, gap).await.0, "2027-03-14 07:30");
     assert_eq!(need_times(&pool, twice).await.0, "2027-11-07 05:30");
 
-    // Moving the primary channel to another zone moves the deadlines with its clock: the March
+    // Moving the series to another zone moves the deadlines with its clock: the March
     // shoot is still 14:00 UTC, but "2 days before" is now counted in UTC (no clock change).
     let mut tx = audit_tx(&pool).await;
     sqlx::query!(
-        "UPDATE channels SET time_zone_id = (SELECT pkid FROM time_zones WHERE code = 'UTC')
+        "UPDATE series SET time_zone_id = (SELECT pkid FROM time_zones WHERE code = 'UTC')
           WHERE pkid = $1",
-        channel
+        series
     )
     .execute(&mut *tx)
     .await

@@ -12,10 +12,10 @@ use uuid::Uuid;
 /// A calendar with a primary channel on UTC and a series on it.
 async fn setup(conn: &mut PgConnection, name: &str) -> (Uuid, Uuid, Uuid) {
     let calendar = add_calendar(conn, name).await;
-    let channel = add_channel(conn, calendar, &format!("{name} YouTube"), "UTC", "0", None)
+    let channel = add_channel(conn, calendar, &format!("{name} YouTube"), "0", None)
         .await
         .unwrap();
-    let series = add_series(conn, channel, "Weekly").await.unwrap();
+    let series = add_series(conn, channel, "Weekly", "UTC").await.unwrap();
     (calendar, channel, series)
 }
 
@@ -292,16 +292,9 @@ async fn a_video_cannot_be_uploaded_or_go_live_while_a_clearance_is_missing_or_e
 ) {
     let mut tx = audit_tx(&pool).await;
     let (calendar, channel, series) = setup(&mut tx, "Main").await;
-    let follower = add_channel(
-        &mut tx,
-        calendar,
-        "Facebook",
-        "UTC",
-        "0",
-        Some((channel, "0")),
-    )
-    .await
-    .unwrap();
+    let follower = add_channel(&mut tx, calendar, "Facebook", "0", Some((channel, "0")))
+        .await
+        .unwrap();
     let video = add_video(&mut tx, series, "Ep", "2026-06-10 10:00").await;
     let need = add_clearance_need(&mut tx, video, "Chapter 1 of the book", "content").await;
     let on_youtube = publication(&mut tx, video, channel).await;

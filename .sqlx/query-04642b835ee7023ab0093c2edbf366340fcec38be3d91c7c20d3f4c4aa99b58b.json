@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE series s SET starts_at = local_to_utc($2, tz.code), ends_at = local_to_utc($3, tz.code)\n           FROM time_zones tz WHERE tz.pkid = s.time_zone_id AND s.pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamp",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "04642b835ee7023ab0093c2edbf366340fcec38be3d91c7c20d3f4c4aa99b58b"
+}
