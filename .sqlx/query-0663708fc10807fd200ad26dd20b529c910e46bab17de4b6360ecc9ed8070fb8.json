@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO video_assets (calendar_id, video_id, asset_id, needed_before)\n             VALUES ($1, $2, $3, $4::text::interval)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0663708fc10807fd200ad26dd20b529c910e46bab17de4b6360ecc9ed8070fb8"
+}

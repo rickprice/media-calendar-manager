@@ -1,0 +1,82 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.pkid, a.name, k.label AS kind, coalesce(su.label, ws.label) AS \"stage!\",\n                              coalesce(g.title, '') AS \"segment!\",\n                              to_char(u.needed_at AT TIME ZONE $2, $3) AS \"needed!\",\n                              ws.code NOT IN ('ready', 'approved', 'not_needed') AS \"waiting!\"\n                         FROM asset_uses u\n                         JOIN assets a ON a.pkid = u.asset_id\n                         JOIN asset_kinds k ON k.pkid = a.kind_id\n                         JOIN workflow_state_usage su ON su.workflow_id = a.workflow_id AND su.state_id = a.state_id\n                         JOIN workflow_states ws ON ws.pkid = a.state_id\n                         LEFT JOIN segments g ON g.pkid = u.segment_id\n                        WHERE u.video_id = $1\n                        ORDER BY u.needed_at, g.position NULLS FIRST, lower(a.name)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "assets",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "assets",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "asset_kinds",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "stage!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "segment!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "needed!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "waiting!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "ba458389ff5088492d01f3f56b48e3475df1d741c926aa3b17293c63c026fb59"
+}

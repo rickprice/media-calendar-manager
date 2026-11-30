@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE clearances SET calendar_id = $2 WHERE need_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "eb448f5b0f15228b5c593c1844379f826ad3d373b8c4a971cbfb67854638d4e8"
+}

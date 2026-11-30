@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block head %}{% if has_diagram %}{% include "mermaid.html" %}{% endif %}{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb"><ul><li><a href="{{ path }}">Assets</a></li><li>{{ title }}</li></ul></nav>
+{% if let Some(notice) = notice %}<p role="status">{{ notice }}</p>{% endif %}
+
+<article>
+    <h1>{{ title }}</h1>
+    <p>{{ calendar }}'s asset library</p>
+    {% include "planning/steps.html" %}
+</article>
+
+{% if let Some(uses) = uses %}
+<article>
+    <h2>Where used</h2>
+    {% if uses.is_empty() %}
+    <p>No video uses it yet.</p>
+    {% else %}
+    <table>
+        <thead><tr><th>Video</th><th>Segment</th><th>Video stage</th><th>Needed by (your time, {{ your_zone }})</th><th>Notes</th><th>Archived</th></tr></thead>
+        <tbody>
+        {% for u in uses %}
+        <tr>
+            <td><a href="/videos/{{ u.video_id }}">{{ u.video }}</a></td>
+            <td>{{ u.segment }}</td>
+            <td>{{ u.stage }}</td>
+            <td>{{ u.needed }}</td>
+            <td>{{ u.notes }}</td>
+            <td>{% if u.archived %}yes{% endif %}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+    <p><a href="/video-assets/new">Use it in a video</a> · <a href="/segment-assets/new">Use it in a segment</a></p>
+</article>
+{% endif %}
+
+<article>
+    <h2>Details</h2>
+    {% include "crud/form.html" %}
+</article>
+
+{% if can_archive %}
+<form method="post" action="{{ path }}/{{ id }}/archive">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="secondary">Archive</button>
+</form>
+{% endif %}
+{% endblock %}

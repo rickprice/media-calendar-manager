@@ -40,3 +40,75 @@ pub struct StepForm {
     pub csrf_token: String,
     pub to_state_id: Uuid,
 }
+
+/// A table whose rows step along a workflow from their page, through [`step`]. Each table
+/// locks its row and makes the move with its own `sqlx::query!`.
+pub trait Stepped: crate::crud::Resource {
+    /// The row's workflow and state, locked for update; None when there is no live row.
+    fn lock(
+        conn: &mut PgConnection,
+        id: Uuid,
+    ) -> impl std::future::Future<Output = Result<Option<workflow::At>, sqlx::Error>> + Send;
+
+    /// Moves the row to `to_state_id` (the trigger checks the step).
+    fn move_to(
+        conn: &mut PgConnection,
+        id: Uuid,
+        to_state_id: Uuid,
+    ) -> impl std::future::Future<Output = Result<(), sqlx::Error>> + Send;
+}
+
+/// Moves a row one step along its workflow: modify on its screen, where the row lives. The
+/// crate words a refusal; the database trigger (and any rule of the table's own) has the last
+/// word, shown on the page in words.
+pub async fn step<R: Stepped>(
+    axum::extract::State(state): axum::extract::State<crate::AppState>,
+    signed_in: crate::auth::SignedIn,
+    session: tower_sessions::Session,
+    meta: crate::audit::RequestMeta,
+    axum::extract::Path(id): axum::extract::Path<Uuid>,
+    axum::Form(form): axum::Form<StepForm>,
+) -> Result<axum::response::Response, AppError> {
+    use crate::{access::Permission, crud};
+    let scope = crud::stored_scope::<R>(&state.pool, id).await?;
+    let mut tx = crud::write::begin(
+        &state.pool,
+        &signed_in,
+        &session,
+        &meta,
+        &form.csrf_token,
+        R::need(Permission::Modify, scope),
+    )
+    .await?;
+    let at = R::lock(&mut tx, id).await?.ok_or(AppError::NotFound)?;
+    match workflow::check_step(&mut tx, &at, form.to_state_id).await {
+        Ok(()) => {}
+        Err(workflow::Error::Refused(message)) => {
+            drop(tx);
+            return crud::record_page::<R>(
+                &state.pool,
+                &signed_in,
+                &form.csrf_token,
+                id,
+                None,
+                Some(message),
+            )
+            .await;
+        }
+        Err(err) => return Err(err.into()),
+    }
+    let result = async {
+        R::move_to(&mut tx, id, form.to_state_id).await?;
+        tx.commit().await
+    }
+    .await;
+    crud::after_action::<R>(
+        &state.pool,
+        &signed_in,
+        &form.csrf_token,
+        id,
+        result,
+        R::explain,
+    )
+    .await
+}

@@ -1,0 +1,130 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.video_id, v.working_title, p.calendar_id, p.workflow_id, p.state_id,\n                      t.channel AS \"channel!\", t.is_primary AS \"is_primary!\",\n                      to_char(t.go_live_at AT TIME ZONE $2, $3) AS \"go_live!\",\n                      to_char(t.upload_by AT TIME ZONE $2, $3) AS \"upload_by!\",\n                      to_char(t.go_live_local, $3) || ' ' || t.zone AS \"channel_clock!\",\n                      coalesce(to_char(p.published_at AT TIME ZONE $2, $3), '') AS \"published!\"\n                 FROM publications p\n                 JOIN publication_times t ON t.publication_id = p.pkid\n                 JOIN videos v ON v.pkid = p.video_id\n                WHERE p.pkid = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "video_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "publications",
+            "name": "video_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "working_title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "working_title"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "calendar_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "publications",
+            "name": "calendar_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "workflow_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "publications",
+            "name": "workflow_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "state_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "publications",
+            "name": "state_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "channel!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "publication_times",
+            "name": "channel"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "is_primary!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "publication_times",
+            "name": "is_primary"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "go_live!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "upload_by!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "channel_clock!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "published!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "36190894dabe8ac6300a409fb11fb766826a5a7254710384ff61ca9c3979ed3a"
+}

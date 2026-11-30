@@ -435,7 +435,8 @@ async fn late_stages_and_milestones_show_as_problems_then_warnings(pool: PgPool)
     let found = sqlx::query!(
         r#"SELECT video_id AS "video_id!", problem AS "problem!", label AS "label!",
                   severity AS "severity!"
-             FROM schedule_problems ORDER BY severity, at"#
+             FROM schedule_problems WHERE problem IN ('stage_due', 'milestone_due')
+            ORDER BY severity, at"#
     )
     .fetch_all(&pool)
     .await

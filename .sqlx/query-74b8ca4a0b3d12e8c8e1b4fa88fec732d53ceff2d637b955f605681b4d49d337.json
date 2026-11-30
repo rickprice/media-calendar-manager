@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT v.pkid AS \"pkid!\" FROM planned_videos v\n             JOIN channels ch ON ch.pkid = $1 AND ch.archived_at IS NULL\n            WHERE v.primary_channel_id = ch.primary_channel_id AND v.archived_at IS NULL\n              AND v.release_at > now()",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "planned_videos",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "74b8ca4a0b3d12e8c8e1b4fa88fec732d53ceff2d637b955f605681b4d49d337"
+}

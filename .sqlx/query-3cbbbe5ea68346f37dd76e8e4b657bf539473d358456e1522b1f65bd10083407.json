@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT go_live_at AS \"go_live_at!\", upload_by AS \"upload_by!\"\n             FROM video_channel_times WHERE video_id = $1 AND channel_id = $2",
+  "query": "SELECT go_live_at AS \"go_live_at!\", upload_by AS \"upload_by!\"\n             FROM publication_times WHERE video_id = $1 AND channel_id = $2",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
-            "table": "video_channel_times",
+            "table": "publication_times",
             "name": "go_live_at"
           }
         }
@@ -20,7 +20,7 @@
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
-            "table": "video_channel_times",
+            "table": "publication_times",
             "name": "upload_by"
           }
         }
@@ -37,5 +37,5 @@
       true
     ]
   },
-  "hash": "d4b4d08a67fb24d6a73895ed40a627fddd00e0c84ba8636b5fb351d1dc3cfde5"
+  "hash": "3cbbbe5ea68346f37dd76e8e4b657bf539473d358456e1522b1f65bd10083407"
 }

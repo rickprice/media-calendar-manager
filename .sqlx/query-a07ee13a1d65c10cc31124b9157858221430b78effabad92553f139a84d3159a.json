@@ -1,0 +1,99 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.publication_id AS \"publication_id!\", t.channel_id AS \"channel_id!\",\n                      t.channel AS \"channel!\", t.is_primary AS \"is_primary!\",\n                      t.goes_out AS \"goes_out!\", coalesce(u.label, ws.label) AS \"stage!\",\n                      to_char(t.go_live_at AT TIME ZONE $2, $3) AS \"go_live!\",\n                      to_char(t.upload_by AT TIME ZONE $2, $3) AS \"upload_by!\"\n                 FROM publication_times t\n                 JOIN publications p ON p.pkid = t.publication_id\n                 JOIN workflow_state_usage u ON u.workflow_id = p.workflow_id AND u.state_id = p.state_id\n                 JOIN workflow_states ws ON ws.pkid = p.state_id\n                WHERE t.video_id = $1\n                ORDER BY t.is_primary DESC, t.go_live_at, lower(t.channel)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "publication_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "publication_times",
+            "name": "publication_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "channel_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "publication_times",
+            "name": "channel_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "channel!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "publication_times",
+            "name": "channel"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "is_primary!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "publication_times",
+            "name": "is_primary"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "goes_out!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "publication_times",
+            "name": "goes_out"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "stage!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "go_live!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "upload_by!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "a07ee13a1d65c10cc31124b9157858221430b78effabad92553f139a84d3159a"
+}

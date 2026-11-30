@@ -199,6 +199,40 @@ impl Calendars {
     }
 }
 
+/// Where a screen's permission holds, counting channel rows too: whole calendars (or every
+/// one), plus single channels. Publishing is the screen a channel grant opens (Q12).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reach {
+    pub calendars: Calendars,
+    pub channels: Vec<Uuid>,
+}
+
+impl Reach {
+    pub fn is_empty(&self) -> bool {
+        self.calendars.is_empty() && self.channels.is_empty()
+    }
+
+    pub fn covers(&self, calendar_id: Uuid, channel_id: Uuid) -> bool {
+        self.calendars.contains(calendar_id) || self.channels.contains(&channel_id)
+    }
+
+    /// Pushes `" AND (<calendar> = ANY(...) OR <channel> = ANY(...))"` (nothing for everywhere).
+    pub fn restrict(
+        &self,
+        calendar_column: &str,
+        channel_column: &str,
+        qb: &mut sqlx::QueryBuilder<sqlx::Postgres>,
+    ) {
+        if let Calendars::Only(ids) = &self.calendars {
+            qb.push(format!(" AND ({calendar_column} = ANY("));
+            qb.push_bind(ids.clone());
+            qb.push(format!(") OR {channel_column} = ANY("));
+            qb.push_bind(self.channels.clone());
+            qb.push("))");
+        }
+    }
+}
+
 /// What one user may do right now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Access {
@@ -297,6 +331,23 @@ impl Access {
             }
         }
         Calendars::Only(only)
+    }
+
+    /// Where `permission` on `screen` holds: whole calendars as [`Access::calendars`], plus the
+    /// channels of channel rows.
+    pub fn reach(&self, screen: Screen, permission: Permission) -> Reach {
+        let mut channels = Vec::new();
+        for row in &self.rows {
+            if let (Some(_), Some(ch)) = (row.calendar_id, row.channel_id) {
+                if row.screen == screen.code() && row.gives(permission) && !channels.contains(&ch) {
+                    channels.push(ch);
+                }
+            }
+        }
+        Reach {
+            calendars: self.calendars(screen, permission),
+            channels,
+        }
     }
 
     /// The screens the user can open anywhere, in the `Screen::ALL` order.
@@ -489,6 +540,37 @@ mod tests {
         let mut qb = sqlx::QueryBuilder::new("");
         Calendars::Only(vec![CAL_A]).restrict("v.calendar_id", &mut qb);
         assert_eq!(qb.into_string(), " AND v.calendar_id = ANY($1)");
+    }
+
+    #[test]
+    fn reach_adds_channel_rows_to_whole_calendars() {
+        let a = access(vec![
+            row(Some(CAL_A), None, Screen::Publications, false, false, false),
+            row(
+                Some(CAL_B),
+                Some(CH_2),
+                Screen::Publications,
+                false,
+                true,
+                false,
+            ),
+        ]);
+        let view = a.reach(Screen::Publications, Permission::View);
+        assert_eq!(view.calendars, Calendars::Only(vec![CAL_A]));
+        assert_eq!(view.channels, vec![CH_2]);
+        assert!(view.covers(CAL_A, CH_1));
+        assert!(view.covers(CAL_B, CH_2));
+        assert!(!view.covers(CAL_B, CH_1));
+        let modify = a.reach(Screen::Publications, Permission::Modify);
+        assert!(modify.calendars.is_empty());
+        assert!(modify.covers(CAL_B, CH_2));
+        assert!(a.reach(Screen::Publications, Permission::Delete).is_empty());
+        let mut qb = sqlx::QueryBuilder::new("");
+        view.restrict("p.calendar_id", "p.channel_id", &mut qb);
+        assert_eq!(
+            qb.into_string(),
+            " AND (p.calendar_id = ANY($1) OR p.channel_id = ANY($2))"
+        );
     }
 
     #[test]

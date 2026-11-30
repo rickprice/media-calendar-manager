@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE video_assets\n                SET video_id = $2, asset_id = $3, needed_before = $4::text::interval, notes = $5\n              WHERE pkid = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c7e902528b22c3308f40f0579a9a97bdcb4d7134f8e4f1621bc5f34984fd9dc8"
+}

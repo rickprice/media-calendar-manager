@@ -1,16 +1,20 @@
-//! Planning: series, videos, their rundown (segments) and milestones, the calendar and the
-//! problems report. Everything here belongs to one calendar, and every read and write checks
+//! Planning: series, videos, their rundown (segments) and milestones, the assets they use,
+//! where they are published, the clearances they need, the calendar and the problems report. Everything here belongs to one calendar, and every read and write checks
 //! the person's access to that screen on the calendar the row lives on, as stored in the
 //! database (CLAUDE.md rule 4).
 //!
 //! The only stored plan date is a video's release (`videos.release_local`, a clock time on its
 //! series' primary channel). Go-live times, upload deadlines, the finish, milestones and stage
-//! deadlines are all worked out from it in the database (`video_channel_times`,
+//! deadlines are all worked out from it in the database (`publication_times`,
 //! `planned_videos`, `calendar_entries`), so moving the release moves everything.
 
+pub mod asset_uses;
+pub mod assets;
 pub mod calendar;
+pub mod clearances;
 pub mod milestones;
 pub mod problems;
+pub mod publications;
 pub mod segments;
 pub mod series;
 pub mod steps;
@@ -34,6 +38,14 @@ pub fn router() -> Router<AppState> {
         .merge(crud::resource_routes::<segments::Segments>())
         .merge(segments::routes())
         .merge(crud::resource_routes::<milestones::Milestones>())
+        .merge(crud::resource_routes::<assets::Assets>())
+        .merge(assets::routes())
+        .merge(crud::resource_routes::<asset_uses::VideoAssets>())
+        .merge(crud::resource_routes::<asset_uses::SegmentAssets>())
+        .merge(crud::resource_routes::<publications::Publications>())
+        .merge(publications::routes())
+        .merge(crud::resource_routes::<clearances::ClearanceNeeds>())
+        .merge(crud::resource_routes::<clearances::Clearances>())
         .merge(crud::list_routes::<problems::Problems>())
         .merge(calendar::routes())
 }

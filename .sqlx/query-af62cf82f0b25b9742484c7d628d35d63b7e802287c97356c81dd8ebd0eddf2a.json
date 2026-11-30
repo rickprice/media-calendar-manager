@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE assets SET license_source = 'Stock library', license_terms = 'Web only',\n                           license_expires_at = now() + interval '1 year'\n          WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "af62cf82f0b25b9742484c7d628d35d63b7e802287c97356c81dd8ebd0eddf2a"
+}

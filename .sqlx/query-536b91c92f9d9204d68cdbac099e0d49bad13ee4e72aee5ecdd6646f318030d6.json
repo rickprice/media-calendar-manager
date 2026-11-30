@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO clearance_needs (calendar_id, video_id, kind_id, name)\n             SELECT calendar_id, video_id, kind_id, upper(name) FROM clearance_needs WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "536b91c92f9d9204d68cdbac099e0d49bad13ee4e72aee5ecdd6646f318030d6"
+}

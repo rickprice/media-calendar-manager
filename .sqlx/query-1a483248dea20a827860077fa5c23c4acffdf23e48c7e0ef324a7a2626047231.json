@@ -1,0 +1,73 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.need_id AS \"need_id!\", r.kind_label AS \"kind!\", r.label AS \"label!\",\n                              r.status AS \"status!\",\n                              coalesce(to_char(r.expires_at AT TIME ZONE $2, $3), '') AS \"expires!\"\n                         FROM video_releases r\n                        WHERE r.video_id = $1\n                        ORDER BY r.status <> 'ok' DESC, lower(r.label)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "need_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "video_releases",
+            "name": "need_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "video_releases",
+            "name": "kind_label"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "label!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "video_releases",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "status!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "video_releases",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "expires!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "1a483248dea20a827860077fa5c23c4acffdf23e48c7e0ef324a7a2626047231"
+}

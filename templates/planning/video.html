@@ -18,18 +18,70 @@
         which is {{ release_yours }} your time ({{ your_zone }}).<br>
         Finish: <strong>{{ finish_yours }}</strong> your time. Milestones and stage deadlines count back from it.</p>
     <table>
-        <thead><tr><th>Channel</th><th>Goes live (your time)</th><th>Upload by (your time)</th></tr></thead>
+        <thead><tr><th>Channel</th><th>Publication</th><th>Goes live (your time)</th><th>Upload by (your time)</th></tr></thead>
         <tbody>
         {% for c in channels %}
         <tr>
             <td>{{ c.channel }}{% if c.is_primary %} (primary){% endif %}</td>
-            <td>{{ c.go_live }}</td>
-            <td>{{ c.upload_by }}</td>
+            <td>{% if let Some(link) = c.link %}<a href="/publications/{{ link }}">{{ c.stage }}</a>{% else %}{{ c.stage }}{% endif %}</td>
+            <td>{% if c.goes_out %}{{ c.go_live }}{% else %}<s>{{ c.go_live }}</s>{% endif %}</td>
+            <td>{% if c.goes_out %}{{ c.upload_by }}{% else %}<s>{{ c.upload_by }}</s>{% endif %}</td>
         </tr>
         {% endfor %}
         </tbody>
     </table>
+    <p><small>A skipped channel doesn't count towards the finish.</small></p>
 </article>
+
+{% if let Some(releases) = releases %}
+<article>
+    <h2>Releases</h2>
+    {% if releases.is_empty() %}
+    <p>No clearances listed for this video.</p>
+    {% else %}
+    <table>
+        <thead><tr><th>Kind</th><th>For</th><th>Status</th><th>Expires (your time)</th></tr></thead>
+        <tbody>
+        {% for r in releases %}
+        <tr>
+            <td>{{ r.kind }}</td>
+            <td><a href="/clearance-needs/{{ r.need_id }}">{{ r.label }}</a></td>
+            <td>{% if r.status == "In hand" %}{{ r.status }}{% else %}<strong>{{ r.status }}</strong>{% endif %}</td>
+            <td>{{ r.expires }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    <p><small>While any is missing or expired, no publication of this video can be uploaded or go live.</small></p>
+    {% endif %}
+    <p><a href="/clearance-needs/new">List a clearance it needs</a></p>
+</article>
+{% endif %}
+
+{% if let Some(assets) = assets %}
+<article>
+    <h2>Assets</h2>
+    {% if assets.is_empty() %}
+    <p>No assets used yet.</p>
+    {% else %}
+    <table>
+        <thead><tr><th>Asset</th><th>Kind</th><th>Used in</th><th>Stage</th><th>Needed by (your time)</th></tr></thead>
+        <tbody>
+        {% for a in assets %}
+        <tr>
+            <td><a href="/assets/{{ a.pkid }}">{{ a.name }}</a></td>
+            <td>{{ a.kind }}</td>
+            <td>{% if a.segment.is_empty() %}Whole video{% else %}{{ a.segment }}{% endif %}</td>
+            <td>{% if a.waiting %}<strong>{{ a.stage }}</strong>{% else %}{{ a.stage }}{% endif %}</td>
+            <td>{{ a.needed }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+    <p><a href="/video-assets/new">Use an asset in this video</a></p>
+</article>
+{% endif %}
 
 <article>
     <h2>Details</h2>

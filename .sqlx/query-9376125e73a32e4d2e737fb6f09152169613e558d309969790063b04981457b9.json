@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT video_id AS \"video_id!\", problem AS \"problem!\", label AS \"label!\",\n                  severity AS \"severity!\"\n             FROM schedule_problems ORDER BY severity, at",
+  "query": "SELECT video_id AS \"video_id!\", problem AS \"problem!\", label AS \"label!\",\n                  severity AS \"severity!\"\n             FROM schedule_problems\n            WHERE problem IN ('asset_due', 'upload_due', 'release_missing', 'release_expiring')\n            ORDER BY problem, severity",
   "describe": {
     "columns": [
       {
@@ -58,5 +58,5 @@
       true
     ]
   },
-  "hash": "07f7c60e8dcf86edea15559e858ea923e861ebf717f7fd1e0cb3b585a0e16b9a"
+  "hash": "9376125e73a32e4d2e737fb6f09152169613e558d309969790063b04981457b9"
 }

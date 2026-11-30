@@ -8,6 +8,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::choice;
+use crate::planning::publications;
 use crate::{
     access::Access,
     crud::{
@@ -260,8 +261,9 @@ impl Resource for Channels {
     }
 
     /// A follower with no delay typed goes live with its primary (a delay of 0).
+    /// A new follower gets a Draft for every video of its primary still to come.
     async fn insert(conn: &mut PgConnection, input: &Input) -> Result<Uuid, sqlx::Error> {
-        sqlx::query_scalar!(
+        let id = sqlx::query_scalar!(
             "INSERT INTO channels (calendar_id, name, platform_id, url, time_zone_id, upload_lead,
                                    follows_channel_id, follow_delay)
              VALUES ($1, $2, $3, $4, $5, coalesce($6::text::interval, INTERVAL '0'), $7,
@@ -277,11 +279,22 @@ impl Resource for Channels {
             input.id("follows_channel_id"),
             input.opt_text("follow_delay"),
         )
-        .fetch_one(conn)
-        .await
+        .fetch_one(&mut *conn)
+        .await?;
+        publications::add_drafts_for_channel(conn, id).await?;
+        Ok(id)
     }
 
+    /// A follower moved to another primary gives up its Draft and Skipped publications of the
+    /// old group's videos and gets Drafts for the new group's videos still to come. One already
+    /// uploaded or live keeps the change refused.
     async fn update(conn: &mut PgConnection, id: Uuid, input: &Input) -> Result<(), sqlx::Error> {
+        publications::clear_channel_for_move(
+            &mut *conn,
+            id,
+            input.id("follows_channel_id").unwrap_or(id),
+        )
+        .await?;
         sqlx::query!(
             "UPDATE channels
                 SET calendar_id = $2, name = $3, platform_id = $4, url = $5, time_zone_id = $6,
@@ -300,8 +313,9 @@ impl Resource for Channels {
             input.id("follows_channel_id"),
             input.opt_text("follow_delay"),
         )
-        .execute(conn)
+        .execute(&mut *conn)
         .await?;
+        publications::add_drafts_for_channel(conn, id).await?;
         Ok(())
     }
 
@@ -328,6 +342,12 @@ pub fn explain(constraint: &str) -> Option<&'static str> {
         "channels_follow_delay_ok" => "The delay can't be negative.",
         "channels_follower_has_delay" => "A delay only makes sense on a channel that follows another.",
         "channels_not_own_follower" => "A channel can't follow itself.",
+        "publications_channel_in_group" => {
+            "This channel is already uploaded or live with a video of its primary, so it can't follow another primary."
+        }
+        "publications_channel_on_calendar" => {
+            "This channel already has publications on its calendar, so it can't move to another calendar."
+        }
         "channels_follows_a_primary" => {
             "A follower must follow a primary channel on its own calendar, and a channel that has followers can't become a follower."
         }

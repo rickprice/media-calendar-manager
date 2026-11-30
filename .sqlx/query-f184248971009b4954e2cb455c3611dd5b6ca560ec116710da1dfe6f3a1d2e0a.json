@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE clearances SET expires_at = signed_at - interval '1 day' WHERE need_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f184248971009b4954e2cb455c3611dd5b6ca560ec116710da1dfe6f3a1d2e0a"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE publications p\n                SET state_id = ws.pkid,\n                    published_at = CASE WHEN ws.code = 'published' THEN coalesce(p.published_at, now())\n                                        ELSE p.published_at END\n               FROM workflow_states ws\n              WHERE p.pkid = $1 AND ws.pkid = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fb271c0f8b9529fd84cd15f97804151c39fd95b526abb58f3bd89631be9e1b4b"
+}

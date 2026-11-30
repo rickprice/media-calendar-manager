@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ch.pkid, ch.calendar_id,\n                      c.name || ': ' || ch.name\n                        || CASE WHEN ch.is_primary THEN ' (primary)'\n                                ELSE ' (follows ' || pc.name || ')' END AS \"label!\"\n                 FROM channels ch\n                 JOIN channels pc ON pc.pkid = ch.primary_channel_id\n                 JOIN calendars c ON c.pkid = ch.calendar_id AND c.archived_at IS NULL\n                WHERE ch.archived_at IS NULL\n                ORDER BY lower(c.name), lower(pc.name), NOT ch.is_primary, lower(ch.name)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "channels",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "calendar_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "channels",
+            "name": "calendar_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "label!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "7c6b576cdb3bf6fdf998c40255614fd1696ee0e66a4b09b14f11526028f5b9db"
+}
