@@ -172,13 +172,11 @@
     <h2>Kdenlive project</h2>
     {% if let Some(project) = project %}
     <p><strong>Project:</strong> {{ project.path }}</p>
-    <div role="group">
-        <a href="{{ path }}/{{ id }}/project" role="button">Download</a>
-        {% if let Some(copy) = project.copy %}
-        <input type="text" readonly value="{{ copy }}" aria-label="Full project path to copy">
-        {% endif %}
-    </div>
-    <small>Open it from the share in Kdenlive (copy the path) so your edits are saved there.</small>
+    {% if let Some(copy) = project.copy %}
+    <input type="text" readonly value="{{ copy }}" aria-label="Full project path to copy">
+    {% endif %}
+    <small>Open it in Kdenlive straight from the NAS (copy the path), so the project, its proxies
+        and your edits all stay there.</small>
     {% else %}
     <p>No project yet.</p>
     {% endif %}

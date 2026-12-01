@@ -212,9 +212,9 @@ Everything the app stores is a path below the file root, so for the example abov
 | The series' theme (asset) | `main-brand/sunday-service/_package/music/sunday-service_theme.wav` |
 | An equipment model's thumbnail | `_company/gear/sony-fx3.jpg` |
 
-Each person's computer adds its own mount point in front (`Z:\media-calendar-manager\…`,
-`/Volumes/nas/media-calendar-manager/…`), as it does today with the "where the share is on
-my computer" setting.
+The NAS is mounted at the file root's path on the server and on every editing computer, so
+the full path is the same everywhere (`/mnt/media/media-calendar-manager/main-brand/…`).
+Everything stays on the NAS: projects, proxies (`project/cache`), renders and originals.
 
 The app should **suggest** a folder from the names when an episode, series, calendar or
 shoot is made, **save** it, and **never change it on its own**. It always reads the saved
@@ -240,7 +240,7 @@ holds:
 
 Files are measured on the server with `ffprobe` when it is installed; without it, a placed
 clip runs for its segment's planned length. The path is saved on the video
-(`videos.project_path`), whose page offers it to download or copy.
+(`videos.project_path`), whose page shows its full path to copy.
 
 A series' `_package/project/` can hold its own starter project for editors who'd rather begin
 from a hand-made one.

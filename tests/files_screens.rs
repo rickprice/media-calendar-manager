@@ -198,25 +198,6 @@ async fn an_asset_file_opens_through_the_app_for_people_who_can_see_it(pool: PgP
     assert_eq!(page.bytes, b"RIFF-intro");
     assert!(page.content_type.unwrap().starts_with("audio/"));
 
-    // With their own folder set, the path to copy starts there.
-    let page = submit(
-        &mut browser,
-        "/account/file-folder",
-        "/account/file-folder",
-        &[("folder", "Z:\\Media")],
-    )
-    .await;
-    assert_eq!(
-        page.location.as_deref(),
-        Some("/account/file-folder?saved=1")
-    );
-    let page = browser.get(&format!("/assets/{asset}")).await;
-    assert!(
-        page.body.contains("Z:\\Media\\Music\\intro.wav"),
-        "{}",
-        page.body
-    );
-
     // Another calendar's asset file isn't theirs to open.
     let page = browser.get(&format!("/assets/{theirs}/file")).await;
     assert_eq!(page.status, StatusCode::FORBIDDEN);

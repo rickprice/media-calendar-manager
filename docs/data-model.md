@@ -79,7 +79,7 @@ These are the terms the app will use in its screens and its code. The last colum
 | Thumbnail | The still image shown before someone clicks. | `assets.kind = thumbnail` |
 | Captions / subtitles | Timed text of the dialogue (captions) or a translation (subtitles), usually an .srt file. | `assets.kind = captions` |
 | Rights / license | Permission to use an asset you did not create, with its terms and expiry. | License columns on `assets` (guess, Q5) |
-| File root | The folder on the server where the company's media share is mounted. An asset's file and an equipment model's thumbnail are stored as paths inside it, so moving the share changes one setting. Set by `FILE_ROOT` or by an admin; each person can say where the share is on their own computer. The app also writes there (new episode and shoot folders, Kdenlive starter projects) but never deletes, moves or overwrites a file. | `app_settings.file_root`, `assets.file_path`, `equipment_models.thumbnail_path`, `users.local_file_root` |
+| File root | The folder on the server where the company's media share is mounted. An asset's file and an equipment model's thumbnail are stored as paths inside it, so moving the share changes one setting. Set by `FILE_ROOT` or by an admin; the share is mounted at that same path on every computer. The app also writes there (new episode and shoot folders, Kdenlive starter projects) but never deletes, moves or overwrites a file. | `app_settings.file_root`, `assets.file_path`, `equipment_models.thumbnail_path` |
 
 ### Production stages
 

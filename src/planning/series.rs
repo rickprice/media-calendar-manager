@@ -491,7 +491,7 @@ impl Resource for Series {
             can_add_slots: access.allows(Screen::Videos, Permission::Insert, scope),
             can_set_cadence: access.allows(SCREEN, Permission::Modify, scope),
             slot_templates,
-            folder: folders::view(&mut conn, ctx.signed_in.user.pkid, head.folder_path).await?,
+            folder: folders::view(&mut conn, head.folder_path).await?,
         })
     }
 }

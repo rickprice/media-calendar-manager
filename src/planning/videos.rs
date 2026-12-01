@@ -8,7 +8,7 @@ use askama::Template;
 use axum::{
     extract::{Path, State},
     response::Response,
-    routing::{get, post},
+    routing::post,
     Form, Router,
 };
 use sqlx::{PgConnection, Postgres, QueryBuilder};
@@ -48,10 +48,6 @@ pub fn routes() -> Router<AppState> {
         .route(
             &format!("{}/{{id}}/starter-project", Videos::PATH),
             post(super::starter::make),
-        )
-        .route(
-            &format!("{}/{{id}}/project", Videos::PATH),
-            get(super::starter::open),
         )
 }
 
@@ -797,8 +793,8 @@ impl Resource for Videos {
             },
         )
         .await?;
-        let folder = folders::view(&mut conn, ctx.signed_in.user.pkid, v.folder_path).await?;
-        let project = folders::view(&mut conn, ctx.signed_in.user.pkid, v.project_path).await?;
+        let folder = folders::view(&mut conn, v.folder_path).await?;
+        let project = folders::view(&mut conn, v.project_path).await?;
         render(VideoPage {
             title: ctx.record.title,
             path: Self::PATH,

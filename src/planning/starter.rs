@@ -14,7 +14,7 @@ use std::{
 };
 
 use axum::{
-    extract::{Path, Request, State},
+    extract::{Path, State},
     response::{IntoResponse, Redirect, Response},
     Form,
 };
@@ -380,30 +380,6 @@ pub async fn make(
     .await?;
     tx.commit().await?;
     Ok(Redirect::to(&format!("{}/{id}?notice=starter_made", Videos::PATH)).into_response())
-}
-
-/// Sends the video's project file, to anyone who can see the video.
-pub async fn open(
-    State(state): State<AppState>,
-    signed_in: SignedIn,
-    Path(id): Path<Uuid>,
-    request: Request,
-) -> Result<Response, AppError> {
-    let mut conn = state.pool.acquire().await?;
-    let scope = super::video_scope(&mut conn, Some(id))
-        .await?
-        .ok_or(AppError::NotFound)?;
-    if !signed_in
-        .access
-        .allows(Screen::Videos, Permission::View, scope)
-    {
-        return Err(AppError::Forbidden);
-    }
-    let path = sqlx::query_scalar!("SELECT project_path FROM videos WHERE pkid = $1", id)
-        .fetch_one(&mut *conn)
-        .await?
-        .ok_or(AppError::NotFound)?;
-    files::send(&mut conn, &path, request).await
 }
 
 #[cfg(test)]

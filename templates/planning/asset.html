@@ -22,8 +22,7 @@
         {% endif %}
     </div>
     <small>Open shows it in the browser, or downloads a copy for your own app. To work on the file
-        itself, copy the path into your app or file manager. <a href="/account/file-folder">Where is
-        the share on my computer?</a></small>
+        itself, copy the path into your app or file manager.</small>
     {% else if let Some(folder) = folder %}
     <p><strong>No file yet.</strong> Suggested folder: {{ folder.path }}</p>
     {% if let Some(copy) = folder.copy %}

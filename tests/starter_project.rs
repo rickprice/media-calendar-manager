@@ -64,7 +64,7 @@ async fn add_segment(
 async fn a_starter_project_is_written_into_the_video_folder(pool: PgPool) {
     let root = share();
     let root_text = root.to_str().unwrap().to_string();
-    let (ann, mut admin) = admin_browser(&pool, "ann").await;
+    let (_, mut admin) = admin_browser(&pool, "ann").await;
     submit(
         &mut admin,
         "/admin/settings",
@@ -119,14 +119,6 @@ async fn a_starter_project_is_written_into_the_video_folder(pool: PgPool) {
     .execute(&mut *tx)
     .await
     .unwrap();
-    // Ann's own computer mounts the share elsewhere; the project still uses the file root.
-    sqlx::query!(
-        r"UPDATE users SET local_file_root = 'Z:\Media' WHERE pkid = $1",
-        ann
-    )
-    .execute(&mut *tx)
-    .await
-    .unwrap();
     tx.commit().await.unwrap();
 
     // Someone who can only see videos can't make one.
@@ -171,7 +163,6 @@ async fn a_starter_project_is_written_into_the_video_folder(pool: PgPool) {
         "{xml}"
     );
     assert!(xml.contains("Sermon"));
-    assert!(!xml.contains("Z:"), "{xml}");
     let saved: Option<String> =
         sqlx::query_scalar!("SELECT project_path FROM videos WHERE pkid = $1", video)
             .fetch_one(&pool)
@@ -197,7 +188,7 @@ async fn a_starter_project_is_written_into_the_video_folder(pool: PgPool) {
         .join("project/sunday-service_E012_v02.kdenlive")
         .is_file());
 
-    // The page shows it, and anyone who can see the video can download it.
+    // The page shows it to anyone who can see the video, to copy.
     let page = browser.get(&format!("/videos/{video}")).await;
     assert!(
         page.body.contains("sunday-service_E012_v02.kdenlive"),
@@ -205,8 +196,6 @@ async fn a_starter_project_is_written_into_the_video_folder(pool: PgPool) {
         page.body
     );
     assert!(!page.body.contains("Make starter project"));
-    let page = browser.get(&format!("/videos/{video}/project")).await;
-    assert_eq!(page.status, StatusCode::OK);
 
     // A video with no folder is refused in words, and nothing is written.
     let page = submit(

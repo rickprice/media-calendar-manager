@@ -40,8 +40,9 @@ So the account the app runs as needs write access to the file root, and what it 
 should be editable by the people who edit: give the share a group the editors and the app
 both belong to, and have the app create files group-writable (the service settings below).
 
-Each person can say where the same share is on their own computer (Dashboard > My file
-folder), so the full paths the app shows them to copy work there.
+Mount the share at the same path (the file root) on every editing computer too: the full
+paths the app shows to copy, and the clip paths in starter projects, are the file root's.
+Everything stays on the NAS; the app never copies media to anyone's computer.
 
 On start the app applies any migrations the database doesn't have yet (each in its own
 transaction, so a failed one leaves the database as it was), then creates its session table

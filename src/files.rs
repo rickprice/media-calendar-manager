@@ -88,32 +88,10 @@ pub fn tidy(typed: Option<String>, root: Option<&str>) -> Option<String> {
     (!path.is_empty()).then_some(path)
 }
 
-/// The full path of `relative` on a computer where the root is at `root`: with backslashes
-/// when the root looks like a Windows one (`Z:\Media`, `\\nas\media`), else slashes.
-pub fn local_path(root: &str, relative: &str) -> String {
-    let windows = root.contains('\\') || root.as_bytes().get(1) == Some(&b':');
-    let sep = if windows { '\\' } else { '/' };
-    let root = root.trim_end_matches(['/', '\\']);
-    let relative = if windows {
-        relative.replace('/', "\\")
-    } else {
-        relative.to_string()
-    };
-    format!("{root}{sep}{relative}")
-}
-
-/// The root to build copyable paths from for this person: their own, else the server's.
-pub async fn local_root(
-    conn: &mut PgConnection,
-    user_id: uuid::Uuid,
-) -> Result<Option<String>, sqlx::Error> {
-    let own = sqlx::query_scalar!("SELECT local_file_root FROM users WHERE pkid = $1", user_id)
-        .fetch_one(&mut *conn)
-        .await?;
-    Ok(match own {
-        Some(own) => Some(own),
-        None => root(conn).await?.map(|r| r.path),
-    })
+/// The full path of `relative` under the file root `root`. The share is mounted at the file
+/// root's path on the server and on every computer, so this is the path to copy anywhere.
+pub fn full_path(root: &str, relative: &str) -> String {
+    format!("{}/{relative}", root.trim_end_matches('/'))
 }
 
 /// Types a browser may show in its own window. Everything else is sent as a download, so a
@@ -261,25 +239,13 @@ mod tests {
     }
 
     #[test]
-    fn local_paths_follow_the_computer() {
+    fn full_paths_join_the_root() {
         assert_eq!(
-            local_path("/Volumes/Media", "Music/a b.wav"),
-            "/Volumes/Media/Music/a b.wav"
+            full_path("/mnt/media", "Music/a b.wav"),
+            "/mnt/media/Music/a b.wav"
         );
-        assert_eq!(
-            local_path("/Volumes/Media/", "a.wav"),
-            "/Volumes/Media/a.wav"
-        );
-        assert_eq!(
-            local_path("Z:\\Media", "Music/a.wav"),
-            "Z:\\Media\\Music\\a.wav"
-        );
-        assert_eq!(local_path("Z:", "Music/a.wav"), "Z:\\Music\\a.wav");
-        assert_eq!(
-            local_path("\\\\nas\\media\\", "a.wav"),
-            "\\\\nas\\media\\a.wav"
-        );
-        assert_eq!(local_path("/", "a.wav"), "/a.wav");
+        assert_eq!(full_path("/mnt/media/", "a.wav"), "/mnt/media/a.wav");
+        assert_eq!(full_path("/", "a.wav"), "/a.wav");
     }
 
     #[test]
@@ -305,110 +271,4 @@ mod tests {
         assert!(locate(r, "link.txt").await.is_none());
         std::fs::remove_dir_all(&base).unwrap();
     }
-}
-
-// ===== Where the share is on my computer =====
-
-const MY_PATH: &str = "/account/file-folder";
-
-pub fn routes() -> axum::Router<crate::AppState> {
-    axum::Router::new().route(MY_PATH, axum::routing::get(my_folder).post(save_my_folder))
-}
-
-#[derive(askama::Template)]
-#[template(path = "account_file_folder.html")]
-struct MyFolderPage {
-    csrf_token: String,
-    folder: String,
-    server_root: Option<String>,
-    notice: Option<&'static str>,
-    error: Option<&'static str>,
-}
-
-#[derive(serde::Deserialize)]
-struct MyFolderQuery {
-    saved: Option<String>,
-}
-
-#[derive(serde::Deserialize)]
-struct MyFolderForm {
-    csrf_token: String,
-    #[serde(default)]
-    folder: String,
-}
-
-async fn my_folder_page(
-    state: &crate::AppState,
-    session: &tower_sessions::Session,
-    user_id: uuid::Uuid,
-    typed: Option<String>,
-    notice: Option<&'static str>,
-    error: Option<&'static str>,
-) -> Result<Response, AppError> {
-    let mut conn = state.pool.acquire().await?;
-    let own = sqlx::query_scalar!("SELECT local_file_root FROM users WHERE pkid = $1", user_id)
-        .fetch_one(&mut *conn)
-        .await?;
-    crate::error::render(MyFolderPage {
-        csrf_token: crate::csrf::token(session).await?,
-        folder: typed.unwrap_or_else(|| own.unwrap_or_default()),
-        server_root: root(&mut conn).await?.map(|r| r.path),
-        notice,
-        error,
-    })
-}
-
-async fn my_folder(
-    axum::extract::State(state): axum::extract::State<crate::AppState>,
-    signed_in: crate::auth::SignedIn,
-    session: tower_sessions::Session,
-    axum::extract::Query(query): axum::extract::Query<MyFolderQuery>,
-) -> Result<Response, AppError> {
-    let notice = query.saved.is_some().then_some("Saved.");
-    my_folder_page(&state, &session, signed_in.user.pkid, None, notice, None).await
-}
-
-/// Everyone may set their own; it changes nothing but the paths they are shown.
-async fn save_my_folder(
-    axum::extract::State(state): axum::extract::State<crate::AppState>,
-    signed_in: crate::auth::SignedIn,
-    session: tower_sessions::Session,
-    meta: crate::audit::RequestMeta,
-    axum::Form(form): axum::Form<MyFolderForm>,
-) -> Result<Response, AppError> {
-    use crate::crud::write::{self, Need};
-    let mut tx = write::begin(
-        &state.pool,
-        &signed_in,
-        &session,
-        &meta,
-        &form.csrf_token,
-        Need::OwnList { may_open: true },
-    )
-    .await?;
-    let typed = form.folder.trim();
-    let saved = sqlx::query!(
-        "UPDATE users SET local_file_root = $2 WHERE pkid = $1",
-        signed_in.user.pkid,
-        (!typed.is_empty()).then_some(typed)
-    )
-    .execute(&mut *tx)
-    .await;
-    if let Err(err) = saved {
-        drop(tx);
-        if write::refusal_message(&err, |_| None).is_none() {
-            return Err(err.into());
-        }
-        return my_folder_page(
-            &state,
-            &session,
-            signed_in.user.pkid,
-            Some(form.folder),
-            None,
-            Some("That's too long, or has characters a folder can't have."),
-        )
-        .await;
-    }
-    tx.commit().await?;
-    Ok(axum::response::Redirect::to(&format!("{MY_PATH}?saved=1")).into_response())
 }
