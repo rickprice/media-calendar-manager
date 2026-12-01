@@ -1,0 +1,56 @@
+# Keeps the sqlx offline query data in .sqlx/ in step with the code and migrations.
+#
+# Locally the query macros check against your dev database, so a stale .sqlx/ goes unnoticed
+# until someone builds without one (a Nix build, SQLX_OFFLINE=true). This job migrates a fresh
+# Postgres, fails if `cargo sqlx prepare --check` finds .sqlx/ out of date, then proves the
+# workspace builds offline. Fix a failure with:
+#   cargo sqlx prepare --workspace -- --all-targets   (against a migrated database)
+name: sqlx offline data
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  SQLX_CLI_VERSION: 0.9.1
+
+jobs:
+  sqlx-prepare-check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: mcm
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/mcm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install sqlx-cli
+        run: |
+          if ! cargo sqlx --version 2>/dev/null | grep -q "$SQLX_CLI_VERSION"; then
+            cargo install sqlx-cli --version "$SQLX_CLI_VERSION" --locked \
+              --no-default-features --features postgres,rustls,sqlx-toml
+          fi
+      - name: Apply migrations
+        run: sqlx migrate run
+      - name: Check .sqlx/ matches every query
+        run: cargo sqlx prepare --workspace --check -- --all-targets
+      - name: Build offline from .sqlx/ alone
+        run: env -u DATABASE_URL SQLX_OFFLINE=true cargo check --workspace --all-targets

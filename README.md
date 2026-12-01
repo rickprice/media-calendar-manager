@@ -146,8 +146,27 @@ A video's clearances (location releases and content clearances) are listed on th
 screen. While any is missing or expired, the database (`releases_in_hand`) refuses to move any of
 the video's publications to Scheduled (uploaded) or Published.
 
-`cargo test --workspace` runs the crate's own tests too. After changing a query, refresh the
-offline cache with `cargo sqlx prepare --workspace -- --all-targets`.
+`cargo test --workspace` runs the crate's own tests too.
+
+## Offline query data (`.sqlx/`)
+
+The `sqlx::query!` macros check every query against a database when compiling. `.sqlx/` holds a
+saved copy of those checks so the app builds with no database (`SQLX_OFFLINE=true`, which the Nix
+build uses). Your own build checks against your dev database instead, so a stale `.sqlx/` goes
+unnoticed until someone builds offline. So: **every change to a query or a migration refreshes
+`.sqlx/` in the same commit**, against a database with every migration applied:
+
+```sh
+cargo install sqlx-cli --version 0.9.1 --locked --no-default-features --features postgres,rustls,sqlx-toml
+sqlx migrate run
+cargo sqlx prepare --workspace -- --all-targets          # rewrites .sqlx/
+cargo sqlx prepare --workspace --check -- --all-targets  # fails if .sqlx/ is out of date
+git add .sqlx
+```
+
+The `sqlx offline data` check (`.github/workflows/sqlx-offline.yml`) runs the `--check` on every
+pull request and push to `main` against a freshly migrated Postgres, then builds the workspace
+offline, so a pull request with stale `.sqlx/` fails before it merges.
 
 ## Kdenlive starter projects
 
