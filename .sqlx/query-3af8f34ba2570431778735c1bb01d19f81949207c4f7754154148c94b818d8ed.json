@@ -1,0 +1,67 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO found_files (calendar_id, path, size_bytes, modified_at, video_id, kind_id)\n               SELECT c.pkid, f.path, f.size, f.modified, v.pkid, f.kind_id\n                 FROM unnest($1::text[], $2::bigint[], $3::timestamptz[], $4::uuid[])\n                      AS f (path, size, modified, kind_id)\n                 CROSS JOIN LATERAL (\n                       SELECT pkid FROM calendars\n                        WHERE archived_at IS NULL AND folder_path IS NOT NULL\n                          AND starts_with(f.path, folder_path || '/')\n                        ORDER BY length(folder_path) DESC LIMIT 1) c\n                 LEFT JOIN LATERAL (\n                       SELECT pkid FROM videos\n                        WHERE calendar_id = c.pkid AND archived_at IS NULL\n                          AND folder_path IS NOT NULL AND starts_with(f.path, folder_path || '/')\n                        ORDER BY length(folder_path) DESC LIMIT 1) v ON TRUE\n                WHERE NOT EXISTS (SELECT 1 FROM assets a WHERE a.file_path = f.path)\n               ON CONFLICT (path) DO NOTHING\n               RETURNING pkid, path, kind_id, video_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "found_files",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_files",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "found_files",
+            "name": "kind_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "video_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "found_files",
+            "name": "video_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Int8Array",
+        "TimestamptzArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "3af8f34ba2570431778735c1bb01d19f81949207c4f7754154148c94b818d8ed"
+}

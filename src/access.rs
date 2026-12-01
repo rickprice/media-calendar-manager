@@ -16,6 +16,7 @@ pub enum Screen {
     Videos,
     Segments,
     Assets,
+    FoundFiles,
     Publications,
     Milestones,
     Appointments,
@@ -34,11 +35,12 @@ pub enum Screen {
 }
 
 impl Screen {
-    pub const ALL: [Screen; 19] = [
+    pub const ALL: [Screen; 20] = [
         Screen::Series,
         Screen::Videos,
         Screen::Segments,
         Screen::Assets,
+        Screen::FoundFiles,
         Screen::Publications,
         Screen::Milestones,
         Screen::Appointments,
@@ -63,6 +65,7 @@ impl Screen {
             Screen::Videos => "Videos",
             Screen::Segments => "Rundown",
             Screen::Assets => "Assets",
+            Screen::FoundFiles => "Found files",
             Screen::Publications => "Publishing",
             Screen::Milestones => "Milestones",
             Screen::Appointments => "Appointments",
@@ -87,6 +90,7 @@ impl Screen {
             Screen::Videos => "videos",
             Screen::Segments => "segments",
             Screen::Assets => "assets",
+            Screen::FoundFiles => "found_files",
             Screen::Publications => "publications",
             Screen::Milestones => "milestones",
             Screen::Appointments => "appointments",

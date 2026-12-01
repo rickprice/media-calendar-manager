@@ -1,0 +1,92 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.folder_path AS \"series_folder\", o.folder_path AS \"other_folder\",\n                  v.folder_path AS \"video_folder\", v.project_path, a.file_path, c.folder_path AS \"calendar_folder\"\n             FROM series s, series o, videos v, assets a, calendars c\n            WHERE s.pkid = $1 AND o.pkid = $2 AND v.pkid = $3 AND a.pkid = $4 AND c.pkid = $5",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "series_folder",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "series",
+            "name": "folder_path"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "other_folder",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "series",
+            "name": "folder_path"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "video_folder",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "folder_path"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "project_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "project_path"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "file_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "assets",
+            "name": "file_path"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "calendar_folder",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "calendars",
+            "name": "folder_path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "b87154bde6317f86039935c00adc0cb6645f8872139affd26acfb4a26eb0f4cb"
+}

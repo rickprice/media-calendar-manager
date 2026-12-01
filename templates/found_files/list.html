@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+
+{% block title %}Found files{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<article>
+    <h1>Found files</h1>
+    <p>Files on the NAS that no asset has yet. Each one's video and kind are guessed from the
+       folders it is in; check them, then add the file as a new asset, match it to a planned
+       asset on its page, or ignore it.</p>
+    {% if let Some(notice) = notice %}<p role="status">{{ notice }}</p>{% endif %}
+    {% if let Some(error) = error %}<p role="alert"><strong>{{ error }}</strong></p>{% endif %}
+    {% if can_scan %}
+    <form method="post" action="/found-files/scan">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="secondary">Look for new files</button>
+        <small>The server also looks every hour. It only reads the NAS.</small>
+    </form>
+    {% endif %}
+</article>
+{% if rows.is_empty() %}
+<p>Nothing new to file.</p>
+{% else %}
+<form method="post" action="/found-files/bulk">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <figure><table>
+        <thead><tr>
+            <th scope="col">Tick</th><th scope="col">File</th><th scope="col">Video (guess)</th>
+            <th scope="col">Kind (guess)</th><th scope="col">Size</th><th scope="col">Changed</th>
+            <th scope="col">Calendar</th>
+        </tr></thead>
+        <tbody>
+        {% for row in rows %}
+        <tr>
+            <td><input type="checkbox" name="ids" value="{{ row.id }}" aria-label="Tick {{ row.path }}"></td>
+            <td><a href="/found-files/{{ row.id }}">{{ row.path }}</a></td>
+            <td>{% if let Some(video) = row.video %}{{ video }}{% else %}Library{% endif %}</td>
+            <td>{% if let Some(kind) = row.kind %}{{ kind }}{% else %}?{% endif %}</td>
+            <td>{{ row.size }}</td>
+            <td>{{ row.modified }}</td>
+            <td>{{ row.calendar }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table></figure>
+    <label for="b_kind">Kind, for ticked files with none guessed</label>
+    <select id="b_kind" name="kind_id">
+        <option value="">(as guessed)</option>
+        {% for kind in kinds %}<option value="{{ kind.id }}">{{ kind.label }}</option>{% endfor %}
+    </select>
+    <div role="group">
+        <button type="submit" name="action" value="add">Add ticked as new assets</button>
+        <button type="submit" name="action" value="ignore" class="secondary">Ignore ticked</button>
+    </div>
+</form>
+{% endif %}
+{% endblock %}

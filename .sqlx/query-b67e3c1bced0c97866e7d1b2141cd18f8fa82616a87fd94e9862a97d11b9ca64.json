@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE assets SET file_path = $2 || substr(file_path, length($1) + 1)\n          WHERE starts_with(file_path, $1 || '/')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b67e3c1bced0c97866e7d1b2141cd18f8fa82616a87fd94e9862a97d11b9ca64"
+}

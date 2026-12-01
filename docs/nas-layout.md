@@ -11,7 +11,8 @@ overwrite a file. See [deployment.md](deployment.md) for mounting it read-write.
 
 Status: the app names and saves folders for calendars, series, videos and appointments,
 suggests where an asset's file goes, and writes a starter Kdenlive project (with the episode's
-folders) for a video (items 1 to 4 under [Proposed app changes](#proposed-app-changes)).
+folders) for a video, changes every saved path when an admin moves a folder, and finds new
+files for people to add (items 1 to 6 under [App changes](#app-changes)).
 
 ## The idea in four rules
 
@@ -247,8 +248,8 @@ from a hand-made one.
 
 ## Finding new files
 
-Folders, not file names, say what a file is. A scanner (proposed below) can walk the tree and
-work out each new file from where it sits:
+Folders, not file names, say what a file is. The scanner (item 6 below) walks the tree and
+works out each new file from where it sits:
 
 - **What it belongs to** comes from the folders the app has saved: a file under
   `main-brand/sunday-service/E012_advent-hope/` belongs to that video, one under a shoot's
@@ -261,7 +262,7 @@ work out each new file from where it sits:
 
 | Folder | Asset kind in the app |
 | --- | --- |
-| `shoots/…/<X>-cam/` | A-roll for an episode's own shoot, B-roll for a calendar shoot (a person can change it) |
+| `shoots/…/<X>-cam/` | A-roll (a person changes it to B-roll for a calendar shoot) |
 | `shoots/…/sound/` | A-roll sound, kept with its shoot |
 | `shoots/…/stills/` | Photo |
 | `library/photos/`, `media/photos/` | Photo |
@@ -344,9 +345,9 @@ mkdir -p main-brand/sunday-service/_package/{open,close,music,graphics,project}
 mkdir -p main-brand/sunday-service/E012_advent-hope/{shoots,project/cache,media/{footage,graphics,photos,audio},captions,thumbnails,exports/{review,master}}
 ```
 
-## Proposed app changes
+## App changes
 
-None of these are built. Each is a separate piece of work, in rough order of value:
+All six are built; the notes below say how each works and what is still left out.
 
 1. **A saved folder** (built, migration 0017). `folder_path` on calendars, series, videos
    and appointments: a path below the file root, named from the names above when the row is
@@ -369,17 +370,23 @@ None of these are built. Each is a separate piece of work, in rough order of val
    assets and writes it to `<episode>/project/`. The app writes it into the file root,
    which is why [deployment.md](deployment.md) mounts the share read-write. It never
    overwrites: if a project is already there, the new one gets the next free name.
-5. **Move a folder.** An admin action that changes every stored path starting with one prefix
+5. **Move a folder** (built, Admin > Settings). An admin action that changes every stored path starting with one prefix
    (assets, video and appointment folders, model thumbnails) in one audited transaction, for
    when a calendar or series moves to other storage.
-6. **Find new files.** A scheduled scan (and a "Look for new files" button) that walks the
-   file root, skips paths already saved on an asset, and fills a `found_files` table: path,
-   size, modified time, guessed video or shoot, guessed asset kind, and whether it was
-   matched, added or ignored. Rows are never deleted, only resolved. It is its own screen,
-   **Found files** (`found_files`), granted per role like any other, company-wide or on a
-   calendar: view to see the list, modify to match or ignore a file. Adding a find as a new
-   asset also needs insert on Assets, and matching it to a planned asset needs modify on
-   Assets, so the screen never lets anyone do more to assets than their role already allows.
-   The scanner skips `paperwork/`, so names of people in release files never show up here. The folder-to-kind table
-   above would live in the database next to the asset kinds, so an admin can add a folder
-   without a code change. It needs item 1 (saved folders) to know which video a path is in.
+6. **Find new files** (built, migration 0020). The server looks every hour, and anyone who
+   can act on finds can press "Look for new files". It walks each calendar's folder (not
+   `_company/`), skips hidden files, links, `paperwork/` and paths an asset already has, and
+   lists the rest in `found_files`: path, size, changed time, the calendar and video whose
+   folders hold it, and the kind its folder suggests. Rows are never deleted, only resolved
+   (added, matched or ignored). It is its own screen, **Found files** (`found_files`),
+   granted per role like any other, company-wide or on a calendar: view to see the list,
+   modify to match or ignore. Adding a find as a new asset also needs insert on Assets, and
+   matching it to a planned asset needs modify on Assets, so the screen never lets anyone do
+   more to assets than their role already allows. The folder-to-kind table above lives in the
+   database (`found_file_folders`, Admin > File folders), where an admin adds folders and
+   marks the ones that add by themselves (`library/sfx/`, say); those assets are recorded in
+   the audit log as the server's. A folder with no kind (`project/`, `exports/`, `reports/`)
+   is skipped with everything in it. Not built yet: finding whole camera rolls and offering
+   new shoot or episode folders as new appointments or videos; for now each clip is listed
+   on its own, guessed as A-roll, and a new folder's files are listed under the nearest
+   folder the app knows.

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE found_file_folders SET auto_add = TRUE WHERE folder = 'library/sfx'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "c4916814c103b6238694fe183ada32faec5fb4dae082bd1ebb70782fb18f6c3c"
+}

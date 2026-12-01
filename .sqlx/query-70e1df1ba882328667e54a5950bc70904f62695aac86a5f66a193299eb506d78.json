@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT folder, kind_id, auto_add FROM found_file_folders WHERE archived_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "folder",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_file_folders",
+            "name": "folder"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "found_file_folders",
+            "name": "kind_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "auto_add",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "found_file_folders",
+            "name": "auto_add"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "70e1df1ba882328667e54a5950bc70904f62695aac86a5f66a193299eb506d78"
+}

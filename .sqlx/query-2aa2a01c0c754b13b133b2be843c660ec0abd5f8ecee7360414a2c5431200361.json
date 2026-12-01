@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE appointments SET folder_path = $2 || substr(folder_path, length($1) + 1)\n          WHERE folder_path = $1 OR starts_with(folder_path, $1 || '/')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2aa2a01c0c754b13b133b2be843c660ec0abd5f8ecee7360414a2c5431200361"
+}

@@ -8,6 +8,7 @@ pub mod csrf;
 pub mod error;
 pub mod files;
 pub mod folders;
+pub mod found_files;
 pub mod gear;
 pub mod library;
 pub mod markdown;
@@ -48,7 +49,7 @@ struct DashboardTemplate {
 }
 
 /// The planning pages, and the screen each needs on at least one calendar.
-const PLANNING: [(access::Screen, &str, &str, &str); 45] = [
+const PLANNING: [(access::Screen, &str, &str, &str); 46] = [
     (
         access::Screen::Videos,
         "/calendar",
@@ -156,6 +157,12 @@ const PLANNING: [(access::Screen, &str, &str, &str); 45] = [
         "/assets",
         "Assets",
         "the calendar's asset library, and where each is used",
+    ),
+    (
+        access::Screen::FoundFiles,
+        "/found-files",
+        "Found files",
+        "new files on the NAS, to add as assets, match to planned ones or ignore",
     ),
     (
         access::Screen::Assets,
@@ -353,6 +360,7 @@ pub async fn build_router(pool: sqlx::PgPool, secure_cookies: bool) -> Result<Ro
         .merge(shoots::router())
         .merge(gear::router())
         .merge(library::router())
+        .merge(found_files::routes())
         .route("/", get(root))
         .with_state(state)
         .layer(auth_layer)

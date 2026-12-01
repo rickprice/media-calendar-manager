@@ -7,6 +7,7 @@ pub mod auditor_calendars;
 pub mod calendar_grants;
 pub mod calendars;
 pub mod channels;
+pub mod file_folders;
 pub mod grants;
 pub mod groups;
 pub mod roles;
@@ -34,6 +35,7 @@ pub fn router() -> Router<AppState> {
         .merge(crud::resource_routes::<calendar_grants::CalendarGrants>())
         .merge(crud::resource_routes::<calendar_grants::ChannelGrants>())
         .merge(crud::resource_routes::<auditor_calendars::AuditorCalendars>())
+        .merge(crud::resource_routes::<file_folders::FileFolders>())
         .merge(settings::routes())
         .merge(crud::list_routes::<activity::Activity>())
         .merge(crud::preview_routes())

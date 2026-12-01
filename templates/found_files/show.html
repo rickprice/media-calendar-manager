@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+
+{% block title %}{{ path }}{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb"><ul><li><a href="/found-files">Found files</a></li><li>{{ name }}</li></ul></nav>
+{% if let Some(error) = error %}<p role="alert"><strong>{{ error }}</strong></p>{% endif %}
+<article>
+    <h1>{{ name }}</h1>
+    <p><strong>File:</strong> {{ path }}<br>
+       {{ size }}, changed {{ modified }}, found {{ found }}, on {{ calendar }}.</p>
+    <p><strong>Guessed video:</strong> {% if let Some(video) = video %}{{ video }}{% else %}none (the calendar's library){% endif %}<br>
+       <strong>Guessed kind:</strong> {% if let Some(kind) = kind %}{{ kind }}{% else %}none{% endif %}</p>
+    {% match preview %}
+    {% when Some(kind) %}
+    {% if kind == &"image" %}
+    <a href="/found-files/{{ id }}/file" target="_blank" rel="noopener"><img src="/found-files/{{ id }}/file" alt="{{ name }}" loading="lazy"></a>
+    {% else if kind == &"video" %}
+    <video src="/found-files/{{ id }}/file" controls playsinline preload="metadata"></video>
+    {% else if kind == &"audio" %}
+    <audio src="/found-files/{{ id }}/file" controls preload="metadata"></audio>
+    {% else %}
+    <p><a href="/found-files/{{ id }}/file" target="_blank" rel="noopener" role="button">Preview</a></p>
+    {% endif %}
+    {% when None %}
+    <p>A browser can't preview this kind of file; open it from the NAS.</p>
+    {% endmatch %}
+    {% if let Some(copy_path) = copy_path %}
+    <input type="text" readonly value="{{ copy_path }}" aria-label="Full path to copy">
+    {% endif %}
+    {% if let Some((asset_id, asset_name)) = asset %}
+    <p role="status">This file is the asset <a href="/assets/{{ asset_id }}">{{ asset_name }}</a>.</p>
+    {% endif %}
+    {% if let Some(ignored) = ignored %}<p role="status">Ignored {{ ignored }}.</p>{% endif %}
+</article>
+{% if can_add %}
+<article>
+    <h2>Add as a new asset</h2>
+    <form method="post" action="/found-files/{{ id }}/add">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label for="a_name">Name</label>
+        <input type="text" id="a_name" name="name" value="{{ name }}" maxlength="200" required>
+        <label for="a_kind">Kind</label>
+        <select id="a_kind" name="kind_id" required>
+            <option value="">Pick one</option>
+            {% for k in kinds %}<option value="{{ k.id }}" {% if kind_id.as_ref() == Some(k.id) %}selected{% endif %}>{{ k.label }}</option>{% endfor %}
+        </select>
+        <label for="a_video">Used by video</label>
+        <select id="a_video" name="video_id">
+            <option value="">None: it goes in the library</option>
+            {% for v in videos %}<option value="{{ v.id }}" {% if video_id.as_ref() == Some(v.id) %}selected{% endif %}>{{ v.title }}</option>{% endfor %}
+        </select>
+        <button type="submit">Add asset</button>
+    </form>
+</article>
+{% endif %}
+{% if can_match %}
+<article>
+    <h2>Match to a planned asset</h2>
+    {% if planned.is_empty() %}
+    <p>No asset on this calendar is waiting for a file.</p>
+    {% else %}
+    <form method="post" action="/found-files/{{ id }}/match">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label for="m_asset">Asset still without a file</label>
+        <select id="m_asset" name="asset_id" required>
+            {% for a in planned %}<option value="{{ a.id }}">{{ a.label }}</option>{% endfor %}
+        </select>
+        <button type="submit">Give it this file</button>
+    </form>
+    {% endif %}
+</article>
+{% endif %}
+{% if can_modify %}
+<form method="post" action="/found-files/{{ id }}/ignore">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="secondary">Ignore this file</button>
+</form>
+{% endif %}
+{% endblock %}
