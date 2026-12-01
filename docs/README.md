@@ -1,6 +1,7 @@
 # Design docs
 
 - [deployment.md](deployment.md): running it on a server (NixOS examples), backups, upgrades and restores.
+- [nas-layout.md](nas-layout.md): how to lay out footage, assets, Kdenlive projects and exports on the NAS under the file root, with naming rules.
 - [data-model.md](data-model.md): glossary, data model, draft Postgres schema, access and audit rules, user-guide notes and open questions.
 
 These are Markdown exports of the design docs we edit together in Claude Docs.
