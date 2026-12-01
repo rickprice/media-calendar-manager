@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE equipment_models SET thumbnail_path = $2 || substr(thumbnail_path, length($1) + 1)\n          WHERE starts_with(thumbnail_path, $1 || '/')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b4464c9e86af9e0efeed688fe91ccc365f73ad2650e921de92489757a1be4004"
+}

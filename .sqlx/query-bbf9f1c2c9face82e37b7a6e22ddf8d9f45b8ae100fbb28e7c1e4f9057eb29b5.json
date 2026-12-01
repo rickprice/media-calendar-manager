@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE videos\n            SET folder_path = CASE WHEN folder_path = $1 OR starts_with(folder_path, $1 || '/')\n                                   THEN $2 || substr(folder_path, length($1) + 1)\n                                   ELSE folder_path END,\n                project_path = CASE WHEN starts_with(project_path, $1 || '/')\n                                    THEN $2 || substr(project_path, length($1) + 1)\n                                    ELSE project_path END\n          WHERE folder_path = $1 OR starts_with(folder_path, $1 || '/')\n             OR starts_with(project_path, $1 || '/')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bbf9f1c2c9face82e37b7a6e22ddf8d9f45b8ae100fbb28e7c1e4f9057eb29b5"
+}

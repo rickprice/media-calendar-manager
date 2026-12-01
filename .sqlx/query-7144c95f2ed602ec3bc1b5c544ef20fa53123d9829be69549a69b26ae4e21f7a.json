@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT pkid::text AS \"pkid!\" FROM asset_kinds WHERE code = 'b_roll'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "7144c95f2ed602ec3bc1b5c544ef20fa53123d9829be69549a69b26ae4e21f7a"
+}

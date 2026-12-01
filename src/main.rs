@@ -69,6 +69,7 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
         .ok()
         .zip(std::env::var("TLS_KEY_PATH").ok());
 
+    media_calendar_manager::found_files::scan_every_hour(pool.clone());
     let app = build_router(pool, tls_paths.is_some()).await?;
     // Connection info gives the audit log each request's IP address.
     let service = app.into_make_service_with_connect_info::<SocketAddr>();

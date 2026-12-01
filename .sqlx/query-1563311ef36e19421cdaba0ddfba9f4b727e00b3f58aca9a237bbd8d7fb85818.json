@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE videos SET project_path = folder_path || '/project/hope.kdenlive' WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1563311ef36e19421cdaba0ddfba9f4b727e00b3f58aca9a237bbd8d7fb85818"
+}

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE found_files SET asset_id = $2, kind_id = $3, video_id = $4 WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "08658b9e50d5d6972e053341a527614d931f48d05c67162d0eb07efdc1c52108"
+}

@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.pkid, k.code FROM assets a JOIN asset_kinds k ON k.pkid = a.kind_id\n            WHERE a.file_path = 'main-brand/library/sfx/boom.wav' AND a.name = 'boom'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "assets",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "code",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "asset_kinds",
+            "name": "code"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "bb23e2c282e47ad116f0abdb4ac3e8b06282140dac5fb5bc8571088321567c1d"
+}

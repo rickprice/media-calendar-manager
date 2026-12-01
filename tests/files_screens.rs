@@ -234,7 +234,11 @@ async fn an_asset_file_opens_through_the_app_for_people_who_can_see_it(pool: PgP
     assert!(page.body.contains("Open it from the NAS"), "{}", page.body);
     assert!(!page.body.contains("<script>"));
     let page = browser.get(&format!("/assets/{asset}")).await;
-    assert!(page.body.contains("preview this kind of file"), "{}", page.body);
+    assert!(
+        page.body.contains("preview this kind of file"),
+        "{}",
+        page.body
+    );
 
     std::fs::remove_dir_all(&base).unwrap();
 }

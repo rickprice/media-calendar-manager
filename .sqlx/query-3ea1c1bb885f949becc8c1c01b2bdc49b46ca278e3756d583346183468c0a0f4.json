@@ -1,0 +1,68 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.pkid, a.name, k.label AS kind,\n                      (SELECT string_agg(DISTINCT v.working_title, ', ')\n                         FROM video_assets va JOIN videos v ON v.pkid = va.video_id\n                        WHERE va.asset_id = a.pkid AND va.archived_at IS NULL) AS videos,\n                      EXISTS (SELECT 1 FROM video_assets va\n                               WHERE va.asset_id = a.pkid AND va.video_id = $2\n                                 AND va.archived_at IS NULL)\n                      OR EXISTS (SELECT 1 FROM segment_assets sa\n                                   JOIN segments s ON s.pkid = sa.segment_id\n                                  WHERE sa.asset_id = a.pkid AND s.video_id = $2\n                                    AND sa.archived_at IS NULL) AS \"on_video!\"\n                 FROM assets a JOIN asset_kinds k ON k.pkid = a.kind_id\n                WHERE a.calendar_id = $1 AND a.archived_at IS NULL AND a.file_path IS NULL\n                ORDER BY 5 DESC, a.kind_id = $3 DESC, lower(a.name)\n                LIMIT 500",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "assets",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "assets",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "asset_kinds",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "videos",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "on_video!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "3ea1c1bb885f949becc8c1c01b2bdc49b46ca278e3756d583346183468c0a0f4"
+}

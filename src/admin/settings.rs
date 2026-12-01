@@ -1,14 +1,16 @@
 //! The app's settings page (admins only). One setting so far: the file root, the folder on the
-//! server that asset files and model thumbnails are found below.
+//! server that asset files and model thumbnails are found below. Also "Move a folder": after a
+//! folder is moved on the NAS, every path the app saves inside it follows, in one step.
 
 use askama::Template;
 use axum::{
     extract::{Query, State},
     response::{IntoResponse, Redirect, Response},
-    routing::get,
+    routing::{get, post},
     Form, Router,
 };
 use serde::Deserialize;
+use sqlx::PgConnection;
 use tower_sessions::Session;
 
 use crate::{
@@ -23,7 +25,9 @@ use crate::{
 const PATH: &str = "/admin/settings";
 
 pub fn routes() -> Router<AppState> {
-    Router::new().route(PATH, get(show).post(save))
+    Router::new()
+        .route(PATH, get(show).post(save))
+        .route(MOVE_PATH, post(move_folder))
 }
 
 #[derive(Template)]
@@ -38,6 +42,12 @@ struct SettingsPage {
     root_found: Option<bool>,
     notice: Option<&'static str>,
     error: Option<String>,
+    /// How many saved paths the last move changed.
+    moved: Option<u64>,
+    /// The move as typed, and why it was refused.
+    move_from: String,
+    move_to: String,
+    move_error: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -47,12 +57,22 @@ struct SettingsForm {
     file_root: String,
 }
 
+/// What the page shows besides the saved root.
+#[derive(Default)]
+struct Shown {
+    notice: Option<&'static str>,
+    error: Option<String>,
+    moved: Option<u64>,
+    move_from: String,
+    move_to: String,
+    move_error: Option<String>,
+}
+
 async fn page(
     state: &AppState,
     session: &Session,
     typed: Option<String>,
-    notice: Option<&'static str>,
-    error: Option<String>,
+    shown: Shown,
 ) -> Result<Response, AppError> {
     let mut conn = state.pool.acquire().await?;
     let saved = sqlx::query_scalar!("SELECT file_root FROM app_settings")
@@ -72,14 +92,19 @@ async fn page(
         saved_root: typed.unwrap_or_else(|| saved.unwrap_or_default()),
         env_root: files::env_root(),
         root_found,
-        notice,
-        error,
+        notice: shown.notice,
+        error: shown.error,
+        moved: shown.moved,
+        move_from: shown.move_from,
+        move_to: shown.move_to,
+        move_error: shown.move_error,
     })
 }
 
 #[derive(Deserialize)]
 struct Saved {
     saved: Option<String>,
+    moved: Option<u64>,
 }
 
 async fn show(
@@ -89,8 +114,12 @@ async fn show(
     Query(query): Query<Saved>,
 ) -> Result<Response, AppError> {
     signed_in.access.require_admin()?;
-    let notice = query.saved.is_some().then_some("Saved.");
-    page(&state, &session, None, notice, None).await
+    let shown = Shown {
+        notice: query.saved.is_some().then_some("Saved."),
+        moved: query.moved,
+        ..Shown::default()
+    };
+    page(&state, &session, None, shown).await
 }
 
 async fn save(
@@ -121,8 +150,176 @@ async fn save(
             )
         })
         .ok_or(AppError::Database(err))?;
-        return page(&state, &session, Some(form.file_root), None, Some(message)).await;
+        let shown = Shown {
+            error: Some(message),
+            ..Shown::default()
+        };
+        return page(&state, &session, Some(form.file_root), shown).await;
     }
     tx.commit().await?;
     Ok(Redirect::to(&format!("{PATH}?saved=1")).into_response())
+}
+
+const MOVE_PATH: &str = "/admin/settings/move-folder";
+
+#[derive(Deserialize)]
+struct MoveForm {
+    csrf_token: String,
+    #[serde(default)]
+    from: String,
+    #[serde(default)]
+    to: String,
+}
+
+/// After a folder was moved on the NAS: every saved path at or inside `from` (calendar, series,
+/// video and appointment folders, video projects, asset files, model thumbnails) now starts with
+/// `to` instead, in one audited transaction. The app moves no files itself, so the new folder
+/// must already be there.
+async fn move_folder(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    session: Session,
+    meta: RequestMeta,
+    Form(form): Form<MoveForm>,
+) -> Result<Response, AppError> {
+    let mut tx = write::begin(
+        &state.pool,
+        &signed_in,
+        &session,
+        &meta,
+        &form.csrf_token,
+        Need::Admin,
+    )
+    .await?;
+    let root = files::root(&mut tx).await?;
+    let root_path = root.as_ref().map(|r| r.path.as_str());
+    let tidy = |typed: &str| {
+        files::tidy(Some(typed.to_string()), root_path).map(|p| p.trim_end_matches('/').to_string())
+    };
+    let (from, to) = (tidy(&form.from), tidy(&form.to));
+    let refused = |message: &str| Shown {
+        move_from: form.from.clone(),
+        move_to: form.to.clone(),
+        move_error: Some(message.to_string()),
+        ..Shown::default()
+    };
+    let (Some(from), Some(to)) = (from, to) else {
+        drop(tx);
+        return page(&state, &session, None, refused("Give both folders.")).await;
+    };
+    let valid = sqlx::query_scalar!(
+        r#"SELECT is_relative_path($1) AND is_relative_path($2) AS "ok!""#,
+        from,
+        to
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if !valid || from == to {
+        drop(tx);
+        let message = if from == to {
+            "The two folders are the same."
+        } else {
+            "Give folders inside the file root, such as main-brand/old-series: no leading /, \
+             and no . or .. parts."
+        };
+        return page(&state, &session, None, refused(message)).await;
+    }
+    if let Some(root) = root_path {
+        let there = tokio::fs::metadata(std::path::Path::new(root).join(&to))
+            .await
+            .is_ok_and(|m| m.is_dir());
+        if !there {
+            drop(tx);
+            return page(
+                &state,
+                &session,
+                None,
+                refused("Move the folder on the NAS first: the new folder isn't there yet."),
+            )
+            .await;
+        }
+    }
+    let moved = match move_paths(&mut tx, &from, &to).await {
+        Ok(moved) => moved,
+        Err(err) => {
+            drop(tx);
+            let message = write::refusal_message(&err, |name| {
+                name.ends_with("_unique").then_some(
+                    "Something already uses a path in the new folder, so the move would make two \
+                     things share one. Nothing was changed.",
+                )
+            })
+            .ok_or(AppError::Database(err))?;
+            return page(&state, &session, None, refused(&message)).await;
+        }
+    };
+    tx.commit().await?;
+    Ok(Redirect::to(&format!("{PATH}?moved={moved}")).into_response())
+}
+
+/// Rewrites every saved path at or inside `from` to start with `to`. Returns how many changed.
+pub async fn move_paths(conn: &mut PgConnection, from: &str, to: &str) -> Result<u64, sqlx::Error> {
+    let mut moved = 0;
+    moved += sqlx::query!(
+        "UPDATE calendars SET folder_path = $2 || substr(folder_path, length($1) + 1)
+          WHERE folder_path = $1 OR starts_with(folder_path, $1 || '/')",
+        from,
+        to
+    )
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    moved += sqlx::query!(
+        "UPDATE series SET folder_path = $2 || substr(folder_path, length($1) + 1)
+          WHERE folder_path = $1 OR starts_with(folder_path, $1 || '/')",
+        from,
+        to
+    )
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    moved += sqlx::query!(
+        "UPDATE videos
+            SET folder_path = CASE WHEN folder_path = $1 OR starts_with(folder_path, $1 || '/')
+                                   THEN $2 || substr(folder_path, length($1) + 1)
+                                   ELSE folder_path END,
+                project_path = CASE WHEN starts_with(project_path, $1 || '/')
+                                    THEN $2 || substr(project_path, length($1) + 1)
+                                    ELSE project_path END
+          WHERE folder_path = $1 OR starts_with(folder_path, $1 || '/')
+             OR starts_with(project_path, $1 || '/')",
+        from,
+        to
+    )
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    moved += sqlx::query!(
+        "UPDATE appointments SET folder_path = $2 || substr(folder_path, length($1) + 1)
+          WHERE folder_path = $1 OR starts_with(folder_path, $1 || '/')",
+        from,
+        to
+    )
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    moved += sqlx::query!(
+        "UPDATE assets SET file_path = $2 || substr(file_path, length($1) + 1)
+          WHERE starts_with(file_path, $1 || '/')",
+        from,
+        to
+    )
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    moved += sqlx::query!(
+        "UPDATE equipment_models SET thumbnail_path = $2 || substr(thumbnail_path, length($1) + 1)
+          WHERE starts_with(thumbnail_path, $1 || '/')",
+        from,
+        to
+    )
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    Ok(moved)
 }

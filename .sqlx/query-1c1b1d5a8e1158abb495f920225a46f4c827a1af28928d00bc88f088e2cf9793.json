@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE found_file_folders SET folder = $2, kind_id = $3, auto_add = $4\n              WHERE pkid = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1c1b1d5a8e1158abb495f920225a46f4c827a1af28928d00bc88f088e2cf9793"
+}

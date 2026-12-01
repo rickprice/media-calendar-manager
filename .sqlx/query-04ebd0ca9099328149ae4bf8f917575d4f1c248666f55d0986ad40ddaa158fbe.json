@@ -1,0 +1,158 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.calendar_id, f.path, c.name AS calendar, f.size_bytes, f.video_id, f.kind_id,\n                  v.working_title AS \"video?\", k.label AS \"kind?\", f.asset_id,\n                  a.name AS \"asset_name?\",\n                  to_char(f.modified_at AT TIME ZONE $2, 'YYYY-MM-DD HH24:MI') AS \"modified!\",\n                  to_char(f.found_at AT TIME ZONE $2, 'YYYY-MM-DD HH24:MI') AS \"found!\",\n                  to_char(f.ignored_at AT TIME ZONE $2, 'YYYY-MM-DD HH24:MI') AS \"ignored\"\n             FROM found_files f\n             JOIN calendars c ON c.pkid = f.calendar_id\n             LEFT JOIN videos v ON v.pkid = f.video_id\n             LEFT JOIN asset_kinds k ON k.pkid = f.kind_id\n             LEFT JOIN assets a ON a.pkid = f.asset_id\n            WHERE f.pkid = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "calendar_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "found_files",
+            "name": "calendar_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_files",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "calendar",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "calendars",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "size_bytes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "found_files",
+            "name": "size_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "video_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "found_files",
+            "name": "video_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "kind_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "found_files",
+            "name": "kind_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "video?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "working_title"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "kind?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "asset_kinds",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "asset_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "found_files",
+            "name": "asset_id"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "asset_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "assets",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "modified!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "found!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "ignored",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "04ebd0ca9099328149ae4bf8f917575d4f1c248666f55d0986ad40ddaa158fbe"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE series SET folder_path = $2 || substr(folder_path, length($1) + 1)\n          WHERE folder_path = $1 OR starts_with(folder_path, $1 || '/')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8cab2d6df6418fcd21c5f171c2bda68a9dee000e6bf80f36ddd5f63d87bcb4d0"
+}

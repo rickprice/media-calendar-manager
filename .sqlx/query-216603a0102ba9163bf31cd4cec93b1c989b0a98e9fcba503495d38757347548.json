@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.name, k.code FROM assets a JOIN asset_kinds k ON k.pkid = a.kind_id\n            WHERE a.file_path IN ('main-brand/library/music/theme.wav', 'main-brand/inbox/mystery.mov')\n            ORDER BY a.name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "assets",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "code",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "asset_kinds",
+            "name": "code"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "216603a0102ba9163bf31cd4cec93b1c989b0a98e9fcba503495d38757347548"
+}
