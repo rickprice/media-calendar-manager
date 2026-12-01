@@ -260,7 +260,7 @@ work out each new file from where it sits:
 A shoot's cards are found as whole rolls, not clip by clip: the scanner reports "new roll
 `A-cam/A003` on Interview: Pastor Ann" and a person picks the clips worth adding as assets.
 
-**A person confirms every find.** Nothing becomes an asset on its own. The scanner fills a
+**A person confirms each find,** unless an admin has set its folder to add by itself (below). The scanner fills a
 list of found files, each with its guessed video and kind. From there a person either:
 
 - **matches** it to an asset the video is still waiting for (a planned Thumbnail, say), which
