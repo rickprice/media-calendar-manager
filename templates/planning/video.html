@@ -168,6 +168,31 @@
     <p><a href="/video-kits/new">Add a kit list</a></p>
 </article>
 
+<article>
+    <h2>Kdenlive project</h2>
+    {% if let Some(project) = project %}
+    <p><strong>Project:</strong> {{ project.path }}</p>
+    {% if let Some(copy) = project.copy %}
+    <input type="text" readonly value="{{ copy }}" aria-label="Full project path to copy">
+    {% endif %}
+    <small>Open it in Kdenlive straight from the NAS (copy the path), so the project, its proxies
+        and your edits all stay there.</small>
+    {% else %}
+    <p>No project yet.</p>
+    {% endif %}
+    {% if can_step %}
+    <form method="post" action="{{ path }}/{{ id }}/starter-project">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="secondary">Make starter project</button>
+        <small>Writes a new Kdenlive project into this video's folder, from the rundown: each
+            segment end to end with a guide, its assets on their tracks (A-roll V1, B-roll and
+            graphics V2, voice-over A2, music A3, effects A4) or in the bin, and a placeholder
+            where nothing is placed yet. It also makes the episode's folders. Nothing is ever
+            overwritten: a second one is saved as _v02.</small>
+    </form>
+    {% endif %}
+</article>
+
 {% if can_step %}
 <article>
     <h2>Move this and every later episode</h2>

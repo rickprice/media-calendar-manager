@@ -10,12 +10,16 @@ members = [".", "crates/workflow", "crates/kdenlive"]
 [dependencies]
 # Versioned workflows: kinds, states, stages, steps and subtypes (stage 3)
 workflow = { path = "crates/workflow" }
+# Kdenlive starter projects from a video's rundown
+kdenlive = { path = "crates/kdenlive" }
 
 # Web & Async Runtime
 axum = "0.8"
 axum-server = { version = "0.9", features = ["tls-rustls-ring"] }
 tokio = { version = "1", features = ["full"] }
 tower = { version = "0.5", features = ["util"] }
+# Picks a file's type from its name, to know what can be previewed
+mime_guess = "2"
 tower-http = { version = "0.7", features = ["trace", "fs", "compression-gzip", "compression-br"] }
 
 # Database (PostgreSQL)

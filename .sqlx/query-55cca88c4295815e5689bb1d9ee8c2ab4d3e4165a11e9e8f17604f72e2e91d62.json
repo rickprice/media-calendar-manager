@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO segments (calendar_id, video_id, position, kind_id, title, planned_seconds,\n                               workflow_id, state_id)\n         SELECT v.calendar_id, v.pkid, $2, (SELECT pkid FROM segment_kinds WHERE code = 'main'),\n                $3, $4, w.pkid, u.state_id\n           FROM videos v, workflows w\n           JOIN workflow_state_usage u ON u.workflow_id = w.pkid AND u.is_initial\n          WHERE v.pkid = $1 AND w.kind = 'segment' AND w.is_default\n         RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "segments",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "55cca88c4295815e5689bb1d9ee8c2ab4d3e4165a11e9e8f17604f72e2e91d62"
+}

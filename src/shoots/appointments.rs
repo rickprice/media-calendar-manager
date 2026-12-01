@@ -590,7 +590,7 @@ impl Resource for Appointments {
         )
         .fetch_one(&mut *conn)
         .await?;
-        let folder = folders::view(&mut conn, ctx.signed_in.user.pkid, folder_path).await?;
+        let folder = folders::view(&mut conn, folder_path).await?;
         render(AppointmentPage {
             title: ctx.record.title,
             path: Self::PATH,

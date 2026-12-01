@@ -192,30 +192,12 @@ async fn an_asset_file_opens_through_the_app_for_people_who_can_see_it(pool: PgP
     assert!(page.body.contains(&format!("/assets/{asset}/file")));
     assert!(page.body.contains(&full), "{}", page.body);
 
-    // Open sends the file; audio shows in the browser.
+    // The page plays it in place; the file streams to the browser.
+    assert!(page.body.contains("<audio"), "{}", page.body);
     let page = browser.get(&format!("/assets/{asset}/file")).await;
     assert_eq!(page.status, StatusCode::OK);
     assert_eq!(page.bytes, b"RIFF-intro");
     assert!(page.content_type.unwrap().starts_with("audio/"));
-
-    // With their own folder set, the path to copy starts there.
-    let page = submit(
-        &mut browser,
-        "/account/file-folder",
-        "/account/file-folder",
-        &[("folder", "Z:\\Media")],
-    )
-    .await;
-    assert_eq!(
-        page.location.as_deref(),
-        Some("/account/file-folder?saved=1")
-    );
-    let page = browser.get(&format!("/assets/{asset}")).await;
-    assert!(
-        page.body.contains("Z:\\Media\\Music\\intro.wav"),
-        "{}",
-        page.body
-    );
 
     // Another calendar's asset file isn't theirs to open.
     let page = browser.get(&format!("/assets/{theirs}/file")).await;
@@ -236,7 +218,8 @@ async fn an_asset_file_opens_through_the_app_for_people_who_can_see_it(pool: PgP
     assert_eq!(page.status, StatusCode::NOT_FOUND);
     assert!(!page.body.contains("secret"));
 
-    // A web page on the share downloads instead of running as part of the site.
+    // A web page on the share is never sent: a browser can't preview it safely, and anything
+    // that isn't previewed stays on the NAS.
     let mut tx = audit_tx(&pool).await;
     sqlx::query!(
         "UPDATE assets SET file_path = 'page.html' WHERE pkid = $1",
@@ -247,11 +230,11 @@ async fn an_asset_file_opens_through_the_app_for_people_who_can_see_it(pool: PgP
     .unwrap();
     tx.commit().await.unwrap();
     let page = browser.get(&format!("/assets/{asset}/file")).await;
-    assert_eq!(page.status, StatusCode::OK);
-    assert_eq!(
-        page.content_type.as_deref(),
-        Some("application/octet-stream")
-    );
+    assert_eq!(page.status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    assert!(page.body.contains("Open it from the NAS"), "{}", page.body);
+    assert!(!page.body.contains("<script>"));
+    let page = browser.get(&format!("/assets/{asset}")).await;
+    assert!(page.body.contains("preview this kind of file"), "{}", page.body);
 
     std::fs::remove_dir_all(&base).unwrap();
 }

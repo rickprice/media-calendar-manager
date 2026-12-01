@@ -1,16 +1,16 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT local_file_root FROM users WHERE pkid = $1",
+  "query": "SELECT project_path FROM videos WHERE pkid = $1",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "local_file_root",
+        "name": "project_path",
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "users",
-            "name": "local_file_root"
+            "table": "videos",
+            "name": "project_path"
           }
         }
       }
@@ -24,5 +24,5 @@
       true
     ]
   },
-  "hash": "a362945fcb829ed5592e8a13f9326b59254276f79d0061f2530fe5a41f30966d"
+  "hash": "0b2d033a66ed111e8b7ec9393d93c2bd4ff456e29750cc6f2cb82e3bd194842f"
 }

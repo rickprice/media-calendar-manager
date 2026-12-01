@@ -353,7 +353,6 @@ pub async fn build_router(pool: sqlx::PgPool, secure_cookies: bool) -> Result<Ro
         .merge(shoots::router())
         .merge(gear::router())
         .merge(library::router())
-        .merge(files::routes())
         .route("/", get(root))
         .with_state(state)
         .layer(auth_layer)

@@ -154,25 +154,24 @@ pub fn is_folder_constraint(constraint: &str) -> bool {
     constraint.ends_with("_folder_path_ok") || constraint.ends_with("_folder_path_unique")
 }
 
-/// A folder shown on a page: the saved path, and the full path on the viewer's own computer to
-/// copy (none when no file root is known).
+/// A folder shown on a page: the saved path, and its full path under the file root to copy
+/// (none when no file root is known).
 pub struct View {
     pub path: String,
     pub copy: Option<String>,
 }
 
-/// The view of `path` for person `user_id`.
+/// The view of `path`.
 pub async fn view(
     conn: &mut PgConnection,
-    user_id: Uuid,
     path: Option<String>,
 ) -> Result<Option<View>, sqlx::Error> {
     let Some(path) = path else {
         return Ok(None);
     };
-    let copy = files::local_root(conn, user_id)
+    let copy = files::root(conn)
         .await?
-        .map(|root| files::local_path(&root, &path));
+        .map(|root| files::full_path(&root.path, &path));
     Ok(Some(View { path, copy }))
 }
 

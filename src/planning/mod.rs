@@ -17,6 +17,7 @@ pub mod problems;
 pub mod publications;
 pub mod segments;
 pub mod series;
+pub mod starter;
 pub mod steps;
 pub mod video_kits;
 pub mod videos;

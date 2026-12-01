@@ -43,7 +43,12 @@ pub const KIND: workflow::Kind = workflow::Kind("video");
 const SCREEN: Screen = Screen::Videos;
 
 pub fn routes() -> Router<AppState> {
-    Router::new().route(&format!("{}/{{id}}/step", Videos::PATH), post(step))
+    Router::new()
+        .route(&format!("{}/{{id}}/step", Videos::PATH), post(step))
+        .route(
+            &format!("{}/{{id}}/starter-project", Videos::PATH),
+            post(super::starter::make),
+        )
 }
 
 static COLUMNS: [Column; 12] = [
@@ -321,6 +326,8 @@ struct VideoPage {
     can_save_template: bool,
     /// Its folder on the NAS, with the path to copy.
     folder: Option<folders::View>,
+    /// Its Kdenlive project, with the path to copy.
+    project: Option<folders::View>,
 }
 
 impl Resource for Videos {
@@ -556,7 +563,8 @@ impl Resource for Videos {
                       to_char(v.release_local, $3) AS "release_clock!",
                       to_char(v.release_at AT TIME ZONE $2, $3) AS "release_yours!",
                       to_char(v.finish_at AT TIME ZONE $2, $3) AS "finish_yours!",
-                      (SELECT folder_path FROM videos WHERE pkid = $1) AS folder_path
+                      (SELECT folder_path FROM videos WHERE pkid = $1) AS folder_path,
+                      (SELECT project_path FROM videos WHERE pkid = $1) AS project_path
                  FROM planned_videos v
                  JOIN series s ON s.pkid = v.series_id
                  JOIN calendars c ON c.pkid = v.calendar_id
@@ -785,7 +793,8 @@ impl Resource for Videos {
             },
         )
         .await?;
-        let folder = folders::view(&mut conn, ctx.signed_in.user.pkid, v.folder_path).await?;
+        let folder = folders::view(&mut conn, v.folder_path).await?;
+        let project = folders::view(&mut conn, v.project_path).await?;
         render(VideoPage {
             title: ctx.record.title,
             path: Self::PATH,
@@ -814,6 +823,7 @@ impl Resource for Videos {
             kits,
             can_save_template: access.allows(Screen::Templates, Permission::Insert, scope),
             folder,
+            project,
         })
     }
 }

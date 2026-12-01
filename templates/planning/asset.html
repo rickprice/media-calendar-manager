@@ -15,15 +15,25 @@
     <p>{{ calendar }}'s asset library</p>
     {% if let Some(file_path) = file_path %}
     <p><strong>File:</strong> {{ file_path }}</p>
-    <div role="group">
-        <a href="{{ path }}/{{ id }}/file" target="_blank" rel="noopener" role="button">Open</a>
-        {% if let Some(copy_path) = copy_path %}
-        <input type="text" readonly value="{{ copy_path }}" aria-label="Full path to copy">
-        {% endif %}
-    </div>
-    <small>Open shows it in the browser, or downloads a copy for your own app. To work on the file
-        itself, copy the path into your app or file manager. <a href="/account/file-folder">Where is
-        the share on my computer?</a></small>
+    {% match preview %}
+    {% when Some(kind) %}
+    {% if kind == &"image" %}
+    <a href="{{ path }}/{{ id }}/file" target="_blank" rel="noopener"><img src="{{ path }}/{{ id }}/file" alt="{{ title }}" loading="lazy"></a>
+    {% else if kind == &"video" %}
+    <video src="{{ path }}/{{ id }}/file" controls playsinline preload="metadata"></video>
+    {% else if kind == &"audio" %}
+    <audio src="{{ path }}/{{ id }}/file" controls preload="metadata"></audio>
+    {% else %}
+    <p><a href="{{ path }}/{{ id }}/file" target="_blank" rel="noopener" role="button">Preview</a></p>
+    {% endif %}
+    {% when None %}
+    <p>A browser can't preview this kind of file; open it from the NAS.</p>
+    {% endmatch %}
+    {% if let Some(copy_path) = copy_path %}
+    <input type="text" readonly value="{{ copy_path }}" aria-label="Full path to copy">
+    {% endif %}
+    <small>The preview streams from the NAS and keeps nothing on your device. To work on the file,
+        copy the path into your app or file manager.</small>
     {% else if let Some(folder) = folder %}
     <p><strong>No file yet.</strong> Suggested folder: {{ folder.path }}</p>
     {% if let Some(copy) = folder.copy %}

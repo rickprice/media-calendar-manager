@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT sa.segment_id, a.name, k.code AS kind, a.file_path AS \"file_path!\"\n             FROM segment_assets sa\n             JOIN segments g ON g.pkid = sa.segment_id AND g.archived_at IS NULL\n             JOIN assets a ON a.pkid = sa.asset_id AND a.archived_at IS NULL\n             JOIN asset_kinds k ON k.pkid = a.kind_id\n            WHERE g.video_id = $1 AND sa.archived_at IS NULL AND a.file_path IS NOT NULL\n            ORDER BY k.sort_order, lower(a.name)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "segment_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "segment_assets",
+            "name": "segment_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "assets",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "asset_kinds",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "file_path!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "assets",
+            "name": "file_path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "6a145accb0494075aea8731e425bab6ed78e2c80fdbcefa674ffe9629f12c9e4"
+}
