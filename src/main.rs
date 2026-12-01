@@ -2,7 +2,12 @@ use std::{net::SocketAddr, process::ExitCode};
 
 use axum_server::tls_rustls::RustlsConfig;
 use media_calendar_manager::{bootstrap::bootstrap_admin, build_router};
-use sqlx::{postgres::PgPoolOptions, PgPool};
+use std::str::FromStr;
+
+use sqlx::{
+    postgres::{PgConnectOptions, PgPoolOptions},
+    PgPool,
+};
 
 const USAGE: &str = "usage: media-calendar-manager [bootstrap-admin]
 
@@ -35,9 +40,13 @@ async fn main() -> ExitCode {
 
 async fn connect() -> Result<PgPool, Box<dyn std::error::Error>> {
     let database_url = std::env::var("DATABASE_URL").map_err(|_| "DATABASE_URL must be set")?;
+    // JIT compiling is for long reports. Every query here is a page load, and compiling the
+    // release-time views' expressions took longer than running them (0.5 s on the problems
+    // report), so it is off for the app's connections.
+    let options = PgConnectOptions::from_str(&database_url)?.options([("jit", "off")]);
     let pool = PgPoolOptions::new()
         .max_connections(5)
-        .connect(&database_url)
+        .connect_with(options)
         .await?;
     sqlx::migrate!().run(&pool).await?;
     Ok(pool)
