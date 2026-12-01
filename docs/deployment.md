@@ -144,11 +144,11 @@ ways to give them one:
   `sqlx migrate run` first, so its schema matches the code.
 - **The offline cache** in `.sqlx/` (committed in this repo): build with `SQLX_OFFLINE=true` and no
   database at all. This is what a Nix derivation (`rustPlatform.buildRustPackage`) needs, since
-  Nix builds can't reach a database. Whoever changes a query refreshes the cache before
-  committing:
+  Nix builds can't reach a database. Whoever changes a query or a migration refreshes the cache
+  in the same commit (CI fails a pull request whose `.sqlx/` is stale; see the README):
 
   ```sh
-  cargo install sqlx-cli --no-default-features --features postgres,rustls,sqlx-toml
+  cargo install sqlx-cli --version 0.9.1 --locked --no-default-features --features postgres,rustls,sqlx-toml
   cargo sqlx prepare --workspace -- --all-targets     # rewrites .sqlx/ from your dev database
   cargo sqlx prepare --workspace --check -- --all-targets   # fails if .sqlx/ is out of date
   ```

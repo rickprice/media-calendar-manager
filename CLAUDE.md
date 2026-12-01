@@ -11,6 +11,11 @@
 ## Coding & Workflow Guardrails
 1. **Fast Verification:** Always run `cargo check` while iterating on code. Only run `cargo build` or `cargo run` when testing the running server.
 2. **Database Migrations:** All schema changes must go into `migrations/` as numbered `.sql` files (e.g., `0001_create_users.sql`). Run `sqlx migrate run` before compiling so `sqlx` compile-time macros verify against the live schema.
+   **Offline query data:** `.sqlx/` lets anyone build with no database (`SQLX_OFFLINE=true`, the Nix build).
+   Any change to a query macro or a migration must refresh it in the same PR with
+   `cargo sqlx prepare --workspace -- --all-targets` (against a freshly migrated database) and commit
+   the result; `cargo sqlx prepare --workspace --check -- --all-targets` must pass before pushing.
+   CI (`.github/workflows/sqlx-offline.yml`) fails the PR otherwise.
 3. **Error Handling:** Use a single `AppError` enum in `src/error.rs` implementing `axum::response::IntoResponse`. Avoid `.unwrap()` or `.expect()` inside route handlers.
 4. **Multiuser Security:** Content belongs to the company, not a user. Every query for
    content MUST (a) check the `AuthSession` user's employment covers now(), and (b) require the needed
