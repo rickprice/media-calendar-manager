@@ -79,7 +79,7 @@ These are the terms the app will use in its screens and its code. The last colum
 | Thumbnail | The still image shown before someone clicks. | `assets.kind = thumbnail` |
 | Captions / subtitles | Timed text of the dialogue (captions) or a translation (subtitles), usually an .srt file. | `assets.kind = captions` |
 | Rights / license | Permission to use an asset you did not create, with its terms and expiry. | License columns on `assets` (guess, Q5) |
-| File root | The folder on the server where the company's media share is mounted. An asset's file and an equipment model's thumbnail are stored as paths inside it, so moving the share changes one setting. Set by `FILE_ROOT` or by an admin; each person can say where the share is on their own computer. | `app_settings.file_root`, `assets.file_path`, `equipment_models.thumbnail_path`, `users.local_file_root` |
+| File root | The folder on the server where the company's media share is mounted. An asset's file and an equipment model's thumbnail are stored as paths inside it, so moving the share changes one setting. Set by `FILE_ROOT` or by an admin; each person can say where the share is on their own computer. The app also writes there (new episode and shoot folders, Kdenlive starter projects) but never deletes, moves or overwrites a file. | `app_settings.file_root`, `assets.file_path`, `equipment_models.thumbnail_path`, `users.local_file_root` |
 
 ### Production stages
 
@@ -545,7 +545,7 @@ INSERT INTO segment_kinds (code, label, sort_order) VALUES
     ('end_screen', 'End screen', 70), ('other', 'Other', 90);
 INSERT INTO asset_kinds (code, label, sort_order) VALUES
     ('a_roll', 'A-roll', 10), ('b_roll', 'B-roll', 20), ('stock', 'Stock footage', 30),
-    ('graphic', 'Graphic', 40), ('lower_third', 'Lower third', 50), ('music', 'Music', 60),
+    ('graphic', 'Graphic', 40), ('photo', 'Photo', 45), ('lower_third', 'Lower third', 50), ('music', 'Music', 60),
     ('sfx', 'Sound effects', 70), ('voiceover', 'Voice-over', 80), ('thumbnail', 'Thumbnail', 90),
     ('captions', 'Captions', 100), ('other', 'Other', 190);
 INSERT INTO visibilities (code, label, sort_order) VALUES
