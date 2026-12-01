@@ -15,9 +15,10 @@ Status: a proposal. Nothing in the app creates or enforces these folders yet; se
 2. **Each file lives at the level of the widest thing that uses it.** Used by one episode: in
    the episode. By every episode of one series: in the series' `_package`. By several
    series: in the calendar's `library`. By several calendars: in `_company`.
-3. **What the camera recorded stays as it came off the card.** Camera originals go in
-   `shoots`, sorted by shoot date, and are never renamed, edited or moved. Edits point at
-   them; they don't copy them.
+3. **What the camera recorded stays as it came off the card.** Camera originals go in a
+   `shoots` folder, one folder per shoot, and are never renamed, edited or moved. Edits point
+   at them; they don't copy them. A shoot for one episode goes in that episode's `shoots`; a
+   shoot meant for several videos goes in the calendar's `shoots` (rule 2 again).
 4. **A name is set once and never changes.** A folder is named when it is made. Renaming a
    video or moving its release date in the app does not move its folder, because paths saved
    in the app (assets, projects) would break.
@@ -48,7 +49,7 @@ media-calendar-manager/                      the file root (FILE_ROOT)
     │   ├── music/
     │   ├── sfx/
     │   └── other/
-    ├── shoots/                              camera originals, by year and shoot
+    ├── shoots/                              shoots that feed several videos, by year
     │   └── 2026/
     │       └── 2026-12-05_interview-pastor-ann/
     │           ├── A-cam/
@@ -71,6 +72,9 @@ media-calendar-manager/                      the file root (FILE_ROOT)
         │   ├── graphics/                    lower-third and thumbnail templates
         │   └── project/                     the series' starter Kdenlive project
         ├── E012_advent-hope/                one folder per episode
+        │   ├── shoots/                      shoots for this episode only
+        │   │   └── 2026-12-03_sermon-studio-a/
+        │   │       └── A-cam/A001/          same layout as the calendar's shoots
         │   ├── project/
         │   │   ├── sunday-service_E012.kdenlive
         │   │   ├── sunday-service_E012_starter.yaml
@@ -98,7 +102,8 @@ media-calendar-manager/                      the file root (FILE_ROOT)
 
 | You have | It goes in | Why there |
 | --- | --- | --- |
-| Cards from a shoot | `<calendar>/shoots/<year>/<date>_<shoot>/<cam>/<roll>/` | Footage is the raw material for many videos; a shoot is a fixed date and place. |
+| Cards from a shoot for one episode | `<episode>/shoots/<date>_<shoot>/<cam>/<roll>/` | Only this episode uses it, so it sits beside the edit. |
+| Cards from a shoot for several videos (B-roll day, a conference, an interview cut into a series) | `<calendar>/shoots/<year>/<date>_<shoot>/<cam>/<roll>/` | Several videos draw on it, so no one episode owns it. |
 | A clip a guest emailed, a phone video | `<calendar>/inbox/`, then filed | Somewhere to land before anyone decides what it is. |
 | Music, sound effects, stock, logos used by several series | `<calendar>/library/<kind>/` | The calendar's asset library, like the app's. |
 | The series' open, theme, lower-third template | `<calendar>/<series>/_package/` | Every episode of the series uses it, no other series does. |
@@ -113,7 +118,19 @@ media-calendar-manager/                      the file root (FILE_ROOT)
 | Equipment model pictures | `_company/gear/` | Gear is company-wide in the app. |
 | Kdenlive templates, LUTs, fonts | `_company/templates/`, `_company/fonts/` | Used by every calendar. |
 
-When an asset made for one episode later gets reused, leave it where it is: the app keeps
+**Which `shoots` folder?** Decide when the shoot is planned: if it is booked for one episode
+and nothing else, use that episode's `shoots`; if it is meant for more than one video, or you
+aren't sure, use the calendar's. Inside, both look the same: `<date>_<shoot>/<cam>/<roll>/`
+(the episode's has no year folder, since an episode has only a few shoots).
+
+**When a one-episode shoot later feeds another video**, leave the footage where it is. The
+second video's assets simply point into the first episode's `shoots` folder; the app shows
+the path, so nobody has to guess. Don't copy it (two copies drift apart and double the space)
+and don't move it (the first episode's project and assets would lose their files). Move it to
+the calendar's `shoots` only if you also update every path that points at it, which is what
+the "move a folder" change below would do in one step.
+
+The same goes for any other file: when an asset made for one episode later gets reused, leave it where it is: the app keeps
 its path, and moving it would break that link. Move it to the library only if you also update
 the asset's path in the app.
 
@@ -140,7 +157,7 @@ Each kind of folder gets its name from the app:
 | Series | the series' title | `sunday-service` |
 | Episode with a number | `E` + number to 3 digits + working title | `E012_advent-hope` |
 | Episode without a number | planned release date + working title | `2026-12-24_christmas-eve` |
-| Shoot | the appointment's date + name, under its year | `2026/2026-12-05_interview-pastor-ann` |
+| Shoot | the appointment's date + name (under its year in the calendar's `shoots`) | `2026-12-05_interview-pastor-ann` |
 | Channel exports | the channel's name | `youtube-main` |
 | Camera / roll | camera letter + `-cam`, then letter + 3-digit roll, in the order the cards were shot | `A-cam/A001`, `sound/S001` |
 
@@ -171,7 +188,7 @@ Renaming them breaks the camera's own metadata and the link back to camera repor
    checksums (`rsync --checksum`, Shotput Pro, Hedge or similar). Save its log in `reports/`.
 3. One card, one roll number, never reused. A second camera gets the next letter.
 4. Add the clips the edit will use as assets in the app, with their path below the file
-   root. The asset's path points into `shoots/`; nothing is copied into the episode.
+   root. The asset's path points into whichever `shoots/` holds the card; nothing is copied.
 
 ## How the app derives paths
 
@@ -181,7 +198,8 @@ Everything the app stores is a path below the file root, so for the example abov
 | --- | --- |
 | The episode's folder | `main-brand/sunday-service/E012_advent-hope` |
 | Its Kdenlive project | `main-brand/sunday-service/E012_advent-hope/project/sunday-service_E012.kdenlive` |
-| A clip from the shoot (asset) | `main-brand/shoots/2026/2026-12-05_interview-pastor-ann/A-cam/A001/C0003.MP4` |
+| A clip from a shared shoot (asset) | `main-brand/shoots/2026/2026-12-05_interview-pastor-ann/A-cam/A001/C0003.MP4` |
+| A clip from the episode's own shoot (asset) | `main-brand/sunday-service/E012_advent-hope/shoots/2026-12-03_sermon-studio-a/A-cam/A001/C0001.MP4` |
 | The series' theme (asset) | `main-brand/sunday-service/_package/music/sunday-service_theme.wav` |
 | An equipment model's thumbnail | `_company/gear/sony-fx3.jpg` |
 
@@ -215,7 +233,7 @@ When the NAS fills up, these are safe to delete once an episode is live, in this
 2. `exports/review/`.
 3. Older versions in `exports/`, keeping the highest `_v` in each folder.
 
-Never delete `shoots/`, `exports/master/` or `paperwork/` without a decision to: they are the
+Never delete any `shoots/`, `exports/master/` or `paperwork/` without a decision to: they are the
 company's originals, the finished programme, and its legal proof.
 
 To move a finished calendar or series to slower storage, move the whole folder, then change
@@ -236,7 +254,7 @@ Then for each series, and each episode in it:
 
 ```sh
 mkdir -p main-brand/sunday-service/_package/{open,close,music,graphics,project}
-mkdir -p main-brand/sunday-service/E012_advent-hope/{project/cache,media/{footage,graphics,audio},captions,thumbnails,exports/{review,master}}
+mkdir -p main-brand/sunday-service/E012_advent-hope/{shoots,project/cache,media/{footage,graphics,audio},captions,thumbnails,exports/{review,master}}
 ```
 
 ## Proposed app changes
@@ -245,7 +263,8 @@ None of these are built. Each is a separate piece of work, in rough order of val
 
 1. **A saved folder on videos and appointments.** `videos.folder_path` and
    `appointments.folder_path`: relative paths checked by `is_relative_path`, set when the
-   row is made from the names above, shown with the Open link and copyable path, editable by
+   row is made from the names above (a shoot's suggested folder is in its episode, with a
+   choice of the calendar's `shoots` for one meant for several videos), shown with the Open link and copyable path, editable by
    anyone who may modify the video. Unique among all rows, archived ones included, so two
    episodes never share a folder.
 2. **Suggest asset paths.** When an asset is added to a video, start its path in that
