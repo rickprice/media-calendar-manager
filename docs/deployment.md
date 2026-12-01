@@ -124,6 +124,13 @@ ways to give them one:
 
 ## First install
 
+Every migration must run as the app's own service account (the role `DATABASE_URL` names),
+never as `postgres`. A function a migration later needs to `CREATE OR REPLACE` stays owned by
+whoever first created it; if that was `postgres` (a stray manual `psql` or `sqlx migrate run`
+as the superuser), the app's own role can't replace it and that migration fails the next time
+it runs. Starting the service is always safe, since it already runs as that role — this only
+bites if someone runs the first migration by hand as `postgres` instead.
+
 1. Deploy the config above (`nixos-rebuild switch`), copy the binary to
    `/opt/media-calendar-manager/`, and start the service. The migrations run on start.
 2. Give the first admin a password, once:
