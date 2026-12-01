@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT g.pkid, g.title, k.label AS kind, g.planned_seconds\n             FROM segments g JOIN segment_kinds k ON k.pkid = g.kind_id\n            WHERE g.video_id = $1 AND g.archived_at IS NULL\n            ORDER BY g.position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "segments",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "segments",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "segment_kinds",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "planned_seconds",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "segments",
+            "name": "planned_seconds"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "cb6729d0368f953522efc99c56ddacd673a2a5774097dab987c4160781a2e5cc"
+}

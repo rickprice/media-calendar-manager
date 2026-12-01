@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.name, k.code AS kind, a.file_path AS \"file_path!\"\n             FROM video_assets va\n             JOIN assets a ON a.pkid = va.asset_id AND a.archived_at IS NULL\n             JOIN asset_kinds k ON k.pkid = a.kind_id\n            WHERE va.video_id = $1 AND va.archived_at IS NULL AND a.file_path IS NOT NULL\n            ORDER BY k.sort_order, lower(a.name)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "assets",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "asset_kinds",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "file_path!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "assets",
+            "name": "file_path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "790ecc9ee0f418ce0d96d3ebfc94a7e989ed4df4d339c1cbe8f53e137dda1a5e"
+}

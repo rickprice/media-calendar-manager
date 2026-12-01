@@ -657,6 +657,9 @@ fn notice_for(code: Option<&str>) -> Option<&'static str> {
         "view_saved" => Some("View saved."),
         "view_archived" => Some("View removed."),
         "taken" => Some("You already have a view with that name here; pick another."),
+        "starter_made" => Some(
+            "Starter project written in the video's project folder, with the episode's folders.",
+        ),
         _ => None,
     }
 }

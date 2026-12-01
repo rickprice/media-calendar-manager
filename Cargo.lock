@@ -1430,6 +1430,7 @@ dependencies = [
  "dotenvy",
  "form_urlencoded",
  "http-body-util",
+ "kdenlive",
  "password-auth",
  "pulldown-cmark",
  "rand 0.9.5",

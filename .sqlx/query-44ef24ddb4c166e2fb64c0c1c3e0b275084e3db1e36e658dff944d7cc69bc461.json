@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE assets SET file_path = 'main-brand/library/music/theme.wav' WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "44ef24ddb4c166e2fb64c0c1c3e0b275084e3db1e36e658dff944d7cc69bc461"
+}

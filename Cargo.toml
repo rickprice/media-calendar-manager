@@ -10,6 +10,8 @@ members = [".", "crates/workflow", "crates/kdenlive"]
 [dependencies]
 # Versioned workflows: kinds, states, stages, steps and subtypes (stage 3)
 workflow = { path = "crates/workflow" }
+# Kdenlive starter projects from a video's rundown
+kdenlive = { path = "crates/kdenlive" }
 
 # Web & Async Runtime
 axum = "0.8"

@@ -27,11 +27,14 @@ The app both reads and writes there:
 
 - It **reads** files to send them to people who may see them (asset files, equipment
   thumbnails).
-- It **writes** new things into the file root: folders for new episodes and shoots, and new
-  Kdenlive starter projects made from a video's rundown. (These arrive with the features
-  listed under "Proposed app changes" in nas-layout.md.)
+- It **writes** new things into the file root: an episode's folders and a new Kdenlive
+  starter project made from a video's rundown ("Make starter project" on a video).
 - It **never deletes, moves or overwrites** a file. A starter project is written under a new
   name if one is already there, so an editor's work is never replaced.
+
+Install `ffprobe` (part of FFmpeg; on NixOS, `pkgs.ffmpeg` in the service's `path`) so
+starter projects know each clip's length; without it, clips run for their segment's planned
+length.
 
 So the account the app runs as needs write access to the file root, and what it creates
 should be editable by the people who edit: give the share a group the editors and the app
@@ -83,6 +86,7 @@ disk does not survive the disk.
 ### The app as a service
 
 ```nix
+{ pkgs, ... }:
 {
   users.users.media_calendar = { isSystemUser = true; group = "media_calendar"; };
   users.groups.media_calendar = { };
@@ -92,6 +96,7 @@ disk does not survive the disk.
     after = [ "network.target" "postgresql.service" ];
     requires = [ "postgresql.service" ];
     wantedBy = [ "multi-user.target" ];
+    path = [ pkgs.ffmpeg ];                 # ffprobe, to measure clips for starter projects
     environment = {
       DATABASE_URL = "postgres:///media_calendar?host=/run/postgresql";
       FILE_ROOT = "/mnt/media/media-calendar-manager";   # omit if not using the media share

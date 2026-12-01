@@ -9,9 +9,9 @@ The app writes into this folder as well as reading it: it will create the folder
 episodes and shoots and write new Kdenlive starter projects, but never delete, move or
 overwrite a file. See [deployment.md](deployment.md) for mounting it read-write.
 
-Status: the app names and saves folders for calendars, series, videos and appointments, and
-suggests where an asset's file goes (items 1 and 2 under
-[Proposed app changes](#proposed-app-changes)). It does not create folders on the NAS yet.
+Status: the app names and saves folders for calendars, series, videos and appointments,
+suggests where an asset's file goes, and writes a starter Kdenlive project (with the episode's
+folders) for a video (items 1 to 4 under [Proposed app changes](#proposed-app-changes)).
 
 ## The idea in four rules
 
@@ -221,13 +221,26 @@ shoot is made, **save** it, and **never change it on its own**. It always reads 
 path, not one worked out again from today's names. So renaming a video, moving its date, or
 moving it to another series leaves its files where they are and every link still works.
 
-**Kdenlive starter projects.** For an episode, `kdenlive-starter` is given:
+**Kdenlive starter projects.** "Make starter project" on a video's page (needs Videos
+modify) writes `<episode>/project/<series>_<episode>.kdenlive`, or `…_v02.kdenlive` and on if
+that name is taken, and makes the episode's folders. It never overwrites a file. The project
+holds:
 
-- `media_root`: the file root, so every asset path from the app works as it is;
-- the segments in running order, with their assets as clips;
-- output: `<episode>/project/<series>_<episode>.kdenlive`;
-- `project_folder`: `<episode>/project/cache`, so proxies land beside the project, where
-  every editor finds them.
+- the segments in running order, each with a guide, at its planned length (a one-minute
+  placeholder when it has neither a length nor anything placed);
+- each segment's assets that have a file, placed by kind: A-roll on V1 (its sound on A1),
+  B-roll, stock, graphics, lower thirds and photos on V2, voice-over on A2, music on A3,
+  sound effects on A4. One per track per segment; the rest, thumbnails, captions and anything
+  whose length can't be known go in the bin, in the segment's folder. Video-wide assets go
+  in a "Video" bin folder;
+- clip paths as the person who made it sees the share (their "where is the share on my
+  computer" setting, else the server's path), so it opens on their computer as it is. Others
+  who mount the share elsewhere get Kdenlive's "find missing clips" prompt;
+- `<episode>/project/cache` as Kdenlive's project folder, for proxies.
+
+Files are measured on the server with `ffprobe` when it is installed; without it, a placed
+clip runs for its segment's planned length. The path is saved on the video
+(`videos.project_path`), whose page offers it to download or copy.
 
 A series' `_package/project/` can hold its own starter project for editors who'd rather begin
 from a hand-made one.
@@ -348,11 +361,11 @@ None of these are built. Each is a separate piece of work, in rough order of val
    folder its file would go in: the episode's when exactly one video uses it, else the
    calendar's `library/<kind>/`. A file typed as a bare name (`intro.wav`) is saved in that
    folder.
-3. **One Kdenlive project per video.** The generator makes one project per episode, but the
+3. **One Kdenlive project per video** (built, migration 0018). The generator makes one project per episode, but the
    app links a project per segment (`segments.project_url`). A `videos.project_path`, filled
    from the folder above, fits how the starter is used; segments can keep theirs for anyone
    editing a segment on its own.
-4. **"Make starter project" on a video.** Fills a `kdenlive::Spec` from the rundown and its
+4. **"Make starter project" on a video** (built). Fills a `kdenlive::Spec` from the rundown and its
    assets and writes it to `<episode>/project/`. The app writes it into the file root,
    which is why [deployment.md](deployment.md) mounts the share read-write. It never
    overwrites: if a project is already there, the new one gets the next free name.
