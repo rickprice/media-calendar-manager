@@ -5,7 +5,7 @@ edition = "2021"
 license = "BSD-3-Clause"
 
 [workspace]
-members = [".", "crates/workflow"]
+members = [".", "crates/workflow", "crates/kdenlive"]
 
 [dependencies]
 # Versioned workflows: kinds, states, stages, steps and subtypes (stage 3)

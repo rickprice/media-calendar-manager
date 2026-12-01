@@ -1,0 +1,54 @@
+# A 20-minute variety show rundown. Generate it with:
+#   cargo run -p kdenlive --bin kdenlive-starter -- crates/kdenlive/examples/variety-show.yaml
+# (add --no-probe when the NAS isn't mounted; the lengths under `assets` are used then)
+
+title: "Variety Hour, episode 12"
+profile: atsc_1080p_2398          # HD 1080p 23.98 fps
+media_root: /mnt/nas/media        # clip paths below are relative to this
+tracks: { video: 2, audio: 4 }    # the default
+
+segments:
+  - title: Intro
+    kind: intro
+    planned: "0:30"
+    clips:
+      - { asset: show/open.mov, track: V1 }
+      - { asset: show/logo.png, track: V2, length: 5 }
+      - { asset: music/theme.wav, track: A3, length: "0:30", folder: Music }
+
+  - title: "Song: Amazing Grace"
+    kind: song
+    planned: "4:00"
+    clips:
+      - { asset: ep12/song_cam_a.mov, track: V1 }
+      - { asset: ep12/song_cam_a.mov, track: A1 }     # its sound
+      - { asset: ep12/song_board_mix.wav, track: A2 }
+
+  - title: "Interview: Pastor Ann"
+    kind: interview
+    planned: "6:00"                 # not shot yet: a coloured placeholder holds its place
+
+  - title: "Sketch: The Lost Hymnal"
+    kind: sketch
+    planned: "4:00"
+
+  - title: Devotional
+    kind: devotional
+    planned: "5:00"
+
+  - title: Outro
+    kind: outro
+    planned: "0:30"
+    clips:
+      - { asset: show/close.mov, track: V1 }
+      - { asset: music/theme.wav, track: A3, from: "0:30", length: "0:30", folder: Music }
+
+assets:
+  # Lengths are only needed with --no-probe; probing the real files wins otherwise.
+  - { path: show/open.mov, folder: Show, length: "0:30" }
+  - { path: show/close.mov, folder: Show, length: "0:30" }
+  - { path: show/logo.png, folder: Show }
+  - { path: music/theme.wav, folder: Music, length: "1:00" }
+  - { path: ep12/song_cam_a.mov, length: "4:00" }
+  - { path: ep12/song_board_mix.wav, length: "4:00" }
+  - { path: ep12/broll_church.mov, folder: B-roll, length: "1:12" }

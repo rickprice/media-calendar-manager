@@ -149,6 +149,18 @@ the video's publications to Scheduled (uploaded) or Published.
 `cargo test --workspace` runs the crate's own tests too. After changing a query, refresh the
 offline cache with `cargo sqlx prepare --workspace -- --all-targets`.
 
+## Kdenlive starter projects
+
+`crates/kdenlive` writes a Kdenlive project from a rundown: segments end to end with a coloured
+guide over each, every file in the bin, and a placeholder where a segment has no footage yet. It
+has no database code, so it runs on its own:
+
+```sh
+cargo run -p kdenlive --bin kdenlive-starter -- crates/kdenlive/examples/variety-show.yaml
+```
+
+See [crates/kdenlive/README.md](crates/kdenlive/README.md) for the YAML format.
+
 ## Routes
 
 | Route | Method | Description |
