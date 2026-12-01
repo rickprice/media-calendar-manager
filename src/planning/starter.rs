@@ -4,12 +4,11 @@
 //! (docs/nas-layout.md). It never deletes, moves or overwrites a file: when the project is
 //! already there, the new one gets the next free `_v02`, `_v03` name.
 //!
-//! The file's clip paths are the person's own (their "where is the share on my computer"
-//! setting, else the server's), so the project opens on their computer as it is. Files are
-//! measured on the server with `ffprobe` when it is installed.
+//! Clip paths are full paths under the server's file root. The share is mounted at that same
+//! path on every editing computer, so the project opens anywhere as it is. Files are measured
+//! with `ffprobe` when it is installed.
 
 use std::{
-    collections::HashMap,
     io::Write,
     path::{Path as FsPath, PathBuf},
 };
@@ -19,9 +18,7 @@ use axum::{
     response::{IntoResponse, Redirect, Response},
     Form,
 };
-use kdenlive::{
-    Asset, Clip, FfProbe, Length, MediaInfo, MediaKind, Options, Probe, Segment, Spec, TrackRef,
-};
+use kdenlive::{Asset, Clip, FfProbe, Length, MediaKind, Options, Probe, Segment, Spec, TrackRef};
 use serde::Deserialize;
 use tower_sessions::Session;
 use uuid::Uuid;
@@ -180,24 +177,6 @@ fn bin_asset(path: &str, folder: &str) -> Asset {
     }
 }
 
-/// Measures files on the server: each path on the person's computer is looked up as the
-/// server's path, then read with `ffprobe`. Nothing is known about a file that isn't there or
-/// can't be read (no ffprobe on the server, say); its kind is then guessed from its name.
-struct ServerProbe {
-    server_paths: HashMap<String, PathBuf>,
-}
-
-impl Probe for ServerProbe {
-    fn probe(&self, path: &FsPath) -> Result<MediaInfo, String> {
-        let key = path.to_string_lossy();
-        let server = self
-            .server_paths
-            .get(key.as_ref())
-            .ok_or_else(|| "not on the share".to_string())?;
-        FfProbe.probe(server)
-    }
-}
-
 /// `base.kdenlive`, or `base_v02.kdenlive`, `base_v03.kdenlive` … : the first name not taken in
 /// `folder`, created empty so nothing else can take it. Never opens an existing file.
 fn create_new(folder: &FsPath, base: &str) -> std::io::Result<(String, std::fs::File)> {
@@ -285,9 +264,12 @@ pub async fn make(
         )
         .await;
     };
-    let local_root = files::local_root(&mut tx, signed_in.user.pkid)
-        .await?
-        .unwrap_or_else(|| root.path.clone());
+    let full = |path: &str| {
+        PathBuf::from(&root.path)
+            .join(path)
+            .to_string_lossy()
+            .into_owned()
+    };
 
     let rows = sqlx::query!(
         r#"SELECT g.pkid, g.title, k.label AS kind, g.planned_seconds
@@ -303,15 +285,10 @@ pub async fn make(
         return refuse("Add the rundown first: the starter project lays out the video's segments.")
             .await;
     }
-    let mut server_paths = HashMap::new();
-    let mut asset_in = |name: String, kind: String, path: String| {
-        let local = files::local_path(&local_root, &path);
-        server_paths.insert(local.clone(), PathBuf::from(&root.path).join(&path));
-        AssetIn {
-            name,
-            kind,
-            path: local,
-        }
+    let asset_in = |name: String, kind: String, path: String| AssetIn {
+        name,
+        kind,
+        path: full(&path),
     };
     let used = sqlx::query!(
         r#"SELECT sa.segment_id, a.name, k.code AS kind, a.file_path AS "file_path!"
@@ -361,13 +338,12 @@ pub async fn make(
         None => format!("{}: {}", video.series, video.working_title),
     };
     let episode_dir = PathBuf::from(&root.path).join(&folder);
-    let project_local = files::local_path(&local_root, &format!("{folder}/project/cache"));
+    let project_folder = full(&format!("{folder}/project/cache"));
     let base = project_base(&folder);
-    let probe = ServerProbe { server_paths };
     // Measuring files and writing to the share block, so off the async threads.
     let written = tokio::task::spawn_blocking(move || -> Result<String, String> {
-        let spec = spec(&title, &segments, &video_assets, &probe, &project_local);
-        let project = kdenlive::generate(&spec, &probe, &Options::default())
+        let spec = spec(&title, &segments, &video_assets, &FfProbe, &project_folder);
+        let project = kdenlive::generate(&spec, &FfProbe, &Options::default())
             .map_err(|e| format!("The project couldn't be laid out: {e}"))?;
         for sub in EPISODE_FOLDERS {
             std::fs::create_dir_all(episode_dir.join(sub)).map_err(|e| {

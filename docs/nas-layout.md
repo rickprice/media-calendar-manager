@@ -233,9 +233,9 @@ holds:
   sound effects on A4. One per track per segment; the rest, thumbnails, captions and anything
   whose length can't be known go in the bin, in the segment's folder. Video-wide assets go
   in a "Video" bin folder;
-- clip paths as the person who made it sees the share (their "where is the share on my
-  computer" setting, else the server's path), so it opens on their computer as it is. Others
-  who mount the share elsewhere get Kdenlive's "find missing clips" prompt;
+- clip paths in full under the file root (`FILE_ROOT`, else the one saved under Admin >
+  Settings). The NAS is mounted at that same path on the server and on every editing
+  computer, so the project opens anywhere as it is;
 - `<episode>/project/cache` as Kdenlive's project folder, for proxies.
 
 Files are measured on the server with `ffprobe` when it is installed; without it, a placed

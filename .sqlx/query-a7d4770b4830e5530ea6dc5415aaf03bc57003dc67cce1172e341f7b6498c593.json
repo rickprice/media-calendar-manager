@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users SET local_file_root = 'Z:\\Media' WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a7d4770b4830e5530ea6dc5415aaf03bc57003dc67cce1172e341f7b6498c593"
+}
