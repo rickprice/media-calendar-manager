@@ -557,27 +557,8 @@ pub fn select(
     limit: i64,
     offset: i64,
 ) -> QueryBuilder<Postgres> {
-    let mut qb = QueryBuilder::new(format!("SELECT ({})::text AS id", def.id));
-    for col in &state.columns {
-        qb.push(", ");
-        if col.kind == Kind::Time {
-            qb.push(format!("({} AT TIME ZONE ", col.expr()));
-            qb.push_bind(zone.to_string());
-            qb.push(")");
-        } else {
-            qb.push(col.expr());
-        }
-    }
-    qb.push(format!(" FROM {} WHERE TRUE", def.from));
-    if let Some(live) = def.live {
-        qb.push(format!(" AND {live}"));
-    }
-    // Access first: nothing a view says can widen it.
-    restrict(&mut qb);
-    for filter in &state.filters {
-        qb.push(" AND ");
-        push_filter(&mut qb, filter);
-    }
+    let mut qb = QueryBuilder::new("");
+    push_body(&mut qb, def, state, zone, restrict, None);
     qb.push(" ORDER BY ");
     for (col, desc) in &state.sorts {
         qb.push(format!(
@@ -592,6 +573,78 @@ pub fn select(
     qb.push(" OFFSET ");
     qb.push_bind(offset);
     qb
+}
+
+/// Like [`select`], for a month grid: rows in time order by `state`'s first column (a time),
+/// but only the first `per_day` of each day in `zone`, each with its day's total row count
+/// after its cells. The database picks and counts, so a busy month sends only what its
+/// cells draw.
+pub fn select_by_day(
+    def: &ListDef,
+    state: &ListState,
+    zone: &str,
+    restrict: impl FnOnce(&mut QueryBuilder<Postgres>),
+    per_day: i64,
+    limit: i64,
+) -> QueryBuilder<Postgres> {
+    let mut qb = QueryBuilder::new("SELECT * FROM (");
+    let date = state.columns.first().copied();
+    push_body(&mut qb, def, state, zone, restrict, date);
+    if let Some(date) = date {
+        qb.push(format!(
+            " WINDOW day AS (PARTITION BY (({} AT TIME ZONE ",
+            date.expr()
+        ));
+        qb.push_bind(zone.to_string());
+        qb.push("))::date)");
+    }
+    qb.push(") g WHERE day_rank <= ");
+    qb.push_bind(per_day);
+    // The first cell is the time in `zone`; then the id, so ties keep one order.
+    qb.push(" ORDER BY 2, 1 LIMIT ");
+    qb.push_bind(limit);
+    qb
+}
+
+/// `SELECT id, cells FROM ... WHERE live AND access AND filters`, plus a day's total and rank
+/// by `by_day` (whose window the caller names `day`).
+fn push_body(
+    qb: &mut QueryBuilder<Postgres>,
+    def: &ListDef,
+    state: &ListState,
+    zone: &str,
+    restrict: impl FnOnce(&mut QueryBuilder<Postgres>),
+    by_day: Option<&Column>,
+) {
+    qb.push(format!("SELECT ({})::text AS id", def.id));
+    for col in &state.columns {
+        qb.push(", ");
+        if col.kind == Kind::Time {
+            qb.push(format!("({} AT TIME ZONE ", col.expr()));
+            qb.push_bind(zone.to_string());
+            qb.push(")");
+        } else {
+            qb.push(col.expr());
+        }
+    }
+    if let Some(date) = by_day {
+        qb.push(format!(
+            ", count(*) OVER day AS day_total, \
+             row_number() OVER (day ORDER BY {} NULLS LAST, {}) AS day_rank",
+            date.expr(),
+            def.id
+        ));
+    }
+    qb.push(format!(" FROM {} WHERE TRUE", def.from));
+    if let Some(live) = def.live {
+        qb.push(format!(" AND {live}"));
+    }
+    // Access first: nothing a view says can widen it.
+    restrict(qb);
+    for filter in &state.filters {
+        qb.push(" AND ");
+        push_filter(qb, filter);
+    }
 }
 
 /// Narrows a query to rows whose time `column` falls on the days from `start` up to (not
@@ -749,6 +802,18 @@ pub async fn fetch(
 ) -> Result<Vec<Row>, sqlx::Error> {
     let rows = qb.build().fetch_all(conn).await?;
     rows.iter().map(|r| read_row(r, state)).collect()
+}
+
+/// Runs a query from [`select_by_day`]: each row with its day's total row count.
+pub async fn fetch_by_day(
+    conn: &mut PgConnection,
+    mut qb: QueryBuilder<Postgres>,
+    state: &ListState,
+) -> Result<Vec<(Row, i64)>, sqlx::Error> {
+    let rows = qb.build().fetch_all(conn).await?;
+    rows.iter()
+        .map(|r| Ok((read_row(r, state)?, r.try_get(state.columns.len() + 1)?)))
+        .collect()
 }
 
 #[cfg(test)]
@@ -1013,6 +1078,20 @@ mod tests {
             "SELECT 1 FROM things t WHERE TRUE \
              AND (t.at)::timestamptz >= local_to_utc($1::timestamp, $2) \
              AND (t.at)::timestamptz < local_to_utc($3::timestamp, $4)"
+        );
+    }
+
+    #[test]
+    fn a_month_asks_the_database_for_each_days_first_rows() {
+        let state = ListState::from_pairs(&DEF, &pairs(&[("c", "at"), ("c", "name")])).unwrap();
+        let sql = select_by_day(&DEF, &state, "UTC", |_| {}, 4, 1001).into_string();
+        assert_eq!(
+            sql,
+            "SELECT * FROM (SELECT (t.pkid)::text AS id, ((t.at)::timestamptz AT TIME ZONE $1), \
+             (t.name)::text, count(*) OVER day AS day_total, row_number() OVER (day ORDER BY \
+             (t.at)::timestamptz NULLS LAST, t.pkid) AS day_rank FROM things t WHERE TRUE \
+             AND t.archived_at IS NULL WINDOW day AS (PARTITION BY (((t.at)::timestamptz AT TIME ZONE $2))::date)) g \
+             WHERE day_rank <= $3 ORDER BY 2, 1 LIMIT $4"
         );
     }
 

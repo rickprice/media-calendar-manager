@@ -1,24 +1,20 @@
-{# A week or month grid (`crud::grid::Grid`), included where a `grid` is in scope. #}
-<figure>
-<table>
-    <caption>{{ grid.title }}</caption>
-    <thead>
-        <tr>{% for name in grid.weekdays() %}<th scope="col">{{ name }}</th>{% endfor %}</tr>
-    </thead>
-    <tbody>
-        {% for week in grid.weeks %}
-        <tr>
-            {% for day in week %}
-            <td style="vertical-align: top; width: 14.28%">
-                {% if day.today %}<mark>{{ day.label }}</mark>{% else if day.in_focus %}<strong>{{ day.label }}</strong>{% else %}<small>{{ day.label }}</small>{% endif %}
-                {% for item in day.items %}
-                <br><small>{% if item.done %}<s>{% endif %}{{ item.time }} {% if let Some(link) = item.link %}<a href="{{ link }}">{{ item.text }}</a>{% else %}{{ item.text }}{% endif %}{% if item.done %}</s>{% endif %}</small>
-                {% endfor %}
-            </td>
-            {% endfor %}
-        </tr>
-        {% endfor %}
-    </tbody>
-</table>
-</figure>
+{#- A week or month grid (`crud::grid::Grid`), included where a `grid` is in scope. Kept terse:
+    a busy grid repeats the item markup hundreds of times. -#}
+<figure><table>
+<caption>{{ grid.title }}</caption>
+<thead><tr>{% for name in grid.weekdays() %}<th scope="col">{{ name }}</th>{% endfor %}</tr></thead>
+<tbody>
+{%- for week in grid.weeks %}
+<tr>
+{%- for day in week %}
+<td style="vertical-align:top;width:14.28%"><small>
+{%- if day.today %}<mark>{{ day.label }}</mark>{% else if day.in_focus %}<strong>{{ day.label }}</strong>{% else %}{{ day.label }}{% endif %}
+{%- for item in day.items %}<br>{% if item.done %}<s>{% endif %}{{ item.time }} {% if let Some(link) = item.link %}<a href="{{ link }}">{{ item.text }}</a>{% else %}{{ item.text }}{% endif %}{% if item.done %}</s>{% endif %}{% endfor %}
+{%- if day.more > 0 %}<br><a href="{{ day.more_url }}">+{{ day.more }} more</a>{% endif -%}
+</small></td>
+{%- endfor %}
+</tr>
+{%- endfor %}
+</tbody>
+</table></figure>
 {% if grid.capped %}<p role="status">There are more items than one page shows; filter the list or pick a shorter span to see them all.</p>{% endif %}

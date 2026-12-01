@@ -107,6 +107,9 @@ pub struct Day {
     pub in_focus: bool,
     pub today: bool,
     pub items: Vec<Item>,
+    /// Items not drawn in a month cell, and where to see them all.
+    pub more: usize,
+    pub more_url: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,9 +119,15 @@ pub struct Grid {
     pub weeks: Vec<Vec<Day>>,
     /// Items that were left out because the page reached its limit.
     pub capped: bool,
+    /// Each day's item count in all, when the page fetched only a month's first few per day.
+    pub totals: std::collections::HashMap<NaiveDate, i64>,
 }
 
 pub const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/// The most items a month cell draws; the rest are a "+N more" link to that day's week.
+/// A busy month would otherwise send every item of six weeks to the phone.
+pub const MONTH_ITEMS_PER_DAY: usize = 4;
 
 impl Grid {
     /// Lays out `items` (each with its local date, in time order) on the grid around `anchor`.
@@ -144,6 +153,8 @@ impl Grid {
                 in_focus: layout != Layout::Month || (date.year(), date.month()) == month,
                 today: date == today,
                 items: Vec::new(),
+                more: 0,
+                more_url: String::new(),
             })
             .collect();
         for (date, item) in items {
@@ -164,6 +175,29 @@ impl Grid {
             title: layout.title(anchor),
             weeks,
             capped: false,
+            totals: Default::default(),
+        }
+    }
+
+    /// In a month, keeps the first [`MONTH_ITEMS_PER_DAY`] items of each day and links the
+    /// rest to `week(day)`, the week that shows them all. `total(day)` is how many items the
+    /// day has in all: the page may have fetched only the first few. A week keeps everything.
+    pub fn limit_month(
+        &mut self,
+        layout: Layout,
+        total: impl Fn(NaiveDate) -> i64,
+        week: impl Fn(NaiveDate) -> String,
+    ) {
+        if layout != Layout::Month {
+            return;
+        }
+        for day in self.weeks.iter_mut().flatten() {
+            day.items.truncate(MONTH_ITEMS_PER_DAY);
+            let all = usize::try_from(total(day.date)).unwrap_or(0);
+            if all > day.items.len() {
+                day.more = all - day.items.len();
+                day.more_url = week(day.date);
+            }
         }
     }
 
@@ -254,6 +288,46 @@ mod tests {
         assert_eq!(grid.weeks[0][6].label, "1 Nov");
         let count: usize = grid.weeks.iter().flatten().map(|d| d.items.len()).sum();
         assert_eq!(count, 4);
+    }
+
+    #[test]
+    fn a_month_cell_draws_a_few_items_and_links_the_rest() {
+        let items: Vec<_> = (0..7)
+            .map(|i| (d("2026-11-30"), item(&i.to_string())))
+            .collect();
+        let mut month = Grid::build(
+            Layout::Month,
+            d("2026-11-15"),
+            d("2026-11-30"),
+            items.clone(),
+        );
+        month.limit_month(Layout::Month, |_| 7, |day| format!("/week?at={day}"));
+        let day = &month.weeks[5][0];
+        assert_eq!(day.items.len(), MONTH_ITEMS_PER_DAY);
+        assert_eq!(day.items[0], item("0"));
+        assert_eq!(day.more, 3);
+        assert_eq!(day.more_url, "/week?at=2026-11-30");
+        // Days the database counted but didn't send are counted too.
+        let mut fetched = Grid::build(
+            Layout::Month,
+            d("2026-11-15"),
+            d("2026-11-30"),
+            [(d("2026-11-30"), item("a"))],
+        );
+        fetched.limit_month(
+            Layout::Month,
+            |day| if day == d("2026-11-30") { 9 } else { 0 },
+            |_| "/w".into(),
+        );
+        assert_eq!(
+            (fetched.weeks[5][0].items.len(), fetched.weeks[5][0].more),
+            (1, 8)
+        );
+        assert_eq!(fetched.weeks[5][1].more, 0);
+
+        let mut week = Grid::build(Layout::Week, d("2026-11-30"), d("2026-11-30"), items);
+        week.limit_month(Layout::Week, |_| 7, |_| unreachable!());
+        assert_eq!(week.weeks[0][0].items.len(), 7);
     }
 
     #[test]

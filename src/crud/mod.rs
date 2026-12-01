@@ -705,7 +705,7 @@ async fn list_page<R: ListResource>(
         .unwrap_or(1);
 
     let shape = GridShape::read(&mut conn, zone, &pairs, &list_state).await?;
-    let (mut rows, has_more, grid) = match &shape {
+    let (mut rows, has_more, mut grid) = match &shape {
         Some(shape) => {
             let grid = shape.fetch::<R>(&mut conn, &signed_in, &list_state).await?;
             (Vec::new(), false, Some(grid))
@@ -786,6 +786,14 @@ async fn list_page<R: ListResource>(
             list_today,
         ),
     };
+    if let Some(grid) = grid.as_mut() {
+        let totals = std::mem::take(&mut grid.totals);
+        grid.limit_month(
+            layout,
+            |day| totals.get(&day).copied().unwrap_or(0),
+            |day| grid_url(Layout::Week, date_key, day),
+        );
+    }
     let layouts = if time_columns.is_empty() {
         Vec::new()
     } else {
@@ -1025,24 +1033,37 @@ impl GridShape {
             layout: Layout::List,
             date: None,
         };
-        let qb = list::select(
-            R::DEF,
-            &grid_state,
-            zone,
-            |qb| {
-                R::restrict(&signed_in.access, qb);
-                list::push_local_days(qb, self.column, zone, start, end);
-            },
-            GRID_MAX + 1,
-            0,
-        );
-        let mut rows = list::fetch(conn, qb, &grid_state).await?;
+        let restrict = |qb: &mut QueryBuilder<Postgres>| {
+            R::restrict(&signed_in.access, qb);
+            list::push_local_days(qb, self.column, zone, start, end);
+        };
+        // A month draws a few rows per day: the database picks them and counts the rest.
+        let mut rows: Vec<(list::Row, i64)> = if self.layout == Layout::Month {
+            let qb = list::select_by_day(
+                R::DEF,
+                &grid_state,
+                zone,
+                restrict,
+                grid::MONTH_ITEMS_PER_DAY as i64,
+                GRID_MAX + 1,
+            );
+            list::fetch_by_day(conn, qb, &grid_state).await?
+        } else {
+            let qb = list::select(R::DEF, &grid_state, zone, restrict, GRID_MAX + 1, 0);
+            list::fetch(conn, qb, &grid_state)
+                .await?
+                .into_iter()
+                .map(|row| (row, 0))
+                .collect()
+        };
         let capped = rows.len() as i64 > GRID_MAX;
         rows.truncate(GRID_MAX as usize);
-        let items = rows.into_iter().filter_map(|row| {
+        let mut totals = HashMap::new();
+        let items = rows.into_iter().filter_map(|(row, total)| {
             let Some(list::Cell::Time(Some(at))) = row.cells.first() else {
                 return None;
             };
+            totals.insert(at.date(), total);
             let text = row.cells[1..]
                 .iter()
                 .map(list::Cell::display)
@@ -1065,6 +1086,7 @@ impl GridShape {
         });
         let mut grid = Grid::build(self.layout, self.anchor, self.today, items);
         grid.capped = capped;
+        grid.totals = totals;
         Ok(grid)
     }
 }
