@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE appointments SET folder_path = appointment_folder(pkid)\n              WHERE pkid = $1 AND folder_path IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f26692d41ad876c46acc5a63b38d84a44019c9b746dd6adf316d7ce6c424da20"
+}

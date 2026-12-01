@@ -1,0 +1,7 @@
+{% if let Some(folder) = folder %}
+<p><strong>Folder on the NAS:</strong> {{ folder.path }}</p>
+{% if let Some(copy) = folder.copy %}
+<input type="text" readonly value="{{ copy }}" aria-label="Full folder path to copy">
+<small>Copy it into your file manager or editing app. <a href="/account/file-folder">Where is the share on my computer?</a></small>
+{% endif %}
+{% endif %}

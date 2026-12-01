@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE calendars SET folder_path = calendar_folder(pkid)\n              WHERE pkid = $1 AND folder_path IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c07507fe28ab85e431555158a848041750814e1e58c47fc6d05273e9ce9be8df"
+}

@@ -13,6 +13,7 @@
 <article>
     <h1>{{ title }}</h1>
     <p>{{ calendar }} · {{ video }}</p>
+    {% include "folder.html" %}
     <p><strong>{{ when }}</strong> your time ({{ your_zone }}){% if !location.is_empty() %} at {{ location }}{% endif %}.</p>
     <p>Must end by {{ needed_by }}, counted back from the video's finish.
     {% if too_late %}<strong>It ends later than that: move it, or move the finish.</strong>{% endif %}</p>

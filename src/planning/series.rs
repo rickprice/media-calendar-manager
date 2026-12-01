@@ -24,6 +24,7 @@ use crate::{
         ListResource, PageContext, Record, Resource,
     },
     error::{render, AppError},
+    folders::{self, Owner},
     library::wizard::{cadence_rows, slot_template_choices, CadenceRow},
 };
 
@@ -110,7 +111,7 @@ static DEF: ListDef = ListDef {
     sort: &[("calendar", false), ("title", false)],
 };
 
-static FIELDS: [Field; 6] = [
+static FIELDS: [Field; 7] = [
     Field {
         name: "primary_channel_id",
         label: "Primary channel",
@@ -153,6 +154,7 @@ static FIELDS: [Field; 6] = [
         required: false,
         help: "Markdown.",
     },
+    folders::FIELD,
 ];
 
 impl ListResource for Series {
@@ -201,6 +203,8 @@ struct SeriesPage {
     can_add_slots: bool,
     /// The video templates on the series' calendar, when the person may see them.
     slot_templates: Option<Vec<Choice>>,
+    /// Its folder on the NAS, with the path to copy.
+    folder: Option<folders::View>,
 }
 
 impl Resource for Series {
@@ -282,7 +286,8 @@ impl Resource for Series {
             r#"SELECT s.title, s.description, s.primary_channel_id::text AS "primary_channel_id!",
                       s.time_zone_id::text AS "time_zone_id!",
                       to_char(s.starts_at AT TIME ZONE tz.code, $2) AS "starts_at!",
-                      coalesce(to_char(s.ends_at AT TIME ZONE tz.code, $2), '') AS "ends_at!"
+                      coalesce(to_char(s.ends_at AT TIME ZONE tz.code, $2), '') AS "ends_at!",
+                      coalesce(s.folder_path, '') AS "folder_path!"
                  FROM series s JOIN time_zones tz ON tz.pkid = s.time_zone_id
                 WHERE s.pkid = $1 AND s.archived_at IS NULL"#,
             id,
@@ -299,14 +304,16 @@ impl Resource for Series {
                 ("time_zone_id".into(), r.time_zone_id),
                 ("starts_at".into(), r.starts_at),
                 ("ends_at".into(), r.ends_at),
+                ("folder_path".into(), r.folder_path),
             ]),
         }))
     }
 
     /// The start and end are typed on the series' own clock.
     async fn insert(conn: &mut PgConnection, input: &Input) -> Result<Uuid, sqlx::Error> {
-        insert_series(
-            conn,
+        let folder = folders::typed(&mut *conn, input).await?;
+        let id = insert_series(
+            &mut *conn,
             input.id("primary_channel_id"),
             &input.text("title"),
             &input.text("description"),
@@ -314,7 +321,11 @@ impl Resource for Series {
             input.local_time("starts_at"),
             input.local_time("ends_at"),
         )
-        .await
+        .await?;
+        if folder.is_some() {
+            folders::save(conn, Owner::Series, id, folder).await?;
+        }
+        Ok(id)
     }
 
     /// The calendar never changes here, so the database refuses a channel on another one.
@@ -323,6 +334,7 @@ impl Resource for Series {
     /// publications give way to Drafts in the new group. A video already uploaded or live on
     /// one of its channels keeps the move refused.
     async fn update(conn: &mut PgConnection, id: Uuid, input: &Input) -> Result<(), sqlx::Error> {
+        let folder = folders::typed(&mut *conn, input).await?;
         let videos = sqlx::query_scalar!("SELECT pkid FROM videos WHERE series_id = $1", id)
             .fetch_all(&mut *conn)
             .await?;
@@ -344,6 +356,7 @@ impl Resource for Series {
         )
         .execute(&mut *conn)
         .await?;
+        folders::save(&mut *conn, Owner::Series, id, folder).await?;
         super::publications::add_drafts(conn, &videos).await?;
         Ok(())
     }
@@ -362,6 +375,7 @@ impl Resource for Series {
         Some(match constraint {
             "series_title_unique" => "That calendar already has a series with that title.",
             "series_dates_ok" => "A series ends after it starts.",
+            c if folders::is_folder_constraint(c) => folders::REFUSED,
             "series_on_a_primary" => {
                 "A series releases on a primary channel of its own calendar, not a follower."
             }
@@ -416,7 +430,7 @@ impl Resource for Series {
             Need::Screen(Screen::Videos, Permission::View, scope),
         );
         let head = sqlx::query!(
-            r#"SELECT tz.code AS time_zone, series_planned_count(s.pkid) AS planned
+            r#"SELECT tz.code AS time_zone, series_planned_count(s.pkid) AS planned, s.folder_path
                  FROM series s JOIN time_zones tz ON tz.pkid = s.time_zone_id
                 WHERE s.pkid = $1"#,
             ctx.id
@@ -477,6 +491,7 @@ impl Resource for Series {
             can_add_slots: access.allows(Screen::Videos, Permission::Insert, scope),
             can_set_cadence: access.allows(SCREEN, Permission::Modify, scope),
             slot_templates,
+            folder: folders::view(&mut conn, ctx.signed_in.user.pkid, head.folder_path).await?,
         })
     }
 }
@@ -529,7 +544,7 @@ pub async fn insert_series(
     starts_local: Option<chrono::NaiveDateTime>,
     ends_local: Option<chrono::NaiveDateTime>,
 ) -> Result<Uuid, sqlx::Error> {
-    sqlx::query_scalar!(
+    let id = sqlx::query_scalar!(
         "INSERT INTO series (calendar_id, primary_channel_id, title, description, time_zone_id,
                              starts_at, ends_at)
          SELECT ch.calendar_id, ch.pkid, $2, $3, tz.pkid, local_to_utc($5, tz.code),
@@ -544,6 +559,8 @@ pub async fn insert_series(
         starts_local,
         ends_local,
     )
-    .fetch_one(conn)
-    .await
+    .fetch_one(&mut *conn)
+    .await?;
+    folders::suggest(conn, Owner::Series, id).await?;
+    Ok(id)
 }

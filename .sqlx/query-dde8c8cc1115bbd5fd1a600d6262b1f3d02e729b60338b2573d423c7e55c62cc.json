@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE videos SET working_title = 'Advent week one', release_local = '2026-12-13 10:00'\n          WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dde8c8cc1115bbd5fd1a600d6262b1f3d02e729b60338b2573d423c7e55c62cc"
+}

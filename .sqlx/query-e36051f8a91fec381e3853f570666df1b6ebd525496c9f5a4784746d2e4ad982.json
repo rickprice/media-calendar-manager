@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE series SET folder_path = series_folder(pkid)\n              WHERE pkid = $1 AND folder_path IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e36051f8a91fec381e3853f570666df1b6ebd525496c9f5a4784746d2e4ad982"
+}

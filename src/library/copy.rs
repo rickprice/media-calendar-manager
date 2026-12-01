@@ -217,6 +217,7 @@ pub async fn new_video(
     .fetch_optional(&mut *conn)
     .await?;
     if let Some(video) = video {
+        crate::folders::suggest(&mut *conn, crate::folders::Owner::Video, video).await?;
         fill_videos(conn, template_id, &[video]).await?;
     }
     Ok(video)
@@ -464,6 +465,9 @@ pub async fn add_slots(
         .fetch_all(&mut *conn)
         .await?;
         let ids: Vec<Uuid> = rows.iter().map(|r| r.pkid).collect();
+        for id in &ids {
+            crate::folders::suggest(&mut *conn, crate::folders::Owner::Video, *id).await?;
+        }
         fill_videos(conn, template_id, &ids).await?;
         made.extend(rows.into_iter().map(|r| (r.release_local, r.pkid)));
     }

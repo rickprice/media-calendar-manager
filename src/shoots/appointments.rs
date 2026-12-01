@@ -32,6 +32,7 @@ use crate::{
         ListResource, PageContext, Record, Resource,
     },
     error::{render, AppError},
+    folders::{self, Owner},
     planning::{can_add, can_open, choice, video_choices, video_scope, viewable},
     AppState,
 };
@@ -141,7 +142,7 @@ static DEF: ListDef = ListDef {
     sort: &[("starts_at", false)],
 };
 
-static FIELDS: [Field; 8] = [
+static FIELDS: [Field; 9] = [
     Field {
         name: "video_id",
         label: "Video",
@@ -198,6 +199,7 @@ static FIELDS: [Field; 8] = [
         required: false,
         help: "When it actually wrapped.",
     },
+    folders::FIELD,
 ];
 
 impl ListResource for Appointments {
@@ -261,6 +263,8 @@ struct AppointmentPage {
     crews: Vec<Choice>,
     can_book: bool,
     can_archive: bool,
+    /// Its folder on the NAS (the shoot's footage), with the path to copy.
+    folder: Option<folders::View>,
 }
 
 impl Resource for Appointments {
@@ -309,7 +313,8 @@ impl Resource for Appointments {
                       to_char(starts_at AT TIME ZONE $2, $3) AS "starts_at!",
                       to_char(ends_at AT TIME ZONE $2, $3) AS "ends_at!",
                       coalesce(location, '') AS "location!", needed_before::text AS "needed_before!",
-                      notes, coalesce(to_char(done_at AT TIME ZONE $2, $3), '') AS "done_at!"
+                      notes, coalesce(to_char(done_at AT TIME ZONE $2, $3), '') AS "done_at!",
+                      coalesce(folder_path, '') AS "folder_path!"
                  FROM appointments WHERE pkid = $1 AND archived_at IS NULL"#,
             id,
             zone,
@@ -328,12 +333,14 @@ impl Resource for Appointments {
                 ("needed_before".into(), r.needed_before),
                 ("notes".into(), r.notes),
                 ("done_at".into(), r.done_at),
+                ("folder_path".into(), r.folder_path),
             ]),
         }))
     }
 
     async fn insert(conn: &mut PgConnection, input: &Input) -> Result<Uuid, sqlx::Error> {
-        sqlx::query_scalar!(
+        let folder = folders::typed(&mut *conn, input).await?;
+        let id = sqlx::query_scalar!(
             "INSERT INTO appointments (calendar_id, video_id, name, starts_at, ends_at, location,
                                        needed_before, notes, done_at)
              SELECT v.calendar_id, v.pkid, $2, $3, $4, $5, $6::text::interval, $7, $8
@@ -348,14 +355,17 @@ impl Resource for Appointments {
             input.text("notes"),
             input.time("done_at"),
         )
-        .fetch_one(conn)
-        .await
+        .fetch_one(&mut *conn)
+        .await?;
+        folders::save(conn, Owner::Appointment, id, folder).await?;
+        Ok(id)
     }
 
     /// The calendar never changes here, so the database refuses a video on another calendar.
     /// Moving the time moves every booking and need with it, and is refused if that would
     /// double-book anyone or anything, or leave a need due after the shoot ends.
     async fn update(conn: &mut PgConnection, id: Uuid, input: &Input) -> Result<(), sqlx::Error> {
+        let folder = folders::typed(&mut *conn, input).await?;
         sqlx::query!(
             "UPDATE appointments
                 SET video_id = $2, name = $3, starts_at = $4, ends_at = $5, location = $6,
@@ -371,9 +381,9 @@ impl Resource for Appointments {
             input.text("notes"),
             input.time("done_at"),
         )
-        .execute(conn)
+        .execute(&mut *conn)
         .await?;
-        Ok(())
+        folders::save(conn, Owner::Appointment, id, folder).await
     }
 
     /// Frees everyone and every room on it; its needs and talent drop out of the plan.
@@ -574,6 +584,13 @@ impl Resource for Appointments {
         .into_iter()
         .map(|c| choice(c.pkid, c.name))
         .collect();
+        let folder_path = sqlx::query_scalar!(
+            "SELECT folder_path FROM appointments WHERE pkid = $1",
+            ctx.id
+        )
+        .fetch_one(&mut *conn)
+        .await?;
+        let folder = folders::view(&mut conn, ctx.signed_in.user.pkid, folder_path).await?;
         render(AppointmentPage {
             title: ctx.record.title,
             path: Self::PATH,
@@ -596,6 +613,7 @@ impl Resource for Appointments {
             needs,
             packages,
             crews,
+            folder,
             can_book: write::allowed(access, Need::Screen(SCREEN, Permission::Insert, ctx.scope)),
             can_archive: write::allowed(
                 access,
@@ -608,6 +626,7 @@ impl Resource for Appointments {
 /// The words for the rules an appointment, or anything booked on one, can break.
 pub fn explain(constraint: &str) -> Option<&'static str> {
     Some(match constraint {
+        c if folders::is_folder_constraint(c) => folders::REFUSED,
         "appointments_ends_after_start" => "An appointment ends after it starts.",
         "appointments_done_after_start" => "It can only be done once it has started.",
         "appointments_needed_before_ok" => "Must end before the finish by 0 or more.",
