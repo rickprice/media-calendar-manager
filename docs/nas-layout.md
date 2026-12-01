@@ -223,6 +223,55 @@ moving it to another series leaves its files where they are and every link still
 A series' `_package/project/` can hold its own starter project for editors who'd rather begin
 from a hand-made one.
 
+## Finding new files
+
+Folders, not file names, say what a file is. A scanner (proposed below) can walk the tree and
+work out each new file from where it sits:
+
+- **What it belongs to** comes from the folders the app has saved: a file under
+  `main-brand/sunday-service/E012_advent-hope/` belongs to that video, one under a shoot's
+  folder to that shoot, one under `library/` or `_package/` to the calendar's library.
+- **What kind it is** comes from the folder it is in, using the table below.
+- **The file name helps but never decides.** A name in the
+  `<series>_<episode>_<what>[_<channel>]_v<NN>` pattern tells versions apart and flags a file
+  that looks like it is in the wrong episode. Camera originals and files from outside keep
+  whatever names they came with, so a scheme that relied on names could never catch them.
+
+| Folder | Asset kind in the app |
+| --- | --- |
+| `shoots/…/<X>-cam/` | A-roll for an episode's own shoot, B-roll for a calendar shoot (a person can change it) |
+| `shoots/…/sound/` | A-roll sound, kept with its shoot |
+| `shoots/…/stills/` | Graphic |
+| `library/b-roll/` | B-roll |
+| `library/stock/` | Stock footage |
+| `library/graphics/`, `media/graphics/`, `_package/graphics/`, `_package/open/`, `_package/close/` | Graphic |
+| `library/lower-thirds/` | Lower third |
+| `library/music/`, `_package/music/` | Music bed |
+| `library/sfx/` | Sound effects |
+| `media/audio/` | Voice-over |
+| `media/footage/` | B-roll |
+| `thumbnails/` | Thumbnail |
+| `captions/` | Captions |
+| `library/other/` | Other |
+| `exports/<channel>/`, `exports/master/` | Not an asset: the file for that channel's publication, or the master |
+| `exports/review/`, `project/`, `project/cache/`, `shoots/…/reports/` | Ignored |
+| `inbox/`, or any folder not in this list | Listed for a person to file; never imported |
+
+A shoot's cards are found as whole rolls, not clip by clip: the scanner reports "new roll
+`A-cam/A003` on Interview: Pastor Ann" and a person picks the clips worth adding as assets.
+
+**A person confirms every find.** Nothing becomes an asset on its own. The scanner fills a
+list of found files, each with its guessed video and kind. From there a person either:
+
+- **matches** it to an asset the video is still waiting for (a planned Thumbnail, say), which
+  fills in that asset's path; or
+- **adds** it as a new asset, with the guesses filled in and changeable; or
+- **ignores** it, and it is not offered again.
+
+Each of those is an ordinary write, so it goes through the usual access check and lands in
+the audit log under the person who did it. A stray or misplaced file never turns into a wrong
+asset by itself, and someone without access to a calendar never sees its found files.
+
 ## Archive and clean-up
 
 Archiving something in the app hides it; it does not move files. Leave them where they are.
@@ -282,3 +331,10 @@ None of these are built. Each is a separate piece of work, in rough order of val
 5. **Move a folder.** An admin action that changes every stored path starting with one prefix
    (assets, video and appointment folders, model thumbnails) in one audited transaction, for
    when a calendar or series moves to other storage.
+6. **Find new files.** A scheduled scan (and a "Look for new files" button) that walks the
+   file root, skips paths already saved on an asset, and fills a `found_files` table: path,
+   size, modified time, guessed video or shoot, guessed asset kind, and whether it was
+   matched, added or ignored. Each row belongs to a calendar, so its access follows the
+   calendar's Assets screen; rows are never deleted, only resolved. The folder-to-kind table
+   above would live in the database next to the asset kinds, so an admin can add a folder
+   without a code change. It needs item 1 (saved folders) to know which video a path is in.
