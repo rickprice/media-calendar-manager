@@ -334,7 +334,11 @@ None of these are built. Each is a separate piece of work, in rough order of val
 6. **Find new files.** A scheduled scan (and a "Look for new files" button) that walks the
    file root, skips paths already saved on an asset, and fills a `found_files` table: path,
    size, modified time, guessed video or shoot, guessed asset kind, and whether it was
-   matched, added or ignored. Each row belongs to a calendar, so its access follows the
-   calendar's Assets screen; rows are never deleted, only resolved. The folder-to-kind table
+   matched, added or ignored. Rows are never deleted, only resolved. It is its own screen,
+   **Found files** (`found_files`), granted per role like any other, company-wide or on a
+   calendar: view to see the list, modify to match or ignore a file. Adding a find as a new
+   asset also needs insert on Assets, and matching it to a planned asset needs modify on
+   Assets, so the screen never lets anyone do more to assets than their role already allows.
+   The scanner skips `paperwork/`, so names of people in release files never show up here. The folder-to-kind table
    above would live in the database next to the asset kinds, so an admin can add a folder
    without a code change. It needs item 1 (saved folders) to know which video a path is in.
