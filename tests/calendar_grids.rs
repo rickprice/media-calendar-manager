@@ -12,11 +12,19 @@ use sqlx::PgPool;
 fn day_of(body: &str, text: &str) -> Option<String> {
     let at = body.find(text)?;
     let cell = &body[body[..at].rfind("<td")?..at];
-    let open = cell.find('>')?;
-    let label = &cell[open + 1..];
-    let start = label.find('>')? + 1;
-    let end = label[start..].find('<')? + start;
-    Some(label[start..end].to_string())
+    let heading = &cell[cell.find('>')? + 1..];
+    let heading = heading.split("<br>").next()?;
+    let mut out = String::new();
+    let mut in_tag = false;
+    for c in heading.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            c if !in_tag => out.push(c),
+            _ => {}
+        }
+    }
+    Some(out.trim().to_string())
 }
 
 /// `sam` sees Videos and Appointments on the Main calendar, in Toronto time. Clocks there go
@@ -265,4 +273,80 @@ async fn saved_views_remember_week_or_month(pool: PgPool) {
     .execute(&mut *tx)
     .await;
     assert!(refusal(refused).contains("list_views_grid_has_date"));
+}
+
+#[sqlx::test]
+async fn pages_go_out_compressed_when_asked(pool: PgPool) {
+    let mut sam = world(&pool).await;
+    let plain = sam.get("/calendar?layout=month&from=2026-11-20").await;
+    let gzipped = sam
+        .send(
+            axum::http::Request::builder()
+                .uri("/calendar?layout=month&from=2026-11-20")
+                .header("accept-encoding", "gzip")
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(gzipped.status, StatusCode::OK);
+    assert_eq!(&gzipped.bytes[..2], &[0x1f, 0x8b], "gzip");
+    assert!(gzipped.bytes.len() * 3 < plain.bytes.len());
+    // Each page masks the CSRF token afresh, so no two pages carry the same text for it.
+    assert_ne!(plain.csrf_token(), sam.get("/calendar").await.csrf_token());
+}
+
+#[sqlx::test]
+async fn a_busy_month_day_shows_its_first_items_and_how_many_more(pool: PgPool) {
+    let mut sam = world(&pool).await;
+    let mut tx = audit_tx(&pool).await;
+    let pilot = sqlx::query_scalar!("SELECT pkid FROM videos WHERE working_title = 'Pilot'")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    // Four more on Sunday 1 November (Toronto): six in all.
+    for (name, at) in [
+        ("Extra A", "2026-11-01 15:00Z"),
+        ("Extra B", "2026-11-01 16:00Z"),
+        ("Extra C", "2026-11-01 17:00Z"),
+        ("Extra D", "2026-11-01 18:00Z"),
+    ] {
+        add_appointment(&mut tx, pilot, name, at, "2026-11-01 19:30Z")
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    // The list's month: the first four of the day, in time order, then "+2 more" to its week.
+    let page = sam
+        .get("/appointments?c=name&c=starts_at&layout=month&date=starts_at&at=2026-11-11")
+        .await;
+    for shown in ["Early Sunday", "Extra A", "Extra B", "Extra C"] {
+        assert_eq!(
+            day_of(&page.body, shown).as_deref(),
+            Some("1 Nov"),
+            "{shown}"
+        );
+    }
+    assert!(!page.body.contains("Extra D"));
+    assert!(!page.body.contains("Late Sunday"));
+    assert!(page.body.contains(">+2 more</a>"));
+    assert!(page
+        .body
+        .contains("layout=week&#38;date=starts_at&#38;at=2026-11-01"));
+    // Other days are untouched, and the week shows them all.
+    assert_eq!(day_of(&page.body, "Monday shoot").as_deref(), Some("2"));
+    let page = sam
+        .get("/appointments?c=name&c=starts_at&layout=week&date=starts_at&at=2026-11-01")
+        .await;
+    assert!(page.body.contains("Extra D") && page.body.contains("Late Sunday"));
+    assert!(!page.body.contains(" more</a>"));
+
+    // The calendar's month does the same.
+    let page = sam.get("/calendar?layout=month&from=2026-11-20").await;
+    assert!(page.body.contains(" more</a>"));
+    assert!(page
+        .body
+        .contains("/calendar?from=2026-11-01&#38;layout=week"));
+    assert!(!page.body.contains("Late Sunday"));
+    assert_eq!(day_of(&page.body, "Monday shoot").as_deref(), Some("2"));
 }

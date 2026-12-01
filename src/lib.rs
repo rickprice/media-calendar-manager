@@ -355,7 +355,12 @@ pub async fn build_router(pool: sqlx::PgPool, secure_cookies: bool) -> Result<Ro
         .merge(files::routes())
         .route("/", get(root))
         .with_state(state)
-        .layer(auth_layer);
+        .layer(auth_layer)
+        // Pages go out gzip or Brotli compressed when the browser asks (HTML shrinks about
+        // tenfold, which matters most for big week and month grids on a phone). CSRF tokens
+        // are masked afresh on every page (see `csrf`), so compression can't be used to guess
+        // them (BREACH).
+        .layer(tower_http::compression::CompressionLayer::new());
 
     Ok(app)
 }

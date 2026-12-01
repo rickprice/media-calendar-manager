@@ -1,0 +1,123 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT kind AS \"kind!\", label AS \"label!\", video_id AS \"video_id!\",\n                  working_title AS \"working_title!\", calendar AS \"calendar!\", date AS \"date!\",\n                  to_char(local, 'YYYY-MM-DD Dy') AS \"day!\", to_char(local, 'HH24:MI') AS \"time!\",\n                  coalesce(to_char(done_at AT TIME ZONE $1, 'YYYY-MM-DD HH24:MI'), '') AS \"done!\",\n                  day_total AS \"day_total!\"\n             FROM (SELECT e.kind, e.label, e.video_id, v.working_title, c.name AS calendar,\n                          e.due_at, e.done_at, l.local, l.local::date AS date,\n                          count(*) OVER day AS day_total,\n                          row_number() OVER (day ORDER BY e.due_at, v.working_title, e.kind) AS day_rank\n                     FROM calendar_entries e\n                     JOIN videos v ON v.pkid = e.video_id\n                     JOIN series s ON s.pkid = v.series_id AND s.archived_at IS NULL\n                     JOIN calendars c ON c.pkid = e.calendar_id AND c.archived_at IS NULL\n                    CROSS JOIN LATERAL (SELECT e.due_at AT TIME ZONE $1 AS local) l\n                    WHERE e.due_at >= local_to_utc($2::date::timestamp, $1)\n                      AND e.due_at <  local_to_utc(($2::date + $3::int)::timestamp, $1)\n                      AND ($4 OR e.calendar_id = ANY($5))\n                      AND (e.kind <> 'milestone' OR $6 OR e.calendar_id = ANY($7))\n                      AND ($8::uuid IS NULL OR e.calendar_id = $8)\n                      AND (e.kind <> 'appointment' OR $9 OR e.calendar_id = ANY($10))\n                      AND (e.kind <> 'shoot_need' OR $11 OR e.calendar_id = ANY($12))\n                   WINDOW day AS (PARTITION BY l.local::date)) x\n            WHERE day_rank <= $13\n            ORDER BY due_at, working_title, kind\n            LIMIT 2000",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "calendar_entries",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "label!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "calendar_entries",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "video_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "calendar_entries",
+            "name": "video_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "working_title!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "working_title"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "calendar!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "calendars",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "date!",
+        "type_info": "Date",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "day!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "time!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "done!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "day_total!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Date",
+        "Int4",
+        "Bool",
+        "UuidArray",
+        "Bool",
+        "UuidArray",
+        "Uuid",
+        "Bool",
+        "UuidArray",
+        "Bool",
+        "UuidArray",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      false,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "5324a8a8d01f350c1e606476e5a66f6cb4d74645442e4a2537780f649368719c"
+}
