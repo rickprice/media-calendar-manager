@@ -31,7 +31,7 @@ use crate::{
         ListResource, PageContext, Record, Resource,
     },
     error::{render, AppError},
-    files, AppState,
+    files, folders, AppState,
 };
 
 pub struct Assets;
@@ -183,8 +183,10 @@ static FIELDS: [Field; 10] = [
         label: "File (optional)",
         kind: FieldKind::Text(1000),
         required: false,
-        help: "Where it is in the company file root, such as Music/intro.wav. A full path \
-               inside the root is shortened for you. The asset's page links to it.",
+        help: "Where it is in the company file root, such as main-brand/library/music/intro.wav. \
+               A full path inside the root is shortened for you. A bare file name such as \
+               intro.wav goes in the suggested folder: the episode's when one video uses it, \
+               else the calendar's library for its kind.",
     },
     Field {
         name: "location",
@@ -280,6 +282,8 @@ struct AssetPage {
     copy_path: Option<String>,
     /// None when the person can't see the calendar's videos.
     uses: Option<Vec<UseRow>>,
+    /// With no file yet: the folder its file would go in, with the path to copy.
+    folder: Option<folders::View>,
 }
 
 /// The calendar a live asset is on (its calendar live too).
@@ -419,7 +423,7 @@ impl Resource for Assets {
         let at = workflow::start(&mut *conn, &KIND, input.id("workflow_id"), None)
             .await
             .map_err(database_error)?;
-        sqlx::query_scalar!(
+        let id = sqlx::query_scalar!(
             "INSERT INTO assets (calendar_id, kind_id, name, workflow_id, state_id, location, notes,
                                  license_source, license_terms, license_expires_at, file_path)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
@@ -436,8 +440,10 @@ impl Resource for Assets {
             input.time("license_expires_at"),
             file_path,
         )
-        .fetch_one(conn)
-        .await
+        .fetch_one(&mut *conn)
+        .await?;
+        folders::place_asset_file(conn, id).await?;
+        Ok(id)
     }
 
     /// The calendar stays as it is: the access check was made there, and every use of the
@@ -461,9 +467,9 @@ impl Resource for Assets {
             input.id("workflow_id"),
             file_path,
         )
-        .execute(conn)
+        .execute(&mut *conn)
         .await?;
-        Ok(())
+        folders::place_asset_file(conn, id).await
     }
 
     /// Archiving leaves its uses as they are; they drop out of every video's plan.
@@ -585,6 +591,13 @@ impl Resource for Assets {
         } else {
             None
         };
+        let folder = match &a.file_path {
+            Some(_) => None,
+            None => {
+                let suggested = folders::asset_folder(&mut conn, ctx.id).await?;
+                folders::view(&mut conn, ctx.signed_in.user.pkid, suggested).await?
+            }
+        };
         let copy_path = match &a.file_path {
             Some(path) => files::local_root(&mut conn, ctx.signed_in.user.pkid)
                 .await?
@@ -615,6 +628,7 @@ impl Resource for Assets {
             copy_path,
             file_path: a.file_path,
             uses,
+            folder,
         })
     }
 }

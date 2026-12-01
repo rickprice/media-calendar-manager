@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE assets SET file_path = asset_folder(pkid) || '/' || file_path\n          WHERE pkid = $1 AND strpos(file_path, '/') = 0 AND asset_folder(pkid) IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "43629314e7c88b566104a5770a0506f7b4916d01f6f46c78ad32a102baa609f6"
+}

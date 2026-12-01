@@ -13,6 +13,7 @@
 <article>
     <h1>{{ title }}</h1>
     <p>{{ calendar }} · {{ series }}</p>
+    {% include "folder.html" %}
     {% include "planning/steps.html" %}
     <p>Release: <strong>{{ release_clock }}</strong> on the series' clock ({{ time_zone }}),
         which is {{ release_yours }} your time ({{ your_zone }}).<br>

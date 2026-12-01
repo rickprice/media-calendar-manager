@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT working_title, series_id::text AS \"series_id!\",\n                      coalesce(episode_number::text, '') AS \"episode_number!\",\n                      to_char(release_local, $2) AS \"release_local!\",\n                      format_id::text AS \"format_id!\", workflow_id::text AS \"workflow_id!\",\n                      brief, script\n                 FROM videos WHERE pkid = $1 AND archived_at IS NULL",
+  "query": "SELECT working_title, series_id::text AS \"series_id!\",\n                      coalesce(episode_number::text, '') AS \"episode_number!\",\n                      to_char(release_local, $2) AS \"release_local!\",\n                      format_id::text AS \"format_id!\", workflow_id::text AS \"workflow_id!\",\n                      brief, script, coalesce(folder_path, '') AS \"folder_path!\"\n                 FROM videos WHERE pkid = $1 AND archived_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -65,6 +65,12 @@
             "name": "script"
           }
         }
+      },
+      {
+        "ordinal": 8,
+        "name": "folder_path!",
+        "type_info": "Text",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -81,8 +87,9 @@
       null,
       null,
       false,
-      false
+      false,
+      null
     ]
   },
-  "hash": "34a017c6b0dd90dde6e351b192146c810178600b10b1e0fe27dc2642181521a4"
+  "hash": "803d14cd3604e41e2c5a7a13585f3847ee1ca111158d6245a0575c55fca027ee"
 }

@@ -13,6 +13,7 @@ use crate::{
         list::{Column, Kind, ListDef},
         ListResource, Record, Resource,
     },
+    folders::{self, Owner},
 };
 
 pub struct Calendars;
@@ -65,7 +66,7 @@ static DEF: ListDef = ListDef {
     sort: &[("name", false)],
 };
 
-static FIELDS: [Field; 2] = [
+static FIELDS: [Field; 3] = [
     Field {
         name: "name",
         label: "Name",
@@ -80,6 +81,7 @@ static FIELDS: [Field; 2] = [
         required: false,
         help: "What this calendar is for. Markdown.",
     },
+    folders::FIELD,
 ];
 
 impl ListResource for Calendars {
@@ -105,7 +107,8 @@ impl Resource for Calendars {
         _zone: &str,
     ) -> Result<Option<Record>, sqlx::Error> {
         let row = sqlx::query!(
-            "SELECT name, description FROM calendars WHERE pkid = $1 AND archived_at IS NULL",
+            r#"SELECT name, description, coalesce(folder_path, '') AS "folder_path!"
+                 FROM calendars WHERE pkid = $1 AND archived_at IS NULL"#,
             id
         )
         .fetch_optional(conn)
@@ -115,21 +118,26 @@ impl Resource for Calendars {
             values: HashMap::from([
                 ("name".into(), r.name),
                 ("description".into(), r.description),
+                ("folder_path".into(), r.folder_path),
             ]),
         }))
     }
 
     async fn insert(conn: &mut PgConnection, input: &Input) -> Result<Uuid, sqlx::Error> {
-        sqlx::query_scalar!(
+        let folder = folders::typed(&mut *conn, input).await?;
+        let id = sqlx::query_scalar!(
             "INSERT INTO calendars (name, description) VALUES ($1, $2) RETURNING pkid",
             input.text("name"),
             input.text("description"),
         )
-        .fetch_one(conn)
-        .await
+        .fetch_one(&mut *conn)
+        .await?;
+        folders::save(conn, Owner::Calendar, id, folder).await?;
+        Ok(id)
     }
 
     async fn update(conn: &mut PgConnection, id: Uuid, input: &Input) -> Result<(), sqlx::Error> {
+        let folder = folders::typed(&mut *conn, input).await?;
         sqlx::query!(
             "UPDATE calendars SET name = $2, description = $3
               WHERE pkid = $1 AND archived_at IS NULL",
@@ -137,9 +145,9 @@ impl Resource for Calendars {
             input.text("name"),
             input.text("description"),
         )
-        .execute(conn)
+        .execute(&mut *conn)
         .await?;
-        Ok(())
+        folders::save(conn, Owner::Calendar, id, folder).await
     }
 
     /// An archived calendar's grants give nothing, and its channels and videos drop out of
@@ -157,6 +165,7 @@ impl Resource for Calendars {
     fn explain(constraint: &str) -> Option<&'static str> {
         Some(match constraint {
             "calendars_name_unique" => "There is already a calendar with that name.",
+            c if folders::is_folder_constraint(c) => folders::REFUSED,
             _ => return None,
         })
     }

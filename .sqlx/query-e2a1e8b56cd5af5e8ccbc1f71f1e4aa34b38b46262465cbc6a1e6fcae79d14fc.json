@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.title, s.description, s.primary_channel_id::text AS \"primary_channel_id!\",\n                      s.time_zone_id::text AS \"time_zone_id!\",\n                      to_char(s.starts_at AT TIME ZONE tz.code, $2) AS \"starts_at!\",\n                      coalesce(to_char(s.ends_at AT TIME ZONE tz.code, $2), '') AS \"ends_at!\"\n                 FROM series s JOIN time_zones tz ON tz.pkid = s.time_zone_id\n                WHERE s.pkid = $1 AND s.archived_at IS NULL",
+  "query": "SELECT s.title, s.description, s.primary_channel_id::text AS \"primary_channel_id!\",\n                      s.time_zone_id::text AS \"time_zone_id!\",\n                      to_char(s.starts_at AT TIME ZONE tz.code, $2) AS \"starts_at!\",\n                      coalesce(to_char(s.ends_at AT TIME ZONE tz.code, $2), '') AS \"ends_at!\",\n                      coalesce(s.folder_path, '') AS \"folder_path!\"\n                 FROM series s JOIN time_zones tz ON tz.pkid = s.time_zone_id\n                WHERE s.pkid = $1 AND s.archived_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -48,6 +48,12 @@
         "name": "ends_at!",
         "type_info": "Text",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "folder_path!",
+        "type_info": "Text",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -62,8 +68,9 @@
       null,
       null,
       null,
+      null,
       null
     ]
   },
-  "hash": "39835c02551c39c873db9c97c151cedd662278be3c29fd009bd381f24a8980a4"
+  "hash": "e2a1e8b56cd5af5e8ccbc1f71f1e4aa34b38b46262465cbc6a1e6fcae79d14fc"
 }

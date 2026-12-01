@@ -7,6 +7,7 @@ pub mod crud;
 pub mod csrf;
 pub mod error;
 pub mod files;
+pub mod folders;
 pub mod gear;
 pub mod library;
 pub mod markdown;

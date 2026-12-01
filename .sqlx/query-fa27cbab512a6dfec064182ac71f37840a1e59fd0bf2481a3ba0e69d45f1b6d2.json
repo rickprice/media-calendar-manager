@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE videos SET folder_path = video_folder(pkid)\n              WHERE pkid = $1 AND folder_path IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fa27cbab512a6dfec064182ac71f37840a1e59fd0bf2481a3ba0e69d45f1b6d2"
+}

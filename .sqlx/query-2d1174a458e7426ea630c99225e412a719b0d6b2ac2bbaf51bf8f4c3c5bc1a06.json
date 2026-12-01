@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT name, description FROM calendars WHERE pkid = $1 AND archived_at IS NULL",
+  "query": "SELECT name, description, coalesce(folder_path, '') AS \"folder_path!\"\n                 FROM calendars WHERE pkid = $1 AND archived_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -24,6 +24,12 @@
             "name": "description"
           }
         }
+      },
+      {
+        "ordinal": 2,
+        "name": "folder_path!",
+        "type_info": "Text",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -33,8 +39,9 @@
     },
     "nullable": [
       false,
-      false
+      false,
+      null
     ]
   },
-  "hash": "317b3d1f194ea08e00917667167f1110692ce3cc7b3bb0f277687e1c40e691db"
+  "hash": "2d1174a458e7426ea630c99225e412a719b0d6b2ac2bbaf51bf8f4c3c5bc1a06"
 }

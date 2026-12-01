@@ -9,8 +9,9 @@ The app writes into this folder as well as reading it: it will create the folder
 episodes and shoots and write new Kdenlive starter projects, but never delete, move or
 overwrite a file. See [deployment.md](deployment.md) for mounting it read-write.
 
-Status: a proposal. Nothing in the app creates or enforces these folders yet; see
-[Proposed app changes](#proposed-app-changes) at the end.
+Status: the app names and saves folders for calendars, series, videos and appointments, and
+suggests where an asset's file goes (items 1 and 2 under
+[Proposed app changes](#proposed-app-changes)). It does not create folders on the NAS yet.
 
 ## The idea in four rules
 
@@ -334,15 +335,19 @@ mkdir -p main-brand/sunday-service/E012_advent-hope/{shoots,project/cache,media/
 
 None of these are built. Each is a separate piece of work, in rough order of value:
 
-1. **A saved folder on videos and appointments.** `videos.folder_path` and
-   `appointments.folder_path`: relative paths checked by `is_relative_path`, set when the
-   row is made from the names above (a shoot's suggested folder is in its episode, with a
-   choice of the calendar's `shoots` for one meant for several videos), shown with the Open link and copyable path, editable by
-   anyone who may modify the video. Unique among all rows, archived ones included, so two
-   episodes never share a folder.
-2. **Suggest asset paths.** When an asset is added to a video, start its path in that
-   episode's `media/` folder, or in the calendar's `library/<kind>/` when it is added to the
-   library, by asset kind.
+1. **A saved folder** (built, migration 0017). `folder_path` on calendars, series, videos
+   and appointments: a path below the file root, named from the names above when the row is
+   made (`calendar_folder()`, `series_folder()`, `video_folder()`, `appointment_folder()`),
+   never changed on its own, editable on each form ("Folder on the NAS"; empty keeps it).
+   Unique among all rows of its table, archived ones included, so a second "Sunday service"
+   gets `sunday-service-2`. An appointment's folder starts in its episode's `shoots/`;
+   change it to the calendar's `shoots/` for a shoot meant for several videos. The series,
+   video and appointment pages show the folder with the full path to copy.
+2. **Suggested asset paths** (built). Each asset kind has a library folder and an episode
+   folder (`asset_kinds.library_folder`, `episode_folder`). An asset with no file shows the
+   folder its file would go in: the episode's when exactly one video uses it, else the
+   calendar's `library/<kind>/`. A file typed as a bare name (`intro.wav`) is saved in that
+   folder.
 3. **One Kdenlive project per video.** The generator makes one project per episode, but the
    app links a project per segment (`segments.project_url`). A `videos.project_path`, filled
    from the folder above, fits how the starter is used; segments can keep theirs for anyone

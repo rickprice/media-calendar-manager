@@ -33,6 +33,7 @@ use crate::{
         ListResource, PageContext, Record, Resource,
     },
     error::{render, AppError},
+    folders::{self, Owner},
     AppState,
 };
 
@@ -150,7 +151,7 @@ static DEF: ListDef = ListDef {
     sort: &[("release_at", false), ("series", false)],
 };
 
-static FIELDS: [Field; 8] = [
+static FIELDS: [Field; 9] = [
     Field {
         name: "series_id",
         label: "Series",
@@ -207,6 +208,7 @@ static FIELDS: [Field; 8] = [
         required: false,
         help: "Markdown.",
     },
+    folders::FIELD,
 ];
 
 impl ListResource for Videos {
@@ -317,6 +319,8 @@ struct VideoPage {
     appointments: Option<Vec<AppointmentRow>>,
     kits: Vec<KitRow>,
     can_save_template: bool,
+    /// Its folder on the NAS, with the path to copy.
+    folder: Option<folders::View>,
 }
 
 impl Resource for Videos {
@@ -396,7 +400,7 @@ impl Resource for Videos {
                       coalesce(episode_number::text, '') AS "episode_number!",
                       to_char(release_local, $2) AS "release_local!",
                       format_id::text AS "format_id!", workflow_id::text AS "workflow_id!",
-                      brief, script
+                      brief, script, coalesce(folder_path, '') AS "folder_path!"
                  FROM videos WHERE pkid = $1 AND archived_at IS NULL"#,
             id,
             INPUT_TIME
@@ -414,6 +418,7 @@ impl Resource for Videos {
                 ("workflow_id".into(), r.workflow_id),
                 ("brief".into(), r.brief),
                 ("script".into(), r.script),
+                ("folder_path".into(), r.folder_path),
             ]),
         }))
     }
@@ -422,6 +427,7 @@ impl Resource for Videos {
     /// calendar and primary channel, with a Draft publication on the primary and each of its
     /// followers.
     async fn insert(conn: &mut PgConnection, input: &Input) -> Result<Uuid, sqlx::Error> {
+        let folder = folders::typed(&mut *conn, input).await?;
         let at = workflow::start(&mut *conn, &KIND, input.id("workflow_id"), None)
             .await
             .map_err(database_error)?;
@@ -444,6 +450,7 @@ impl Resource for Videos {
         )
         .fetch_one(&mut *conn)
         .await?;
+        folders::save(&mut *conn, Owner::Video, id, folder).await?;
         publications::add_drafts(conn, &[id]).await?;
         Ok(id)
     }
@@ -453,6 +460,7 @@ impl Resource for Videos {
     /// series on another primary channel swaps its Draft and Skipped publications for Drafts in
     /// the new group; one already uploaded or live keeps the move refused.
     async fn update(conn: &mut PgConnection, id: Uuid, input: &Input) -> Result<(), sqlx::Error> {
+        let folder = folders::typed(&mut *conn, input).await?;
         let new_primary = sqlx::query_scalar!(
             "SELECT primary_channel_id FROM series WHERE pkid = $1",
             input.id("series_id")
@@ -479,6 +487,7 @@ impl Resource for Videos {
         )
         .execute(&mut *conn)
         .await?;
+        folders::save(&mut *conn, Owner::Video, id, folder).await?;
         publications::add_drafts(conn, &[id]).await?;
         Ok(())
     }
@@ -546,7 +555,8 @@ impl Resource for Videos {
                       v.state_id AS "state_id!", tz.code AS time_zone,
                       to_char(v.release_local, $3) AS "release_clock!",
                       to_char(v.release_at AT TIME ZONE $2, $3) AS "release_yours!",
-                      to_char(v.finish_at AT TIME ZONE $2, $3) AS "finish_yours!"
+                      to_char(v.finish_at AT TIME ZONE $2, $3) AS "finish_yours!",
+                      (SELECT folder_path FROM videos WHERE pkid = $1) AS folder_path
                  FROM planned_videos v
                  JOIN series s ON s.pkid = v.series_id
                  JOIN calendars c ON c.pkid = v.calendar_id
@@ -775,6 +785,7 @@ impl Resource for Videos {
             },
         )
         .await?;
+        let folder = folders::view(&mut conn, ctx.signed_in.user.pkid, v.folder_path).await?;
         render(VideoPage {
             title: ctx.record.title,
             path: Self::PATH,
@@ -802,6 +813,7 @@ impl Resource for Videos {
             appointments,
             kits,
             can_save_template: access.allows(Screen::Templates, Permission::Insert, scope),
+            folder,
         })
     }
 }
@@ -809,6 +821,7 @@ impl Resource for Videos {
 pub fn explain(constraint: &str) -> Option<&'static str> {
     Some(match constraint {
         "videos_episode_unique" => "That series already has a video with that episode number.",
+        c if folders::is_folder_constraint(c) => folders::REFUSED,
         "videos_episode_number_ok" => "Episode numbers start at 1.",
         "videos_series_on_calendar" => "A video can only move to a series on its own calendar.",
         "publications_in_video_group" => {

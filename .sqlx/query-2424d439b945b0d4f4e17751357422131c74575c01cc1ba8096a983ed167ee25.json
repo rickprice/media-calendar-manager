@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT v.series_id AS \"series_id!\", s.title AS series, c.name AS calendar,\n                      v.calendar_id AS \"calendar_id!\", v.workflow_id AS \"workflow_id!\",\n                      v.state_id AS \"state_id!\", tz.code AS time_zone,\n                      to_char(v.release_local, $3) AS \"release_clock!\",\n                      to_char(v.release_at AT TIME ZONE $2, $3) AS \"release_yours!\",\n                      to_char(v.finish_at AT TIME ZONE $2, $3) AS \"finish_yours!\"\n                 FROM planned_videos v\n                 JOIN series s ON s.pkid = v.series_id\n                 JOIN calendars c ON c.pkid = v.calendar_id\n                 JOIN time_zones tz ON tz.pkid = s.time_zone_id\n                WHERE v.pkid = $1",
+  "query": "SELECT v.series_id AS \"series_id!\", s.title AS series, c.name AS calendar,\n                      v.calendar_id AS \"calendar_id!\", v.workflow_id AS \"workflow_id!\",\n                      v.state_id AS \"state_id!\", tz.code AS time_zone,\n                      to_char(v.release_local, $3) AS \"release_clock!\",\n                      to_char(v.release_at AT TIME ZONE $2, $3) AS \"release_yours!\",\n                      to_char(v.finish_at AT TIME ZONE $2, $3) AS \"finish_yours!\",\n                      (SELECT folder_path FROM videos WHERE pkid = $1) AS folder_path\n                 FROM planned_videos v\n                 JOIN series s ON s.pkid = v.series_id\n                 JOIN calendars c ON c.pkid = v.calendar_id\n                 JOIN time_zones tz ON tz.pkid = s.time_zone_id\n                WHERE v.pkid = $1",
   "describe": {
     "columns": [
       {
@@ -97,6 +97,12 @@
         "name": "finish_yours!",
         "type_info": "Text",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "folder_path",
+        "type_info": "Text",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -116,8 +122,9 @@
       false,
       null,
       null,
+      null,
       null
     ]
   },
-  "hash": "99918d65f35fca04c8779de59c070311f4fe4485d6301edbc607eedff3e34937"
+  "hash": "2424d439b945b0d4f4e17751357422131c74575c01cc1ba8096a983ed167ee25"
 }
