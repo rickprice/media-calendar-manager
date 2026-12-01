@@ -284,7 +284,7 @@ clip, a second thumbnail, a new music bed. Adding them should be quicker than ty
   it on only for folders where a wrong guess costs nothing.
 
 Each of those is an ordinary write, so it goes through the usual access check and lands in
-the audit log under the person who did it. A stray or misplaced file never turns into a wrong
+the audit log under the person who did it. Outside folders set to add by themselves, a stray file never turns into a wrong
 asset by itself, and someone without access to a calendar never sees its found files.
 
 ## Archive and clean-up
