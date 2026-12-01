@@ -45,6 +45,7 @@ media-calendar-manager/                      the file root (FILE_ROOT)
     │   ├── b-roll/
     │   ├── stock/
     │   ├── graphics/                        logos, bugs, backgrounds
+    │   ├── photos/                          headshots, places, licensed photos
     │   ├── lower-thirds/
     │   ├── music/
     │   ├── sfx/
@@ -82,6 +83,7 @@ media-calendar-manager/                      the file root (FILE_ROOT)
         │   ├── media/                       made for this episode only
         │   │   ├── footage/                 screen recordings, phone clips, not from a shoot
         │   │   ├── graphics/
+        │   │   ├── photos/                  edited or sent-in photos for this episode
         │   │   └── audio/                   voice-over, music edits
         │   ├── captions/
         │   │   └── sunday-service_E012_en.srt
@@ -107,7 +109,9 @@ media-calendar-manager/                      the file root (FILE_ROOT)
 | A clip a guest emailed, a phone video | `<calendar>/inbox/`, then filed | Somewhere to land before anyone decides what it is. |
 | Music, sound effects, stock, logos used by several series | `<calendar>/library/<kind>/` | The calendar's asset library, like the app's. |
 | The series' open, theme, lower-third template | `<calendar>/<series>/_package/` | Every episode of the series uses it, no other series does. |
-| Graphics, voice-over, screen recordings for one episode | `<episode>/media/` | Only this episode uses it. |
+| Graphics, photos, voice-over, screen recordings for one episode | `<episode>/media/` | Only this episode uses it. |
+| Photos taken at a shoot | that shoot's `stills/`, as they came off the camera | Like footage, they are originals. |
+| Photos used across series (host headshots, the building), licensed photos | `<calendar>/library/photos/` | Kept apart from logos and designed graphics. |
 | The Kdenlive project | `<episode>/project/` | Next to what it edits. |
 | Proxies and Kdenlive's thumbnails | `<episode>/project/cache/` | Shared by every editor, and safe to delete. |
 | Review cuts | `<episode>/exports/review/` | Throwaway; delete after the episode is live. |
@@ -241,7 +245,8 @@ work out each new file from where it sits:
 | --- | --- |
 | `shoots/…/<X>-cam/` | A-roll for an episode's own shoot, B-roll for a calendar shoot (a person can change it) |
 | `shoots/…/sound/` | A-roll sound, kept with its shoot |
-| `shoots/…/stills/` | Graphic |
+| `shoots/…/stills/` | Photo |
+| `library/photos/`, `media/photos/` | Photo |
 | `library/b-roll/` | B-roll |
 | `library/stock/` | Stock footage |
 | `library/graphics/`, `media/graphics/`, `_package/graphics/`, `_package/open/`, `_package/close/` | Graphic |
@@ -311,14 +316,14 @@ Make the top of the tree once, for a calendar called `main-brand`:
 cd /mnt/media/media-calendar-manager      # wherever the NAS is mounted
 mkdir -p _company/{gear,fonts,templates/{kdenlive,titles,luts,render-presets}}
 mkdir -p main-brand/{inbox,shoots,paperwork/{talent-releases,clearances}}
-mkdir -p main-brand/library/{b-roll,stock,graphics,lower-thirds,music,sfx,other}
+mkdir -p main-brand/library/{b-roll,stock,graphics,photos,lower-thirds,music,sfx,other}
 ```
 
 Then for each series, and each episode in it:
 
 ```sh
 mkdir -p main-brand/sunday-service/_package/{open,close,music,graphics,project}
-mkdir -p main-brand/sunday-service/E012_advent-hope/{shoots,project/cache,media/{footage,graphics,audio},captions,thumbnails,exports/{review,master}}
+mkdir -p main-brand/sunday-service/E012_advent-hope/{shoots,project/cache,media/{footage,graphics,photos,audio},captions,thumbnails,exports/{review,master}}
 ```
 
 ## Proposed app changes

@@ -545,7 +545,7 @@ INSERT INTO segment_kinds (code, label, sort_order) VALUES
     ('end_screen', 'End screen', 70), ('other', 'Other', 90);
 INSERT INTO asset_kinds (code, label, sort_order) VALUES
     ('a_roll', 'A-roll', 10), ('b_roll', 'B-roll', 20), ('stock', 'Stock footage', 30),
-    ('graphic', 'Graphic', 40), ('lower_third', 'Lower third', 50), ('music', 'Music', 60),
+    ('graphic', 'Graphic', 40), ('photo', 'Photo', 45), ('lower_third', 'Lower third', 50), ('music', 'Music', 60),
     ('sfx', 'Sound effects', 70), ('voiceover', 'Voice-over', 80), ('thumbnail', 'Thumbnail', 90),
     ('captions', 'Captions', 100), ('other', 'Other', 190);
 INSERT INTO visibilities (code, label, sort_order) VALUES
