@@ -268,6 +268,21 @@ list of found files, each with its guessed video and kind. From there a person e
 - **adds** it as a new asset, with the guesses filled in and changeable; or
 - **ignores** it, and it is not offered again.
 
+**Unexpected files are welcome.** Most finds won't match anything planned: an extra B-roll
+clip, a second thumbnail, a new music bed. Adding them should be quicker than typing them in:
+
+- **Add many at once.** Tick several finds (or a whole roll, or everything new in a folder)
+  and add them as new assets in one step, each with its guessed video and kind.
+- **New folders, not just new files.** A shoot folder the app doesn't know yet
+  (`shoots/2026/2026-12-09_choir-rehearsal/`) is offered as a new shoot on the right video,
+  with its date and name read from the folder name and its folder saved. A new episode
+  folder is offered the same way, as a new video in that series. A person still checks the
+  details, because a folder name can't give a release time or a workflow.
+- **Folders that add by themselves (optional).** An admin can mark a folder, say
+  `library/sfx/`, as one whose new files become assets without anyone confirming. The audit
+  log records them as added by the scanner, from that folder's setting. Off by default; turn
+  it on only for folders where a wrong guess costs nothing.
+
 Each of those is an ordinary write, so it goes through the usual access check and lands in
 the audit log under the person who did it. A stray or misplaced file never turns into a wrong
 asset by itself, and someone without access to a calendar never sees its found files.
