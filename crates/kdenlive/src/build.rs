@@ -1,0 +1,436 @@
+//! Turns a [`Spec`] into a laid-out project: bin clips and folders, what sits where on
+//! which track, and the guides. Everything here is in frames.
+
+use crate::probe::{kind_from_name, MediaKind, Probe};
+use crate::spec::{Spec, TrackRef};
+use crate::time::{Length, Profile};
+use crate::Error;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+use uuid::Uuid;
+
+/// Guide colours, the same nine Kdenlive starts a project with.
+pub(crate) const PALETTE: [&str; 9] = [
+    "#9b59b6", "#3daee9", "#1abc9c", "#1cdc9a", "#c9ce3b", "#fdbc4b", "#f39c1f", "#f47750",
+    "#da4453",
+];
+
+/// Hands out uuids, random or numbered.
+pub(crate) struct Ids {
+    fixed: bool,
+    next: u128,
+}
+
+impl Ids {
+    pub(crate) fn new(fixed: bool) -> Ids {
+        Ids { fixed, next: 1 }
+    }
+
+    pub(crate) fn uuid(&mut self) -> Uuid {
+        if self.fixed {
+            self.next += 1;
+            Uuid::from_u128(self.next - 1)
+        } else {
+            Uuid::new_v4()
+        }
+    }
+
+    /// Kdenlive's document id is the creation time in milliseconds.
+    pub(crate) fn document_id(&self) -> u128 {
+        if self.fixed {
+            0
+        } else {
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis())
+        }
+    }
+}
+
+pub(crate) enum Source {
+    File { resource: String, kind: MediaKind },
+    Color { rgba: String },
+}
+
+pub(crate) struct BinClip {
+    pub id: u32,
+    pub control: Uuid,
+    pub name: Option<String>,
+    pub folder: Option<u32>,
+    pub source: Source,
+    /// Frames, when known.
+    pub length: Option<u64>,
+    /// Why the length isn't known.
+    probe_error: Option<String>,
+}
+
+impl BinClip {
+    pub(crate) fn has_audio(&self) -> bool {
+        matches!(
+            self.source,
+            Source::File {
+                kind: MediaKind::AudioVideo | MediaKind::Audio,
+                ..
+            }
+        )
+    }
+
+    pub(crate) fn has_video(&self) -> bool {
+        !matches!(
+            self.source,
+            Source::File {
+                kind: MediaKind::Audio,
+                ..
+            }
+        )
+    }
+}
+
+/// One clip on a track.
+pub(crate) struct Placement {
+    pub start: u64,
+    pub clip: usize,
+    pub source_in: u64,
+    pub length: u64,
+    segment: usize,
+}
+
+pub(crate) struct Guide {
+    pub position: u64,
+    pub length: u64,
+    pub comment: String,
+    pub category: usize,
+}
+
+pub(crate) struct Project {
+    pub profile: Profile,
+    pub title: String,
+    pub root: String,
+    pub folders: Vec<(u32, String)>,
+    pub sequence_folder: u32,
+    pub sequence_id: u32,
+    pub sequence_uuid: Uuid,
+    pub clips: Vec<BinClip>,
+    /// Index 0 is V1.
+    pub video: Vec<Vec<Placement>>,
+    /// Index 0 is A1.
+    pub audio: Vec<Vec<Placement>>,
+    pub guides: Vec<Guide>,
+    /// Guide category names, in order; colours come from [`PALETTE`].
+    pub categories: Vec<String>,
+    /// Frames.
+    pub total: u64,
+    /// Files that couldn't be probed.
+    pub warnings: Vec<String>,
+}
+
+struct Builder<'a> {
+    spec: &'a Spec,
+    probe: &'a dyn Probe,
+    profile: Profile,
+    next_id: u32,
+    folders: Vec<(u32, String)>,
+    clips: Vec<BinClip>,
+    by_path: HashMap<PathBuf, usize>,
+    declared: HashMap<PathBuf, Length>,
+    warnings: Vec<String>,
+}
+
+impl Builder<'_> {
+    fn id(&mut self) -> u32 {
+        self.next_id += 1;
+        self.next_id - 1
+    }
+
+    fn folder(&mut self, name: &str) -> u32 {
+        if let Some((id, _)) = self.folders.iter().find(|(_, n)| n == name) {
+            return *id;
+        }
+        let id = self.id();
+        self.folders.push((id, name.to_string()));
+        id
+    }
+
+    fn resolve(&self, asset: &Path) -> PathBuf {
+        match &self.spec.media_root {
+            Some(root) => root.join(asset),
+            None => asset.to_path_buf(),
+        }
+    }
+
+    /// The bin clip for a file, added on first use.
+    fn file_clip(&mut self, asset: &Path, folder: &str, ids: &mut Ids) -> usize {
+        let path = self.resolve(asset);
+        if let Some(&i) = self.by_path.get(&path) {
+            return i;
+        }
+        let probed = self.probe.probe(&path);
+        let declared = self
+            .declared
+            .get(asset)
+            .or_else(|| self.declared.get(&path))
+            .copied();
+        let fps = self.profile.fps;
+        let (kind, seconds, probe_error) = match probed {
+            Ok(info) => (info.kind, info.seconds, None),
+            Err(e) => {
+                self.warnings.push(format!("{}: {e}", path.display()));
+                (kind_from_name(&path), None, Some(e))
+            }
+        };
+        // A probed length beats a typed one.
+        let length = seconds
+            .map(|s| fps.frames(s))
+            .or_else(|| declared.map(|l| l.frames(fps)));
+        let probe_error = if length.is_none() && kind != MediaKind::Image {
+            Some(probe_error.unwrap_or_else(|| "it couldn't be probed".to_string()))
+        } else {
+            None
+        };
+        let folder = self.folder(folder);
+        let id = self.id();
+        self.clips.push(BinClip {
+            id,
+            control: ids.uuid(),
+            name: None,
+            folder: Some(folder),
+            source: Source::File {
+                resource: path.to_string_lossy().into_owned(),
+                kind,
+            },
+            length,
+            probe_error,
+        });
+        self.by_path.insert(path, self.clips.len() - 1);
+        self.clips.len() - 1
+    }
+}
+
+pub(crate) fn build(spec: &Spec, probe: &dyn Probe, ids: &mut Ids) -> Result<Project, Error> {
+    let profile =
+        Profile::named(&spec.profile).ok_or_else(|| Error::UnknownProfile(spec.profile.clone()))?;
+    let (nv, na) = (spec.tracks.video, spec.tracks.audio);
+    if !(1..=20).contains(&nv) || na > 20 {
+        return Err(Error::TrackCount);
+    }
+    let fps = profile.fps;
+    let mut b = Builder {
+        spec,
+        probe,
+        profile: profile.clone(),
+        next_id: 1,
+        folders: Vec::new(),
+        clips: Vec::new(),
+        by_path: HashMap::new(),
+        declared: spec
+            .assets
+            .iter()
+            .filter_map(|a| Some((a.path.clone(), a.length?)))
+            .collect(),
+        warnings: Vec::new(),
+    };
+    let sequence_folder = b.folder("Sequences");
+    let sequence_id = b.id();
+    let sequence_uuid = ids.uuid();
+
+    for asset in &spec.assets {
+        let folder = asset.folder.as_deref().unwrap_or("Media");
+        b.file_clip(&asset.path, folder, ids);
+    }
+
+    let mut categories: Vec<String> = Vec::new();
+    let mut video: Vec<Vec<Placement>> = (0..nv).map(|_| Vec::new()).collect();
+    let mut audio: Vec<Vec<Placement>> = (0..na).map(|_| Vec::new()).collect();
+    let mut guides = Vec::new();
+    let mut cursor = 0u64;
+
+    for (si, seg) in spec.segments.iter().enumerate() {
+        let planned = seg.planned.map_or(0, |l| l.frames(fps));
+        let mut end = planned;
+        let mut has_picture = false;
+        for clip in &seg.clips {
+            let track = clip.track;
+            let (exists, is_audio) = match track {
+                TrackRef::Video(n) => (n <= nv, false),
+                TrackRef::Audio(n) => (n <= na, true),
+            };
+            if !exists {
+                return Err(Error::NoSuchTrack {
+                    segment: seg.title.clone(),
+                    track,
+                    video: nv,
+                    audio: na,
+                });
+            }
+            let ci = b.file_clip(
+                &clip.asset,
+                clip.folder.as_deref().unwrap_or(&seg.title),
+                ids,
+            );
+            let bin = &b.clips[ci];
+            let wrong = |reason| Error::WrongTrack {
+                segment: seg.title.clone(),
+                path: clip.asset.clone(),
+                track,
+                reason,
+            };
+            if is_audio && !bin.has_audio() {
+                return Err(wrong("it has no sound"));
+            }
+            if !is_audio && !bin.has_video() {
+                return Err(wrong("it has no picture; put it on an audio track"));
+            }
+            let at = clip.at.map_or(0, |l| l.frames(fps));
+            let source_in = clip.from.map_or(0, |l| l.frames(fps));
+            let is_image = matches!(
+                bin.source,
+                Source::File {
+                    kind: MediaKind::Image,
+                    ..
+                }
+            );
+            let length = match (clip.length, bin.length) {
+                (Some(l), _) => l.frames(fps),
+                (None, _) if is_image => planned
+                    .checked_sub(at)
+                    .filter(|l| *l > 0)
+                    .unwrap_or_else(|| fps.frames(5.0)),
+                (None, Some(total)) => total.saturating_sub(source_in),
+                (None, None) => {
+                    return Err(Error::UnknownLength {
+                        segment: seg.title.clone(),
+                        path: clip.asset.clone(),
+                        reason: bin.probe_error.clone().unwrap_or_default(),
+                    })
+                }
+            };
+            if !is_image {
+                if let Some(total) = bin.length {
+                    if source_in + length > total || length == 0 {
+                        return Err(Error::PastEnd {
+                            segment: seg.title.clone(),
+                            path: clip.asset.clone(),
+                            frames: total,
+                        });
+                    }
+                }
+            }
+            let place = Placement {
+                start: cursor + at,
+                clip: ci,
+                source_in,
+                length,
+                segment: si,
+            };
+            end = end.max(at + length);
+            match track {
+                TrackRef::Video(n) => {
+                    has_picture = true;
+                    video[usize::from(n) - 1].push(place);
+                }
+                TrackRef::Audio(n) => audio[usize::from(n) - 1].push(place),
+            }
+        }
+        if end == 0 {
+            return Err(Error::EmptySegment {
+                segment: seg.title.clone(),
+            });
+        }
+        let kind = seg.kind.clone().unwrap_or_else(|| "Segment".to_string());
+        let category = match categories.iter().position(|c| *c == kind) {
+            Some(i) => i,
+            None => {
+                categories.push(kind);
+                categories.len() - 1
+            }
+        };
+        if !has_picture {
+            let folder = b.folder("Placeholders");
+            let id = b.id();
+            let colour = PALETTE[category % PALETTE.len()];
+            b.clips.push(BinClip {
+                id,
+                control: ids.uuid(),
+                name: Some(format!("{} (placeholder)", seg.title)),
+                folder: Some(folder),
+                source: Source::Color {
+                    rgba: format!("0x{}ff", &colour[1..]),
+                },
+                length: Some(end),
+                probe_error: None,
+            });
+            video[0].push(Placement {
+                start: cursor,
+                clip: b.clips.len() - 1,
+                source_in: 0,
+                length: end,
+                segment: si,
+            });
+        }
+        guides.push(Guide {
+            position: cursor,
+            length: end,
+            comment: seg.title.clone(),
+            category,
+        });
+        cursor += end;
+    }
+
+    // Still pictures are as long in the bin as their longest use.
+    for track in video.iter() {
+        for p in track {
+            let clip = &mut b.clips[p.clip];
+            if matches!(
+                clip.source,
+                Source::File {
+                    kind: MediaKind::Image,
+                    ..
+                }
+            ) {
+                clip.length = Some(clip.length.unwrap_or(0).max(p.length));
+            }
+        }
+    }
+
+    for (tracks, make) in [
+        (&mut video, TrackRef::Video as fn(u8) -> TrackRef),
+        (&mut audio, TrackRef::Audio),
+    ] {
+        for (i, track) in tracks.iter_mut().enumerate() {
+            track.sort_by_key(|p| p.start);
+            for pair in track.windows(2) {
+                if pair[0].start + pair[0].length > pair[1].start {
+                    return Err(Error::Overlap {
+                        segment: spec.segments[pair[1].segment].title.clone(),
+                        track: make(i as u8 + 1),
+                    });
+                }
+            }
+        }
+    }
+
+    let root = spec
+        .project_folder
+        .clone()
+        .or_else(|| spec.media_root.clone())
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default();
+
+    Ok(Project {
+        profile,
+        title: spec.title.clone(),
+        root,
+        folders: b.folders,
+        sequence_folder,
+        sequence_id,
+        sequence_uuid,
+        clips: b.clips,
+        video,
+        audio,
+        guides,
+        categories,
+        total: cursor,
+        warnings: b.warnings,
+    })
+}
