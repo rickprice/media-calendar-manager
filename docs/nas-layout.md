@@ -5,6 +5,10 @@ on the company's NAS. Everything lives under one folder, `media-calendar-manager
 folder is the app's **file root** (`FILE_ROOT`, or Admin > Settings). The app stores every
 path relative to it, so the layout below is also the shape of the paths you see in the app.
 
+The app writes into this folder as well as reading it: it will create the folders for new
+episodes and shoots and write new Kdenlive starter projects, but never delete, move or
+overwrite a file. See [deployment.md](deployment.md) for mounting it read-write.
+
 Status: a proposal. Nothing in the app creates or enforces these folders yet; see
 [Proposed app changes](#proposed-app-changes) at the end.
 
@@ -344,10 +348,9 @@ None of these are built. Each is a separate piece of work, in rough order of val
    from the folder above, fits how the starter is used; segments can keep theirs for anyone
    editing a segment on its own.
 4. **"Make starter project" on a video.** Fills a `kdenlive::Spec` from the rundown and its
-   assets and writes it to `<episode>/project/`. This needs the share mounted read-write on
-   the server, which [deployment.md](deployment.md) currently mounts read-only; the
-   alternative is to offer the YAML for download and run `kdenlive-starter` on the editing
-   computer.
+   assets and writes it to `<episode>/project/`. The app writes it into the file root,
+   which is why [deployment.md](deployment.md) mounts the share read-write. It never
+   overwrites: if a project is already there, the new one gets the next free name.
 5. **Move a folder.** An admin action that changes every stored path starting with one prefix
    (assets, video and appointment folders, model thumbnails) in one audited transaction, for
    when a calendar or series moves to other storage.

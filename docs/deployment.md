@@ -18,11 +18,27 @@ use NixOS, but the steps are the same anywhere: Postgres, one binary, and its en
   | `FILE_ROOT` | no | The folder where the company's media share is mounted on the server, e.g. `/mnt/media`. Asset files and equipment thumbnails are paths inside it. When set it wins over the root an admin saves under Admin > Settings. |
   | `RUST_LOG` | no | Log level, e.g. `info` |
 
-**The media share** (optional): mount the NAS read-only on the server (on NixOS, a
-`fileSystems."/mnt/media"` entry) and point the file root at it, with `FILE_ROOT` or on the
-settings page. The app reads files from it to send them to people who may see them, and
-never writes there. Each person can say where the same share is on their own computer
-(Dashboard > My file folder), so the full paths the app shows them to copy work there.
+**The media share** (optional): mount the NAS **read-write** on the server (on NixOS, a
+`fileSystems."/mnt/media"` entry) and point the file root at the app's folder on it, e.g.
+`/mnt/media/media-calendar-manager`, with `FILE_ROOT` or on the settings page. The folder
+layout is in [nas-layout.md](nas-layout.md).
+
+The app both reads and writes there:
+
+- It **reads** files to send them to people who may see them (asset files, equipment
+  thumbnails).
+- It **writes** new things into the file root: folders for new episodes and shoots, and new
+  Kdenlive starter projects made from a video's rundown. (These arrive with the features
+  listed under "Proposed app changes" in nas-layout.md.)
+- It **never deletes, moves or overwrites** a file. A starter project is written under a new
+  name if one is already there, so an editor's work is never replaced.
+
+So the account the app runs as needs write access to the file root, and what it creates
+should be editable by the people who edit: give the share a group the editors and the app
+both belong to, and have the app create files group-writable (the service settings below).
+
+Each person can say where the same share is on their own computer (Dashboard > My file
+folder), so the full paths the app shows them to copy work there.
 
 On start the app applies any migrations the database doesn't have yet (each in its own
 transaction, so a failed one leaves the database as it was), then creates its session table
@@ -78,6 +94,7 @@ disk does not survive the disk.
     wantedBy = [ "multi-user.target" ];
     environment = {
       DATABASE_URL = "postgres:///media_calendar?host=/run/postgresql";
+      FILE_ROOT = "/mnt/media/media-calendar-manager";   # omit if not using the media share
       RUST_LOG = "info";
     };
     serviceConfig = {
@@ -88,6 +105,10 @@ disk does not survive the disk.
       ProtectSystem = "strict";
       ProtectHome = true;
       PrivateTmp = true;
+      # The media share: ProtectSystem makes everything read-only except the paths listed here.
+      ReadWritePaths = [ "/mnt/media/media-calendar-manager" ];
+      SupplementaryGroups = [ "media" ];   # the share's group, shared with the editors
+      UMask = "0002";                       # new files and folders are group-writable
     };
   };
 }
