@@ -106,6 +106,42 @@ const SHOWN: [&str; 7] = [
     "text/plain",
 ];
 
+/// How a file can be previewed in a browser (on a phone too), from its name. None for
+/// anything a browser can't show: those stay on the NAS and are never sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Preview {
+    Image,
+    Video,
+    Audio,
+    /// Text and PDFs, opened in their own tab.
+    Page,
+}
+
+impl Preview {
+    pub fn of(relative: &str) -> Option<Preview> {
+        let mime = mime_guess::from_path(relative).first()?;
+        if !shown_inline(mime.essence_str()) {
+            return None;
+        }
+        Some(match mime.type_().as_str() {
+            "image" => Preview::Image,
+            "video" => Preview::Video,
+            "audio" => Preview::Audio,
+            _ => Preview::Page,
+        })
+    }
+
+    /// For templates: "image", "video", "audio" or "page".
+    pub fn name(self) -> &'static str {
+        match self {
+            Preview::Image => "image",
+            Preview::Video => "video",
+            Preview::Audio => "audio",
+            Preview::Page => "page",
+        }
+    }
+}
+
 fn shown_inline(content_type: &str) -> bool {
     let base = content_type.split(';').next().unwrap_or_default().trim();
     SHOWN.contains(&base) || base.starts_with("video/") || base.starts_with("audio/")
@@ -151,16 +187,20 @@ pub async fn send(
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default()
         .to_string();
-    let inline = shown_inline(&content_type);
-    if !inline {
-        headers.insert(
-            header::CONTENT_TYPE,
-            HeaderValue::from_static("application/octet-stream"),
-        );
+    // Only what a browser can preview is sent. Everything else (editing projects, camera
+    // originals, masters) stays on the NAS, to be opened there.
+    if !shown_inline(&content_type) {
+        return Ok((
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            format!(
+                "A browser can't preview this kind of file. Open it from the NAS: {}",
+                full_path(&root.path, relative)
+            ),
+        )
+            .into_response());
     }
     let disposition = format!(
-        "{}; filename*=UTF-8''{}",
-        if inline { "inline" } else { "attachment" },
+        "inline; filename*=UTF-8''{}",
         encode_name(&file_name(&file))
     );
     if let Ok(value) = HeaderValue::from_str(&disposition) {
@@ -236,6 +276,19 @@ mod tests {
         assert!(!shown_inline("text/html"));
         assert!(!shown_inline("image/svg+xml"));
         assert!(!shown_inline("application/octet-stream"));
+    }
+
+    #[test]
+    fn previews_follow_the_file_type() {
+        assert_eq!(Preview::of("a/clip.mp4"), Some(Preview::Video));
+        assert_eq!(Preview::of("a/still.JPG"), Some(Preview::Image));
+        assert_eq!(Preview::of("theme.wav"), Some(Preview::Audio));
+        assert_eq!(Preview::of("notes.txt"), Some(Preview::Page));
+        assert_eq!(Preview::of("release.pdf"), Some(Preview::Page));
+        assert_eq!(Preview::of("logo.svg"), None);
+        assert_eq!(Preview::of("show.kdenlive"), None);
+        assert_eq!(Preview::of("page.html"), None);
+        assert_eq!(Preview::of("A001C003.braw"), None);
     }
 
     #[test]

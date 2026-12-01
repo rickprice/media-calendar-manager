@@ -284,6 +284,9 @@ struct AssetPage {
     uses: Option<Vec<UseRow>>,
     /// With no file yet: the folder its file would go in, with the path to copy.
     folder: Option<folders::View>,
+    /// How its file can be previewed here: "image", "video", "audio" or "page"; None when a
+    /// browser can't show it.
+    preview: Option<&'static str>,
 }
 
 /// The calendar a live asset is on (its calendar live too).
@@ -626,6 +629,11 @@ impl Resource for Assets {
             can_archive: access.allows(SCREEN, Permission::Delete, scope),
             your_zone: zone.to_string(),
             copy_path,
+            preview: a
+                .file_path
+                .as_deref()
+                .and_then(files::Preview::of)
+                .map(files::Preview::name),
             file_path: a.file_path,
             uses,
             folder,

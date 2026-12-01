@@ -25,8 +25,10 @@ layout is in [nas-layout.md](nas-layout.md).
 
 The app both reads and writes there:
 
-- It **reads** files to send them to people who may see them (asset files, equipment
-  thumbnails).
+- It **reads** files to preview them for people who may see them: pictures, video, audio,
+  text and PDFs play or show in the browser (phones too; video streams in ranges, so it can be
+  scrubbed). Anything a browser can't show (editing projects, camera originals) is never
+  sent: the page gives its path on the NAS instead.
 - It **writes** new things into the file root: an episode's folders and a new Kdenlive
   starter project made from a video's rundown ("Make starter project" on a video).
 - It **never deletes, moves or overwrites** a file. A starter project is written under a new
