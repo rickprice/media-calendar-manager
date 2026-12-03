@@ -142,9 +142,20 @@ impl Preview {
     }
 }
 
+/// Video a phone's browser can play. Pro camera files (MXF, AVCHD's MTS, Matroska, AVI) are
+/// not on it: a browser can't play them, so they stay on the NAS rather than being sent, often
+/// several gigabytes, to a player that only shows an error. Edit them in Kdenlive.
+const PLAYABLE_VIDEO: [&str; 5] = [
+    "video/mp4",
+    "video/webm",
+    "video/quicktime",
+    "video/ogg",
+    "video/x-m4v",
+];
+
 fn shown_inline(content_type: &str) -> bool {
     let base = content_type.split(';').next().unwrap_or_default().trim();
-    SHOWN.contains(&base) || base.starts_with("video/") || base.starts_with("audio/")
+    SHOWN.contains(&base) || PLAYABLE_VIDEO.contains(&base) || base.starts_with("audio/")
 }
 
 /// The file at `relative` below `root`, after following links: None when it isn't there, isn't
@@ -276,6 +287,9 @@ mod tests {
         assert!(!shown_inline("text/html"));
         assert!(!shown_inline("image/svg+xml"));
         assert!(!shown_inline("application/octet-stream"));
+        assert!(!shown_inline("application/mxf"));
+        assert!(!shown_inline("video/vnd.dlna.mpeg-tts"));
+        assert!(!shown_inline("video/x-matroska"));
     }
 
     #[test]
@@ -289,6 +303,11 @@ mod tests {
         assert_eq!(Preview::of("show.kdenlive"), None);
         assert_eq!(Preview::of("page.html"), None);
         assert_eq!(Preview::of("A001C003.braw"), None);
+        assert_eq!(Preview::of("XDROOT/Clip/C0001.MXF"), None);
+        assert_eq!(Preview::of("CONTENTS/VIDEO/0001AB.mxf"), None);
+        assert_eq!(Preview::of("PRIVATE/AVCHD/BDMV/STREAM/00000.MTS"), None);
+        assert_eq!(Preview::of("a/clip.MOV"), Some(Preview::Video));
+        assert_eq!(Preview::of("a/clip.webm"), Some(Preview::Video));
     }
 
     #[test]
