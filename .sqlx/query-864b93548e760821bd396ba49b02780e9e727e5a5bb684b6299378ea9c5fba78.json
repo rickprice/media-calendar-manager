@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.folder_path || '/paperwork/clearances' AS folder,\n                  coalesce(substring(v.folder_path FROM '[^/]+$'), folder_slug(v.working_title))\n                    || '_' || folder_slug(n.name) AS \"name!\"\n             FROM clearance_needs n\n             JOIN videos v ON v.pkid = n.video_id\n             JOIN calendars c ON c.pkid = n.calendar_id\n            WHERE n.pkid = $1 AND NOT n.needs_location",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "folder",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "864b93548e760821bd396ba49b02780e9e727e5a5bb684b6299378ea9c5fba78"
+}

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO locations (name) VALUES ($1) RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1a0f0d698629475f4bb7e92d676df1bbc621dad7854cb16a53984fa254ff3d27"
+}

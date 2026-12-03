@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO clearance_needs (calendar_id, video_id, kind_id, name, location_id,\n                                      needs_location)\n         SELECT v.calendar_id, v.pkid, k.pkid, 'The cafe', $2, TRUE\n           FROM videos v, clearance_kinds k WHERE v.pkid = $1 AND k.code = 'location'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "436377a471df8069af11976e6074999d7e134fcbfc12c0eee9c9c085041dbcc7"
+}

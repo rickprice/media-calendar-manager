@@ -517,7 +517,7 @@ static TALENT_DEF: ListDef = ListDef {
     from: "appointment_talent b
            JOIN appointments a ON a.pkid = b.appointment_id
            JOIN talent t ON t.pkid = b.talent_id
-           JOIN video_releases r ON r.need_id = b.pkid
+           JOIN talent_release_status r ON r.talent_id = b.talent_id
            JOIN videos v ON v.pkid = a.video_id
            JOIN series s ON s.pkid = v.series_id
            JOIN calendars c ON c.pkid = b.calendar_id",
@@ -586,8 +586,13 @@ struct TalentBookingPage {
     starts: String,
     /// None when the person can't see the calendar's releases.
     status: Option<String>,
+    /// Their latest signed release, when the viewer may open the talent list.
     release_id: Option<Uuid>,
+    /// Whether a release of theirs is in force now.
+    in_force: bool,
+    talent_id: Uuid,
     can_file: bool,
+    file_action: String,
     can_archive: bool,
     your_zone: String,
     /// Now, as a date-time input wants it in the viewer's zone: the filing form's default.
@@ -728,11 +733,11 @@ impl Resource for TalentBookings {
         let zone = ctx.signed_in.user.time_zone.as_str();
         let b = sqlx::query!(
             r#"SELECT b.appointment_id, a.name, to_char(a.starts_at AT TIME ZONE $2, $3) AS "starts!",
-                      r.status AS "status?", r.release_id,
+                      r.status AS "status!", r.release_id, b.talent_id,
                       to_char(now() AT TIME ZONE $2, $4) AS "now_local!"
                  FROM appointment_talent b
                  JOIN appointments a ON a.pkid = b.appointment_id
-                 LEFT JOIN video_releases r ON r.need_id = b.pkid
+                 JOIN talent_release_status r ON r.talent_id = b.talent_id
                 WHERE b.pkid = $1"#,
             ctx.id,
             zone,
@@ -755,18 +760,20 @@ impl Resource for TalentBookings {
             appointment: b.name,
             starts: b.starts,
             status: sees_releases.then(|| {
-                match b.status.as_deref() {
-                    Some("ok") => "In hand",
-                    Some("expired") => "Expired",
+                match b.status.as_str() {
+                    "ok" => "In hand",
+                    "expired" => "Expired",
                     _ => "Missing: nothing signed yet",
                 }
                 .to_string()
             }),
-            release_id: b.release_id.filter(|_| sees_releases),
-            can_file: write::allowed(
-                access,
-                Need::Screen(Screen::Releases, Permission::Insert, ctx.scope),
-            ),
+            in_force: b.status == "ok",
+            release_id: b
+                .release_id
+                .filter(|_| company(access, Screen::Talent, Permission::View)),
+            talent_id: b.talent_id,
+            can_file: company(access, Screen::Talent, Permission::Insert),
+            file_action: format!("{}/{}/release", Self::PATH, ctx.id),
             can_archive: write::allowed(
                 access,
                 Need::Screen(SCREEN, Permission::Delete, ctx.scope),

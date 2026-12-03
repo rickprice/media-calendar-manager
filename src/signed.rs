@@ -2,9 +2,13 @@
 //! uploaded from a phone or browser as a PDF or a photo, or a link, or both. Personal data, so
 //! the files sit in `paperwork` folders and open only for people who may see the release.
 
-use sqlx::PgConnection;
+use std::collections::HashMap;
 
-use crate::{files, uploads};
+use axum::extract::Multipart;
+use sqlx::PgConnection;
+use tower_sessions::Session;
+
+use crate::{error::AppError, files, uploads};
 
 /// What a signed copy may be: a PDF or a photo of the paper.
 pub const KINDS: [&str; 9] = [
@@ -70,6 +74,34 @@ pub async fn copy_view(
 fn is_web(url: &str) -> bool {
     let lower = url.trim().to_ascii_lowercase();
     lower.starts_with("https://") || lower.starts_with("http://")
+}
+
+/// Takes a filing form's signed copy into `folder` below `root`, named `stem` plus its
+/// extension, and gives back its path with the form's other fields. Ok(Err) is a message for
+/// the person; nothing is kept then. A caller that then refuses the fields takes the file back
+/// with [`uploads::discard_new`].
+pub async fn take(
+    form: Multipart,
+    session: &Session,
+    root: &str,
+    folder: &str,
+    stem: &str,
+) -> Result<Result<(String, HashMap<String, String>), String>, AppError> {
+    let received = match uploads::receive(form, session, root, pdf_or_picture).await? {
+        Ok(received) => received,
+        Err(message) => return Ok(Err(message)),
+    };
+    let fields = received.fields.clone();
+    let name = format!("{stem}{}", received.extension());
+    Ok(received
+        .place(root, folder, &name)
+        .await?
+        .map(|path| (path, fields)))
+}
+
+/// A file name for a form signed today: `2026-12-03_release`.
+pub fn stem_for_today(what: &str) -> String {
+    format!("{}_{what}", chrono::Utc::now().format("%Y-%m-%d"))
 }
 
 #[cfg(test)]

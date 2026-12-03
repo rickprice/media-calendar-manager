@@ -655,15 +655,16 @@ pub async fn book_talent(conn: &mut PgConnection, appointment: Uuid, talent: Uui
     .unwrap()
 }
 
-/// The signed release for `booking`, signed a day ago, expiring at `expires_at`.
+/// A signed release for the person booked in `booking`, signed a day ago, expiring at
+/// `expires_at`.
 pub async fn file_talent_release(
     conn: &mut PgConnection,
     booking: Uuid,
     expires_at: Option<DateTime<Utc>>,
 ) -> Result<Uuid, sqlx::Error> {
     sqlx::query_scalar!(
-        "INSERT INTO talent_releases (calendar_id, booking_id, covers, file_url, signed_at, expires_at)
-         SELECT b.calendar_id, b.pkid, 'All media, worldwide, forever.',
+        "INSERT INTO talent_releases (talent_id, covers, file_url, signed_at, expires_at)
+         SELECT b.talent_id, 'All media, worldwide, forever.',
                 'https://files.example/release.pdf', now() - interval '1 day', $2
            FROM appointment_talent b WHERE b.pkid = $1
          RETURNING pkid",

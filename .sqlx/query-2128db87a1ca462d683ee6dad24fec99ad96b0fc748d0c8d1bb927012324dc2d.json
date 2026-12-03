@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO video_assets (calendar_id, video_id, asset_id)\n         SELECT calendar_id, pkid, $2 FROM videos WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2128db87a1ca462d683ee6dad24fec99ad96b0fc748d0c8d1bb927012324dc2d"
+}

@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.name || ' in ' || a.name AS \"title!\", x.asset_id::text AS \"asset_id!\",\n                      x.talent_id::text AS \"talent_id!\"\n                 FROM asset_talent x\n                 JOIN assets a ON a.pkid = x.asset_id\n                 JOIN talent t ON t.pkid = x.talent_id\n                WHERE x.pkid = $1 AND x.archived_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "title!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "asset_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "talent_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "8e0a626572d345df1f3f980f6e39670b40dbe16e389afd7fcc5b1ef1f5132796"
+}

@@ -1,0 +1,93 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT b.appointment_id, a.name, to_char(a.starts_at AT TIME ZONE $2, $3) AS \"starts!\",\n                      r.status AS \"status!\", r.release_id, b.talent_id,\n                      to_char(now() AT TIME ZONE $2, $4) AS \"now_local!\"\n                 FROM appointment_talent b\n                 JOIN appointments a ON a.pkid = b.appointment_id\n                 JOIN talent_release_status r ON r.talent_id = b.talent_id\n                WHERE b.pkid = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "appointment_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "appointment_talent",
+            "name": "appointment_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "starts!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "status!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "talent_release_status",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "release_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "talent_release_status",
+            "name": "release_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "talent_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "appointment_talent",
+            "name": "talent_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "now_local!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      true,
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "d78791d3e94d5c01aa73742f57caea346f14f3d3983d8615eaf985377fbcfb44"
+}

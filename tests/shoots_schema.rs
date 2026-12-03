@@ -684,12 +684,7 @@ async fn a_talent_release_is_needed_before_upload_and_joins_the_releases(pool: P
             releases[0].status.as_str(),
             releases[0].due.as_str()
         ),
-        (
-            "talent",
-            "Ana (Guest), Shoot",
-            "missing",
-            "2027-05-01 09:00"
-        )
+        ("talent", "Ana", "missing", "2027-05-01 09:00")
     );
 
     let mut tx = audit_tx(&pool).await;
@@ -697,9 +692,9 @@ async fn a_talent_release_is_needed_before_upload_and_joins_the_releases(pool: P
     assert!(refused.contains("missing or expired"), "{refused}");
     drop(tx);
 
-    // Expired: still refused. Renewing archives the old one first: one live per booking.
+    // Expired: still refused. A new one is simply filed alongside; the longest-lasting counts.
     let mut tx = audit_tx(&pool).await;
-    let old = file_talent_release(&mut tx, booking, Some(Utc::now() - Duration::hours(1)))
+    file_talent_release(&mut tx, booking, Some(Utc::now() - Duration::hours(1)))
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -708,20 +703,6 @@ async fn a_talent_release_is_needed_before_upload_and_joins_the_releases(pool: P
     assert!(refused.contains("missing or expired"), "{refused}");
     drop(tx);
     let mut tx = audit_tx(&pool).await;
-    let refused = refusal(file_talent_release(&mut tx, booking, None).await);
-    assert!(
-        refused.contains("talent_releases_one_per_booking"),
-        "{refused}"
-    );
-    drop(tx);
-    let mut tx = audit_tx(&pool).await;
-    sqlx::query!(
-        "UPDATE talent_releases SET archived_at = now() WHERE pkid = $1",
-        old
-    )
-    .execute(&mut *tx)
-    .await
-    .unwrap();
     file_talent_release(&mut tx, booking, None).await.unwrap();
     move_to(&mut tx, "publications", on_youtube, "scheduled")
         .await
@@ -733,7 +714,8 @@ async fn a_talent_release_is_needed_before_upload_and_joins_the_releases(pool: P
     let refused = refusal(
         sqlx::query!(
             "UPDATE talent_releases SET expires_at = signed_at - interval '1 day'
-              WHERE booking_id = $1 AND archived_at IS NULL",
+              WHERE talent_id = (SELECT talent_id FROM appointment_talent WHERE pkid = $1)
+                AND archived_at IS NULL",
             booking
         )
         .execute(&mut *tx)

@@ -245,7 +245,7 @@ static DEF: ListDef = ListDef {
     sort: &[("needed_at", false), ("name", false)],
 };
 
-static FIELDS: [Field; 10] = [
+static FIELDS: [Field; 13] = [
     Field {
         name: "calendar_id",
         label: "Calendar",
@@ -276,6 +276,30 @@ static FIELDS: [Field; 10] = [
                A full path inside the root is shortened for you. A bare file name such as \
                intro.wav goes in the suggested folder: the episode's when one video uses it, \
                else the calendar's library for its kind.",
+    },
+    Field {
+        name: "appointment_id",
+        label: "Shoot it came from (optional)",
+        kind: FieldKind::Choice,
+        required: false,
+        help: "For footage and photos: everyone booked on that shoot, and its location, need a \
+               signed release before a video using it can go out.",
+    },
+    Field {
+        name: "location_id",
+        label: "Where it was filmed (optional)",
+        kind: FieldKind::Choice,
+        required: false,
+        help: "For footage not from one of your shoots: the place needs a signed location \
+               release. People in it are added under People in footage.",
+    },
+    Field {
+        name: "needs_no_release",
+        label: "Nothing in it needs a release",
+        kind: FieldKind::Bool,
+        required: false,
+        help: "No one recognisable and no private place (a licensed stock clip, a sunset). \
+               Leave the shoot and place empty then.",
     },
     Field {
         name: "location",
@@ -378,6 +402,15 @@ struct AssetPage {
     /// How its file can be previewed here: "image", "video", "audio" or "page"; None when a
     /// browser can't show it.
     preview: Option<&'static str>,
+    /// Footage only: the people in it, each with their release status.
+    people: Option<Vec<PersonRow>>,
+}
+
+/// A person named in a piece of footage.
+struct PersonRow {
+    talent_id: Uuid,
+    name: String,
+    status: String,
 }
 
 /// The calendar a live asset is on (its calendar live too).
@@ -469,6 +502,14 @@ impl Resource for Assets {
                 .map(|k| choice(k.pkid, k.label))
                 .collect();
         Ok(HashMap::from([
+            (
+                "appointment_id",
+                crate::shoots::appointment_choices(conn, &calendars).await?,
+            ),
+            (
+                "location_id",
+                crate::shoots::company::location_choices(conn).await?,
+            ),
             ("calendar_id", cals),
             ("kind_id", kinds),
             ("workflow_id", workflow_choices(conn, KIND).await?),
@@ -487,7 +528,10 @@ impl Resource for Assets {
                       coalesce(license_source, '') AS "license_source!",
                       coalesce(license_terms, '') AS "license_terms!",
                       coalesce(to_char(license_expires_at AT TIME ZONE $2, $3), '') AS "license_expires_at!",
-                      workflow_id::text AS "workflow_id!"
+                      workflow_id::text AS "workflow_id!",
+                      coalesce(appointment_id::text, '') AS "appointment_id!",
+                      coalesce(location_id::text, '') AS "location_id!",
+                      CASE WHEN needs_no_release THEN 'true' ELSE '' END AS "needs_no_release!"
                  FROM assets WHERE pkid = $1 AND archived_at IS NULL"#,
             id,
             zone,
@@ -508,6 +552,9 @@ impl Resource for Assets {
                 ("license_terms".into(), r.license_terms),
                 ("license_expires_at".into(), r.license_expires_at),
                 ("workflow_id".into(), r.workflow_id),
+                ("appointment_id".into(), r.appointment_id),
+                ("location_id".into(), r.location_id),
+                ("needs_no_release".into(), r.needs_no_release),
             ]),
         }))
     }
@@ -519,8 +566,9 @@ impl Resource for Assets {
             .map_err(database_error)?;
         let id = sqlx::query_scalar!(
             "INSERT INTO assets (calendar_id, kind_id, name, workflow_id, state_id, location, notes,
-                                 license_source, license_terms, license_expires_at, file_path)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                                 license_source, license_terms, license_expires_at, file_path,
+                                 appointment_id, location_id, needs_no_release)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
              RETURNING pkid",
             input.id("calendar_id"),
             input.id("kind_id"),
@@ -533,6 +581,9 @@ impl Resource for Assets {
             input.opt_text("license_terms"),
             input.time("license_expires_at"),
             file_path,
+            input.id("appointment_id"),
+            input.id("location_id"),
+            input.bool("needs_no_release"),
         )
         .fetch_one(&mut *conn)
         .await?;
@@ -548,7 +599,8 @@ impl Resource for Assets {
             "UPDATE assets
                 SET kind_id = $2, name = $3, location = $4, notes = $5, license_source = $6,
                     license_terms = $7, license_expires_at = $8,
-                    workflow_id = coalesce($9, workflow_id), file_path = $10
+                    workflow_id = coalesce($9, workflow_id), file_path = $10,
+                    appointment_id = $11, location_id = $12, needs_no_release = $13
               WHERE pkid = $1 AND archived_at IS NULL",
             id,
             input.id("kind_id"),
@@ -560,6 +612,9 @@ impl Resource for Assets {
             input.time("license_expires_at"),
             input.id("workflow_id"),
             file_path,
+            input.id("appointment_id"),
+            input.id("location_id"),
+            input.bool("needs_no_release"),
         )
         .execute(&mut *conn)
         .await?;
@@ -583,6 +638,11 @@ impl Resource for Assets {
                 "Licence terms and an expiry need the source the licence is from."
             }
             "assets_location_ok" | "assets_license_source_ok" => "Leave it empty or fill it in.",
+            "assets_shoot_on_calendar" => "Pick a shoot on the asset's own calendar.",
+            "assets_no_release_means_no_source" => {
+                "Footage from a shoot or a place does need releases: untick \"Nothing in it needs \
+                 a release\", or clear the shoot and the place."
+            }
             "assets_file_path_ok" => {
                 "Give a path inside the file root, such as Music/intro.wav: no leading /, \
                  and no . or .. parts."
@@ -625,8 +685,10 @@ impl Resource for Assets {
         let mut conn = ctx.pool.acquire().await?;
         let zone = ctx.signed_in.user.time_zone.as_str();
         let a = sqlx::query!(
-            "SELECT a.calendar_id, c.name AS calendar, a.workflow_id, a.state_id, a.file_path
+            "SELECT a.calendar_id, c.name AS calendar, a.workflow_id, a.state_id, a.file_path,
+                    k.is_footage
                FROM assets a JOIN calendars c ON c.pkid = a.calendar_id
+               JOIN asset_kinds k ON k.pkid = a.kind_id
               WHERE a.pkid = $1",
             ctx.id
         )
@@ -685,6 +747,35 @@ impl Resource for Assets {
         } else {
             None
         };
+        let people = if a.is_footage {
+            Some(
+                sqlx::query!(
+                    r#"SELECT t.pkid, t.name, s.status AS "status!"
+                         FROM asset_talent x
+                         JOIN talent t ON t.pkid = x.talent_id
+                         JOIN talent_release_status s ON s.talent_id = t.pkid
+                        WHERE x.asset_id = $1 AND x.archived_at IS NULL
+                        ORDER BY lower(t.name)"#,
+                    ctx.id
+                )
+                .fetch_all(&mut *conn)
+                .await?
+                .into_iter()
+                .map(|r| PersonRow {
+                    talent_id: r.pkid,
+                    name: r.name,
+                    status: match r.status.as_str() {
+                        "ok" => "signed",
+                        "expired" => "expired",
+                        _ => "nothing signed yet",
+                    }
+                    .to_string(),
+                })
+                .collect(),
+            )
+        } else {
+            None
+        };
         let folder = match &a.file_path {
             Some(_) => None,
             None => {
@@ -729,6 +820,7 @@ impl Resource for Assets {
             file_path: a.file_path,
             uses,
             folder,
+            people,
         })
     }
 }

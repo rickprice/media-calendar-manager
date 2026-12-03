@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block head %}{% if has_diagram %}{% include "mermaid.html" %}{% endif %}{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb"><ul><li><a href="{{ path }}">{{ list_title }}</a></li><li>{{ title }}</li></ul></nav>
+{% if let Some(notice) = notice %}<p role="status">{{ notice }}</p>{% endif %}
+
+<article>
+    <h1>{{ title }}</h1>
+    {% if let Some(folder) = folder %}
+    <p><strong>Signed forms on the NAS:</strong> {{ folder.path }}</p>
+    {% if let Some(copy) = folder.copy %}
+    <input type="text" readonly value="{{ copy }}" aria-label="Full folder path to copy">
+    {% endif %}
+    <small>Every signed copy uploaded here is kept in this folder.</small>
+    {% endif %}
+</article>
+
+<article>
+    <h2>Signed releases</h2>
+    {% if forms.is_empty() %}
+    <p>Nothing signed yet.</p>
+    {% else %}
+    <table>
+        <thead><tr><th>Signed (your time, {{ your_zone }})</th>{% if ask_holder %}<th>Signed by</th>{% endif %}<th>Expires</th><th>Copy</th></tr></thead>
+        <tbody>
+        {% for f in forms %}
+        <tr>
+            <td><a href="{{ forms_path }}/{{ f.pkid }}">{{ f.signed }}</a></td>
+            {% if ask_holder %}<td>{{ f.holder }}</td>{% endif %}
+            <td>{{ f.expires }}{% if f.expired %} (expired){% endif %}</td>
+            <td>{% if f.has_file %}<a href="{{ forms_path }}/{{ f.pkid }}/file" target="_blank" rel="noopener">Open</a>{% else if f.has_link %}link{% endif %}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    <small>One in force covers every shoot and video until it expires.</small>
+    {% endif %}
+</article>
+
+{% if can_file %}
+<article>
+    <h2>File a signed release</h2>
+    {% include "shoots/file_release.html" %}
+</article>
+{% endif %}
+
+{% if sees_needed %}
+<article>
+    <h2>Videos that need {% if ask_holder %}a release for this place{% else %}this person's release{% endif %}</h2>
+    {% if needed.is_empty() %}
+    <p>None yet. A video needs one when {% if ask_holder %}it shoots here, or uses footage from here{% else %}they are booked on its shoot, or are in footage it uses{% endif %}.</p>
+    {% else %}
+    <table>
+        <thead><tr><th>Video</th><th>Calendar</th><th>Needed by</th><th>Release</th></tr></thead>
+        <tbody>
+        {% for n in needed %}
+        <tr>
+            <td><a href="/videos/{{ n.video_id }}">{{ n.video }}</a></td>
+            <td>{{ n.calendar }}</td>
+            <td>{{ n.due }}</td>
+            <td>{{ n.status }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+</article>
+{% endif %}
+
+<article>
+    <h2>Details</h2>
+    {% include "crud/form.html" %}
+</article>
+
+{% if can_archive %}
+<form method="post" action="{{ path }}/{{ id }}/archive">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="secondary">Archive</button>
+</form>
+{% endif %}
+{% endblock %}

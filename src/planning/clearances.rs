@@ -739,6 +739,9 @@ impl Resource for Clearances {
             "clearances_need_on_calendar" => {
                 "A clearance can only move to a need on its own calendar."
             }
+            "clearances_need_kind" | "clearances_content_only" => {
+                "A location release is filed on the location's page, not here."
+            }
             "clearances_has_copy" => {
                 "A signed clearance needs its signed copy: upload it from the need's page \
                  (File the signed clearance), or give a link."
@@ -863,11 +866,10 @@ async fn open_copy(
     files::send(&mut conn, &path, request).await
 }
 
-/// Where a need's signed copy goes: a location release in its location's folder (named now
-/// if it has none), anything else in the calendar's `paperwork/clearances`; named for the
-/// video and the need, such as `E012_advent-hope_cafe-on-king_release`.
+/// Where a content clearance's signed copy goes: the calendar's `paperwork/clearances`, named
+/// for the video and the need, such as `E012_advent-hope_chapter-1`. None for a location need
+/// (its release is the location's) or a calendar with no folder.
 struct Placement {
-    location_id: Option<Uuid>,
     folder: String,
     name: String,
 }
@@ -877,48 +879,30 @@ async fn placement(
     need_id: Uuid,
 ) -> Result<Option<Placement>, sqlx::Error> {
     let r = sqlx::query!(
-        r#"SELECT n.location_id,
-                  CASE WHEN n.location_id IS NOT NULL
-                       THEN coalesce(l.folder_path, location_folder(l.pkid))
-                       ELSE c.folder_path || '/paperwork/clearances' END AS folder,
+        r#"SELECT c.folder_path || '/paperwork/clearances' AS folder,
                   coalesce(substring(v.folder_path FROM '[^/]+$'), folder_slug(v.working_title))
-                    || '_' || folder_slug(n.name)
-                    || CASE WHEN n.needs_location THEN '_release' ELSE '' END AS "name!"
+                    || '_' || folder_slug(n.name) AS "name!"
              FROM clearance_needs n
              JOIN videos v ON v.pkid = n.video_id
              JOIN calendars c ON c.pkid = n.calendar_id
-             LEFT JOIN locations l ON l.pkid = n.location_id
-            WHERE n.pkid = $1"#,
+            WHERE n.pkid = $1 AND NOT n.needs_location"#,
         need_id
     )
-    .fetch_one(conn)
+    .fetch_optional(conn)
     .await?;
-    Ok(r.folder.map(|folder| Placement {
-        location_id: r.location_id,
-        folder,
-        name: r.name,
+    Ok(r.and_then(|r| {
+        r.folder.map(|folder| Placement {
+            folder,
+            name: r.name,
+        })
     }))
-}
-
-/// Saves the location's folder when it was only suggested, in the same transaction as the file.
-async fn keep_folder(conn: &mut PgConnection, place: &Placement) -> Result<(), sqlx::Error> {
-    if let Some(location_id) = place.location_id {
-        sqlx::query!(
-            "UPDATE locations SET folder_path = $2 WHERE pkid = $1 AND folder_path IS NULL",
-            location_id,
-            place.folder
-        )
-        .execute(conn)
-        .await?;
-    }
-    Ok(())
 }
 
 const NO_ROOT: &str =
     "No file root is set, so there is nowhere to keep the signed copy. An admin sets it under \
      Settings.";
-const NO_FOLDER: &str =
-    "The video's calendar has no folder on the NAS yet. Give the calendar a folder first.";
+const NO_FOLDER: &str = "Nothing was filed. A location release is filed on the location's page; \
+                         otherwise the video's calendar has no folder on the NAS yet.";
 
 /// Files a signed clearance for a need in one step, with its signed copy uploaded from the
 /// phone or browser (a PDF, or a photo of the paper). Needs Insert on Releases there.
@@ -989,7 +973,6 @@ async fn file_clearance(
     };
     let saved = async {
         let mut tx = audit::begin(&state.pool, Some(signed_in.user.pkid), &meta).await?;
-        keep_folder(&mut tx, &place).await?;
         let id = sqlx::query_scalar!(
             "INSERT INTO clearances (calendar_id, need_id, holder, covers, file_url, signed_at,
                                      expires_at, file_path)
@@ -1066,7 +1049,6 @@ async fn replace_copy(
     };
     let saved = async {
         let mut tx = audit::begin(&state.pool, Some(signed_in.user.pkid), &meta).await?;
-        keep_folder(&mut tx, &place).await?;
         let done = sqlx::query!(
             "UPDATE clearances SET file_path = $2 WHERE pkid = $1 AND archived_at IS NULL",
             id,

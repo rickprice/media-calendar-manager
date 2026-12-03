@@ -38,8 +38,12 @@ These are the terms the app will use in its screens and its code. The last colum
 | Catering | Food a shoot needs, whether the team cooks it or a caterer brings it (crew meals, craft services, a guest lunch): a shoot need of the food type, with what is needed written in Markdown (a menu, dietary notes, a shopping checklist) and the Food workflow (Needed, Ordered or shopping, Ready). | `shoot_needs` |
 | Vendor | An outside supplier a shoot need comes from: a caterer, a rental house, a city office. Kept once for the whole company, with contact details in Markdown; typing a new name on a need adds it. | `vendors` |
 | Talent | An outside person who appears on camera: an actor, model, guest or extra. Not a user and not an employee; kept once for the whole company with contact details in Markdown, behind its own Talent screen because contact details are personal data. Each shoot lists the talent booked on it. | `talent, appointment_talent` |
-| Talent release | The form a person on camera signs to let the company use their image and voice (a model release). One per person per shoot, with what it covers, the signed file, when it was signed and any expiry. | `talent_releases` |
-| Clearance | Signed permission a video needs for what it shows or uses: a location release from a property owner, or a content clearance from a rights holder, such as a publisher for a passage read from a book. Listed on the video as a deliverable and met once the signed copy is filed. | `clearance_needs, clearances` |
+| Talent release | The form a person on camera signs to let the company use their image and voice (a model release). It belongs to the person, not to a shoot or a video: one in force covers every shoot and video until it expires. It holds what it covers, the signed copy (a file on the NAS in the person's folder, a link, or both), when it was signed and any expiry. | `talent_releases` |
+| Location | A place the company shoots but doesn't own (a cafe, a park, someone's house), with its owner's contact details and its own folder of signed releases. | `locations` |
+| Location release | The form a place's owner or manager signs to allow filming there. Like a talent release it belongs to the place and covers every video until it expires. | `location_releases` |
+| Footage source | Where a piece of footage (A-roll, B-roll, stock, a photo) came from: the shoot it was filmed on, whose booked people and location come with it; anyone else in it, named by hand; the place it was filmed; or that nothing in it needs a release (licensed stock, a sunset). A video that uses the footage needs releases from all of them. Footage that says none of these shows on the Problems report. | `assets.appointment_id`, `assets.location_id`, `asset_talent`, `assets.needs_no_release` |
+| Clearance | Signed permission a video needs for what it uses from someone else: a content clearance from a rights holder, such as a publisher for a passage read from a book. Listed on the video as a deliverable and met once the signed copy is filed. A video can also list a location by hand as a need; that need is met by the place's own location release. | `clearance_needs, clearances` |
+| Releases a video needs | Worked out, not stored: a talent release from everyone booked on the video's shoots or in footage it uses, a location release from every place it shoots or whose footage it uses, and its listed clearances. A publication can't be uploaded or go live until each is in force. | `video_releases` view |
 | Equipment model / item | A model is a kind of gear (Sony FX3). An item is one piece of it with its own asset tag number, printed on a label, and is tracked on its own so wear, damage and where it has been are known. Each item moves through a workflow: Ready, Out on a job, Needs cleaning, Needs restocking, Damaged, Out for repair, Missing. Every model has a kind (crate, case or bag, gear, accessory, consumable): pieces sit inside or attach to others (a battery on a camera, the camera in its bag, the bag in a crate), and consumables such as AA batteries are counted, not tagged. Each item can have a storage location, its home between jobs. | `equipment_kinds, equipment_models, equipment_items, equipment_contents, equipment_issues`, storage\_locations |
 | Package template | A kit list for a kind of job, such as Interview kit: models and how many, never serial numbers. Video templates can bring kits along. The same gear can be packed by many templates. | `package_templates, package_template_items` |
 | Package | One crate packed for one appointment: what it needs (copied from a template) and the tagged items and counted consumables actually in it. Ticked off on screen as it is packed, and prints as a checklist. An item can't be in two packages at overlapping times. | `packages, package_needs, package_items`, package\_supplies |
@@ -1510,19 +1514,45 @@ CREATE TABLE appointment_talent (
 );
 CREATE UNIQUE INDEX ON appointment_talent (appointment_id, talent_id) WHERE archived_at IS NULL;
 
--- The release a booked person signed for that shoot. A row exists only once it is signed, so
--- it always has the signed file and date; a booking with no row has no release yet.
+-- A person's signed release. It belongs to the person and covers every shoot and video until
+-- it expires; a renewed one is simply filed beside it. A row exists only once it is signed, so
+-- it always has a signed copy (a file on the NAS, a link, or both) and a date.
 CREATE TABLE talent_releases (
     pkid        UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    booking_id  UUID NOT NULL REFERENCES appointment_talent(pkid),
+    talent_id   UUID NOT NULL REFERENCES talent(pkid),
     covers      TEXT NOT NULL,              -- Markdown: what was agreed (media, territory, term)
-    file_url    TEXT NOT NULL,              -- the signed release
+    file_url    TEXT,                       -- a link to the signed release
+    file_path   TEXT,                       -- or its file on the NAS, in the person's folder
     signed_at   TIMESTAMPTZ NOT NULL,
     expires_at  TIMESTAMPTZ,                -- NULL = never
     archived_at TIMESTAMPTZ,
+    CHECK (num_nonnulls(file_url, file_path) >= 1),
     CHECK (expires_at IS NULL OR expires_at > signed_at)
 );
-CREATE UNIQUE INDEX ON talent_releases (booking_id) WHERE archived_at IS NULL;
+
+-- Places the company shoots but doesn't own, and what their owners signed. A shoot names its
+-- location; so can a piece of footage.
+CREATE TABLE locations (
+    pkid UUID PRIMARY KEY DEFAULT gen_random_uuid(), name TEXT NOT NULL, address TEXT,
+    contact TEXT, notes TEXT, folder_path TEXT UNIQUE, archived_at TIMESTAMPTZ);
+CREATE TABLE location_releases (            -- shaped like talent_releases, plus who signed
+    pkid UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    location_id UUID NOT NULL REFERENCES locations(pkid), holder TEXT NOT NULL,
+    covers TEXT NOT NULL, file_url TEXT, file_path TEXT, signed_at TIMESTAMPTZ NOT NULL,
+    expires_at TIMESTAMPTZ, archived_at TIMESTAMPTZ,
+    CHECK (num_nonnulls(file_url, file_path) >= 1),
+    CHECK (expires_at IS NULL OR expires_at > signed_at)
+);
+
+-- Where footage came from (assets whose kind is_footage): the shoot (appointment_id, on the
+-- same calendar), the place (location_id), people named by hand (asset_talent), or
+-- needs_no_release, which rules out a shoot or place. The video_releases view joins these
+-- through every video that uses the footage.
+CREATE TABLE asset_talent (
+    pkid UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    asset_id UUID NOT NULL REFERENCES assets(pkid),
+    talent_id UUID NOT NULL REFERENCES talent(pkid), archived_at TIMESTAMPTZ);
+CREATE UNIQUE INDEX ON asset_talent (asset_id, talent_id) WHERE archived_at IS NULL;
 
 -- Clearances a video needs for what it shows or uses: a location release from a property
 -- owner, or permission from a rights holder for content (a passage read from a book, a clip).

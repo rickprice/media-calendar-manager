@@ -46,6 +46,7 @@ static COLUMNS: [Column; 6] = [
                              WHEN 'upload_due' THEN 'Not uploaded'
                              WHEN 'release_missing' THEN 'Release missing'
                              WHEN 'release_expiring' THEN 'Release expiring'
+                             WHEN 'footage_unsourced' THEN 'Footage without a source'
                              WHEN 'appointment_late' THEN 'Appointment ends too late'
                              WHEN 'shoot_need_due' THEN 'Shoot need running late'
                              WHEN 'package_short' THEN 'Package short'
@@ -120,7 +121,7 @@ impl ListResource for Problems {
 /// The kinds of row that need a screen besides Videos, on the row's calendar.
 const ROW_SCREENS: [(&[&str], Screen); 7] = [
     (&["milestone_due"], Screen::Milestones),
-    (&["asset_due"], Screen::Assets),
+    (&["asset_due", "footage_unsourced"], Screen::Assets),
     (&["upload_due"], Screen::Publications),
     (&["release_missing", "release_expiring"], Screen::Releases),
     (&["appointment_late"], Screen::Appointments),
