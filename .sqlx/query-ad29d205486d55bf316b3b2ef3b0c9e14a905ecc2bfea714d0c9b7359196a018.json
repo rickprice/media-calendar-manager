@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT thumbnail_path FROM equipment_models WHERE pkid = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "thumbnail_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "equipment_models",
+            "name": "thumbnail_path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "ad29d205486d55bf316b3b2ef3b0c9e14a905ecc2bfea714d0c9b7359196a018"
+}

@@ -7,12 +7,13 @@ use std::collections::HashMap;
 
 use askama::Template;
 use axum::{
-    extract::{Path, Request, State},
-    response::Response,
+    extract::{DefaultBodyLimit, Multipart, Path, Request, State},
+    response::{IntoResponse, Redirect, Response},
     routing::{get, post},
     Router,
 };
 use sqlx::{PgConnection, Postgres, QueryBuilder};
+use tower_sessions::Session;
 use uuid::Uuid;
 
 use super::{
@@ -23,6 +24,7 @@ use super::{
 use crate::{
     access::{Access, Permission, Scope, Screen},
     admin::{INPUT_TIME, SHOW_TIME},
+    audit::{self, RequestMeta},
     auth::SignedIn,
     crud::{
         form::{Choice, Field, FieldKind, FormView, Input},
@@ -30,8 +32,9 @@ use crate::{
         write::Need,
         ListResource, PageContext, Record, Resource,
     },
+    csrf,
     error::{render, AppError},
-    files, folders, AppState,
+    files, folders, uploads, AppState,
 };
 
 pub struct Assets;
@@ -46,6 +49,87 @@ pub fn routes() -> Router<AppState> {
             post(steps::step::<Assets>),
         )
         .route(&format!("{}/{{id}}/file", Assets::PATH), get(open_file))
+        .route(
+            &format!("{}/{{id}}/upload", Assets::PATH),
+            post(upload_file).layer(DefaultBodyLimit::disable()),
+        )
+}
+
+/// Saves a file sent from the browser (a phone's photo or video, usually) on the NAS and makes
+/// it the asset's file. It goes in the folder of the asset's file now, else the folder
+/// suggested for it; the old file stays where it is. Needs Modify on the asset's calendar.
+async fn upload_file(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    session: Session,
+    meta: RequestMeta,
+    Path(id): Path<Uuid>,
+    form: Multipart,
+) -> Result<Response, AppError> {
+    let scope = crate::crud::stored_scope::<Assets>(&state.pool, id).await?;
+    if !signed_in.access.allows(SCREEN, Permission::Modify, scope) {
+        return Err(AppError::Forbidden);
+    }
+    let refuse = |message: String| async {
+        let token = csrf::token(&session).await?;
+        crate::crud::record_page::<Assets>(&state.pool, &signed_in, &token, id, None, Some(message))
+            .await
+    };
+    let mut conn = state.pool.acquire().await?;
+    let Some(root) = files::root(&mut conn).await? else {
+        return refuse("No file root is set, so there is nowhere to put the file. An admin sets it under Settings.".into()).await;
+    };
+    let row = sqlx::query!(
+        "SELECT file_path, asset_folder(pkid) AS folder FROM assets WHERE pkid = $1",
+        id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    drop(conn);
+    let folder = match (row.file_path.as_deref(), row.folder) {
+        (Some(path), _) => uploads::folder_of(path).to_string(),
+        (None, Some(folder)) => folder,
+        (None, None) => {
+            return refuse(
+                "Its calendar has no folder on the NAS yet. Give the calendar a folder first."
+                    .into(),
+            )
+            .await
+        }
+    };
+    let path = match uploads::receive(form, &session, &root.path, &folder, |_| None).await? {
+        Ok(path) => path,
+        Err(message) => return refuse(message).await,
+    };
+    let saved = async {
+        let mut tx = audit::begin(&state.pool, Some(signed_in.user.pkid), &meta).await?;
+        let done = sqlx::query!(
+            "UPDATE assets SET file_path = $2 WHERE pkid = $1 AND archived_at IS NULL",
+            id,
+            path
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok::<_, sqlx::Error>(done.rows_affected() == 1)
+    }
+    .await;
+    match saved {
+        Ok(true) => {
+            Ok(Redirect::to(&format!("{}/{id}?notice=uploaded", Assets::PATH)).into_response())
+        }
+        Ok(false) => {
+            uploads::discard_new(&root.path, &path).await;
+            Err(AppError::NotFound)
+        }
+        Err(err) => {
+            uploads::discard_new(&root.path, &path).await;
+            match crate::crud::write::refusal_message(&err, Assets::explain) {
+                Some(message) => refuse(message).await,
+                None => Err(err.into()),
+            }
+        }
+    }
 }
 
 /// Sends the asset's file from the file root, to anyone who can see the asset.
@@ -284,6 +368,8 @@ struct AssetPage {
     uses: Option<Vec<UseRow>>,
     /// With no file yet: the folder its file would go in, with the path to copy.
     folder: Option<folders::View>,
+    /// Whether the person may upload a file for it (Modify on its calendar).
+    can_upload: bool,
     /// How its file can be previewed here: "image", "video", "audio" or "page"; None when a
     /// browser can't show it.
     preview: Option<&'static str>,
@@ -626,6 +712,7 @@ impl Resource for Assets {
             calendar: a.calendar,
             stage,
             can_step: access.allows(SCREEN, Permission::Modify, scope),
+            can_upload: access.allows(SCREEN, Permission::Modify, scope),
             can_archive: access.allows(SCREEN, Permission::Delete, scope),
             your_zone: zone.to_string(),
             copy_path,

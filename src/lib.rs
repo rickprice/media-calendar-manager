@@ -17,6 +17,7 @@ pub mod password;
 pub mod planning;
 pub mod shoots;
 pub mod tz;
+pub mod uploads;
 pub mod workflows;
 
 use askama::Template;

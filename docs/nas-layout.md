@@ -6,8 +6,8 @@ folder is the app's **file root** (`FILE_ROOT`, or Admin > Settings). The app st
 path relative to it, so the layout below is also the shape of the paths you see in the app.
 
 The app writes into this folder as well as reading it: it will create the folders for new
-episodes and shoots and write new Kdenlive starter projects, but never delete, move or
-overwrite a file. See [deployment.md](deployment.md) for mounting it read-write.
+episodes and shoots, write new Kdenlive starter projects and save files people upload from
+their phone or browser, but never delete, move or overwrite a file. See [deployment.md](deployment.md) for mounting it read-write.
 
 Status: the app names and saves folders for calendars, series, videos and appointments,
 suggests where an asset's file goes, and writes a starter Kdenlive project (with the episode's

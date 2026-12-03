@@ -39,7 +39,13 @@
     {% if let Some(copy) = folder.copy %}
     <input type="text" readonly value="{{ copy }}" aria-label="Full folder path to copy">
     {% endif %}
-    <small>Put the file there, then type just its name under File below.</small>
+    <small>Upload it below, or put the file there and type just its name under File.</small>
+    {% endif %}
+    {% if can_upload %}
+    {% let upload_label = "Upload a file from this device" %}
+    {% let upload_accept = "" %}
+    {% let upload_help = "On a phone you can pick a photo or video, or take one now. It is saved on the NAS next to the current file (or in the suggested folder) and becomes the asset's file; an older file stays on the NAS as it was. Big videos take a while: keep this page open until it is done." %}
+    {% include "upload.html" %}
     {% endif %}
     {% include "planning/steps.html" %}
 </article>

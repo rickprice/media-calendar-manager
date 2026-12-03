@@ -14,7 +14,7 @@ workflow = { path = "crates/workflow" }
 kdenlive = { path = "crates/kdenlive" }
 
 # Web & Async Runtime
-axum = "0.8"
+axum = { version = "0.8", features = ["multipart"] }
 axum-server = { version = "0.9", features = ["tls-rustls-ring"] }
 tokio = { version = "1", features = ["full"] }
 tower = { version = "0.5", features = ["util"] }
