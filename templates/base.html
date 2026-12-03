@@ -10,6 +10,15 @@
     <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.4/dist/htmx.min.js"
             integrity="sha384-HGfztofotfshcF7+8n44JQL2oJmowVChPTg48S+jvZoztPfvwD79OC/LTtG6dMp+"
             crossorigin="anonymous"></script>
+    <style>
+        /* Error messages (every one is a role="alert") get a red box so they can't be missed. */
+        [role="alert"] {
+            border: 2px solid var(--pico-del-color, #c62828);
+            border-radius: var(--pico-border-radius, 0.25rem);
+            padding: var(--pico-spacing, 1rem);
+            color: var(--pico-del-color, #c62828);
+        }
+    </style>
     {% block head %}{% endblock %}
 </head>
 <body>
