@@ -218,7 +218,7 @@ async fn passwords_never_reach_the_audit_log(pool: PgPool) {
     tx.commit().await.unwrap();
 
     let logged: Vec<String> = sqlx::query_scalar!(
-        r#"SELECT changes::text AS "c!" FROM audit_events WHERE object_id = $1"#,
+        r#"SELECT changes::text AS "c!" FROM audit_events WHERE object_id = $1 ORDER BY pkid"#,
         user
     )
     .fetch_all(&pool)

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT changes::text AS \"c!\" FROM audit_events WHERE object_id = $1",
+  "query": "SELECT changes::text AS \"c!\" FROM audit_events WHERE object_id = $1 ORDER BY pkid",
   "describe": {
     "columns": [
       {
@@ -19,5 +19,5 @@
       null
     ]
   },
-  "hash": "40a6721e0632130376aff030a5371af0f9f425cc4675b71fc863db2419d49bd4"
+  "hash": "8d087a62883deb419d30acf197eeaf94617c923a2d13b2b8bf466a1bb5eb2d55"
 }

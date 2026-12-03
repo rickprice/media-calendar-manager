@@ -48,12 +48,15 @@ async fn sync(pool: &PgPool, video: Uuid) -> Outcome {
         .unwrap()
 }
 
-/// The video's live uses, by file, and whether the sync added each.
+/// The video's live uses, by file, and whether the sync added each. `COLLATE "C"` keeps this
+/// order the same regardless of the test database's own locale (a case-insensitive one sorts
+/// "Thumbnail" after "main-brand/...", a byte-order one sorts it first).
 async fn uses(pool: &PgPool, video: Uuid) -> Vec<(String, bool)> {
     sqlx::query!(
         r#"SELECT coalesce(a.file_path, a.name) AS "file!", va.from_project
              FROM video_assets va JOIN assets a ON a.pkid = va.asset_id
-            WHERE va.video_id = $1 AND va.archived_at IS NULL ORDER BY 1"#,
+            WHERE va.video_id = $1 AND va.archived_at IS NULL
+            ORDER BY coalesce(a.file_path, a.name) COLLATE "C""#,
         video
     )
     .fetch_all(pool)
@@ -69,7 +72,7 @@ async fn problems(pool: &PgPool, video: Uuid) -> Vec<(String, String, String)> {
         r#"SELECT problem AS "problem!", severity AS "severity!", label AS "label!"
              FROM project_warnings
             WHERE video_id = $1
-            ORDER BY 1, 3"#,
+            ORDER BY problem COLLATE "C", label COLLATE "C""#,
         video
     )
     .fetch_all(pool)
