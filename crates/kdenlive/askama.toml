@@ -1,0 +1,4 @@
+# The project template is XML, not HTML: escape only what XML needs, the way Kdenlive does.
+[[escaper]]
+path = "crate::write::Xml"
+extensions = ["xml"]

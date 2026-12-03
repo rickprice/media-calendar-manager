@@ -240,6 +240,10 @@ fn lays_out_a_show() {
         Some("atsc_1080p_25")
     );
     assert_eq!(prop(bin, "kdenlive:docproperties.uuid"), Some(seq_id));
+    // Kdenlive makes proxy clips for the camera files when the project opens.
+    assert_eq!(prop(bin, "kdenlive:docproperties.enableproxy"), Some("1"));
+    assert_eq!(prop(bin, "kdenlive:docproperties.generateproxy"), Some("1"));
+    assert_eq!(prop(bin, "kdenlive:docproperties.generateimageproxy"), Some("1"));
     let categories: serde_json::Value =
         serde_json::from_str(prop(bin, "kdenlive:docproperties.guidesCategories").unwrap())
             .unwrap();
