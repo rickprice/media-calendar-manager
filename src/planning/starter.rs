@@ -237,7 +237,10 @@ pub async fn make(
         Need::Screen(Screen::Videos, Permission::Modify, scope),
     )
     .await?;
+    // Every refusal is logged and shown at the top of the video's page, so a project that
+    // wasn't made never goes unnoticed.
     let refuse = |message: &str| {
+        tracing::warn!(video = %id, "starter project not made: {message}");
         crud::record_page::<Videos>(
             &state.pool,
             &signed_in,
