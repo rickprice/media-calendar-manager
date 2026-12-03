@@ -210,6 +210,12 @@ async fn a_starter_project_is_written_into_the_video_folder(pool: PgPool) {
         "{}",
         page.body
     );
+    // Shown at the top of the page, above the title, not only down in the details form.
+    let alert = page
+        .body
+        .find("<p role=\"alert\"><strong>This video has no folder")
+        .expect("refusal shown as an alert");
+    assert!(alert < page.body.find("<h1>").unwrap(), "{}", page.body);
 
     std::fs::remove_dir_all(&root).unwrap();
 }

@@ -64,6 +64,8 @@ pub enum Error {
     },
     #[error("segment \"{segment}\" has no length: give it a planned length or a clip")]
     EmptySegment { segment: String },
+    #[error("the project template couldn't be filled in: {0}")]
+    Template(#[from] askama::Error),
     #[error("segment \"{segment}\": two clips overlap on {track}")]
     Overlap { segment: String, track: TrackRef },
 }
@@ -90,7 +92,7 @@ pub struct Generated {
 pub fn generate(spec: &Spec, probe: &dyn Probe, options: &Options) -> Result<Generated, Error> {
     let mut ids = build::Ids::new(options.fixed_ids);
     let project = build::build(spec, probe, &mut ids)?;
-    let xml = write::write(&project, &mut ids);
+    let xml = write::write(&project, &mut ids)?;
     Ok(Generated {
         xml,
         warnings: project.warnings,

@@ -206,7 +206,7 @@ fn audio_filters<const N: usize>(names: &mut Names) -> [String; N] {
     std::array::from_fn(|_| names.next("filter"))
 }
 
-pub(crate) fn write(p: &Project, ids: &mut Ids) -> String {
+pub(crate) fn write(p: &Project, ids: &mut Ids) -> Result<String, askama::Error> {
     let fps = p.profile.fps;
     let mut names = Names::default();
     let total = p.total.max(1);
@@ -342,11 +342,11 @@ pub(crate) fn write(p: &Project, ids: &mut Ids) -> String {
         Output::LongForm => LongForm(file).render(),
         Output::Short => Short(file).render(),
     };
-    let mut xml = rendered.unwrap_or_default();
+    let mut xml = rendered?;
     if !xml.ends_with('\n') {
         xml.push('\n');
     }
-    xml
+    Ok(xml)
 }
 
 /// Pretty JSON with a trailing newline, as Kdenlive writes it.
