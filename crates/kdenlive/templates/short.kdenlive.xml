@@ -1,0 +1,16 @@
+{#-
+  YouTube Shorts: vertical 9:16, 1080x1920, 30 fps, at most 3 minutes.
+
+  Exports with the "YouTube Shorts" preset from export/youtube.xml (install it once; see the
+  README), which follows YouTube's recommended upload settings. The project only names the
+  preset and its quality (CRF 18) and speed (2 = slow); the encoding itself is in the preset.
+-#}
+{%- extends "base.kdenlive.xml" %}
+{%- block render %}
+  <property name="kdenlive:docproperties.rendercategory">custom</property>
+  <property name="kdenlive:docproperties.rendercustomquality">18</property>
+  <property name="kdenlive:docproperties.rendermode">0</property>
+  <property name="kdenlive:docproperties.renderprofile">YouTube Shorts</property>
+  <property name="kdenlive:docproperties.renderspeed">2</property>
+  <property name="kdenlive:docproperties.rendertwopass">0</property>
+{%- endblock %}

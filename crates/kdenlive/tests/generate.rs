@@ -243,7 +243,19 @@ fn lays_out_a_show() {
     // Kdenlive makes proxy clips for the camera files when the project opens.
     assert_eq!(prop(bin, "kdenlive:docproperties.enableproxy"), Some("1"));
     assert_eq!(prop(bin, "kdenlive:docproperties.generateproxy"), Some("1"));
-    assert_eq!(prop(bin, "kdenlive:docproperties.generateimageproxy"), Some("1"));
+    assert_eq!(
+        prop(bin, "kdenlive:docproperties.generateimageproxy"),
+        Some("1")
+    );
+    // A long-form video exports with the YouTube long-form preset.
+    assert_eq!(
+        prop(bin, "kdenlive:docproperties.renderprofile"),
+        Some("YouTube long-form")
+    );
+    assert_eq!(
+        prop(bin, "kdenlive:docproperties.rendercategory"),
+        Some("custom")
+    );
     let categories: serde_json::Value =
         serde_json::from_str(prop(bin, "kdenlive:docproperties.guidesCategories").unwrap())
             .unwrap();
@@ -285,6 +297,58 @@ fn lays_out_a_show() {
     ids.sort();
     ids.dedup();
     assert_eq!(ids.len(), 7, "bin ids must be unique");
+}
+
+#[test]
+fn a_short_is_vertical_and_exports_as_a_short() {
+    let xml =
+        make("title: Clip\noutput: short\nsegments:\n  - { title: Hook, planned: 15 }\n").unwrap();
+    let doc = roxmltree::Document::parse(&xml).unwrap();
+    let profile = doc
+        .descendants()
+        .find(|n| n.has_tag_name("profile"))
+        .unwrap();
+    assert_eq!(profile.attribute("width"), Some("1080"));
+    assert_eq!(profile.attribute("height"), Some("1920"));
+    assert_eq!(profile.attribute("display_aspect_num"), Some("9"));
+    assert_eq!(profile.attribute("display_aspect_den"), Some("16"));
+    let bin = by_id(&doc, "main_bin");
+    assert_eq!(
+        prop(bin, "kdenlive:docproperties.profile"),
+        Some("vertical_hd_30")
+    );
+    assert_eq!(
+        prop(bin, "kdenlive:docproperties.renderprofile"),
+        Some("YouTube Shorts")
+    );
+    assert_eq!(prop(bin, "kdenlive:docproperties.enableproxy"), Some("1"));
+}
+
+/// The presets the templates name are the ones in export/youtube.xml.
+#[test]
+fn templates_name_the_shipped_presets() {
+    let presets =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("export/youtube.xml"))
+            .unwrap();
+    let doc = roxmltree::Document::parse(&presets).unwrap();
+    let names: Vec<&str> = doc
+        .descendants()
+        .filter(|n| n.has_tag_name("profile"))
+        .filter_map(|n| n.attribute("name"))
+        .collect();
+    for yaml in ["title: A\n", "title: A\noutput: short\n"] {
+        let xml = make(yaml).unwrap();
+        let doc = roxmltree::Document::parse(&xml).unwrap();
+        let wanted = prop(
+            by_id(&doc, "main_bin"),
+            "kdenlive:docproperties.renderprofile",
+        )
+        .unwrap();
+        assert!(
+            names.contains(&wanted),
+            "{wanted} isn't in export/youtube.xml"
+        );
+    }
 }
 
 #[test]

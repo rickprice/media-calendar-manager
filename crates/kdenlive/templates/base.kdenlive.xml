@@ -1,5 +1,7 @@
 {#-
   The .kdenlive file the generator writes, laid out the way Kdenlive 26.04 saves a project.
+  Every output (long_form.kdenlive.xml, short.kdenlive.xml) starts from this file and only
+  adds its own export settings, so a fix here reaches them all.
 
   Everything that is the same in every starter project is typed here as Kdenlive writes it:
   edit this file to change a setting (proxies are under "Proxy clips", near the bottom).
@@ -242,6 +244,8 @@
   <property name="kdenlive:docproperties.proxyminsize">1000</property>
   <property name="kdenlive:docproperties.proxyparams"/>
   <property name="kdenlive:docproperties.proxyresize">640</property>
+{#- Export (render) settings: each output's own template fills this in. #}
+{%- block render %}{% endblock %}
   <property name="kdenlive:docproperties.seekOffset">30000</property>
   <property name="kdenlive:docproperties.sessionid">{{ session_id }}</property>
   <property name="kdenlive:docproperties.uuid">{{ seq }}</property>
