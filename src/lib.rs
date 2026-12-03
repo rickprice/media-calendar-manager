@@ -9,6 +9,7 @@ pub mod error;
 pub mod files;
 pub mod folders;
 pub mod found_files;
+pub mod frame_rate;
 pub mod gear;
 pub mod library;
 pub mod markdown;

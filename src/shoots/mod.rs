@@ -12,6 +12,7 @@
 pub mod appointments;
 pub mod bookings;
 pub mod company;
+pub mod footage;
 pub mod mine;
 pub mod needs;
 pub mod releases;
@@ -31,6 +32,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .merge(crud::resource_routes::<appointments::Appointments>())
         .merge(appointments::routes())
+        .merge(footage::routes())
         .merge(crud::resource_routes::<bookings::AppointmentPeople>())
         .merge(crud::resource_routes::<bookings::AppointmentResources>())
         .merge(crud::resource_routes::<bookings::TalentBookings>())

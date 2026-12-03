@@ -206,6 +206,17 @@ Renaming them breaks the camera's own metadata and the link back to camera repor
 4. Add the clips the edit will use as assets in the app, with their path below the file
    root. The asset's path points into whichever `shoots/` holds the card; nothing is copied.
 
+### From a phone
+
+On the shoot's appointment page, **Upload to the shoot** sends any number of files straight
+into the shoot's folder: videos and sound into `phone/`, photos into `stills/`, or a folder
+you name (`A-cam/A002`, `sound`). Video with a variable frame rate, which is what most phones
+record, is re-encoded on the server at the nearest standard constant rate (H.264 and AAC in an
+MP4, high quality) before it lands, because Kdenlive drifts out of sync on variable rate
+clips; untick the box to keep the file exactly as recorded. The re-encode is the one
+exception to "originals as they came off the card", and only for phone video. Then add the
+files as assets from Found files, like a copied card.
+
 ### MXF cards
 
 Pro cameras (Sony XDCAM and XAVC, Panasonic P2, Canon XF) record MXF files inside the card's

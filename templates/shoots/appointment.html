@@ -19,6 +19,35 @@
     {% if too_late %}<strong>It ends later than that: move it, or move the finish.</strong>{% endif %}</p>
 </article>
 
+{% if can_upload %}
+<article>
+    <h2>Footage</h2>
+    {% if folder.is_some() %}
+    <form method="post" action="{{ path }}/{{ id }}/upload" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label>
+            Folder inside the shoot
+            <input type="text" name="folder" placeholder="phone" autocomplete="off">
+            <small>Leave it empty and videos go in <code>phone/</code>, photos in <code>stills/</code>. Or name one, like <code>A-cam/A002</code> or <code>sound</code>.</small>
+        </label>
+        <label>
+            <input type="checkbox" name="constant_rate" checked>
+            Make variable frame rate video constant, for Kdenlive
+        </label>
+        <small>Phones record at a rate that drifts. Such video is re-encoded on the server as an MP4 at a steady rate and appears in the folder a few minutes later. Other files are saved exactly as sent.</small>
+        <label>
+            Videos, photos or sound
+            <input type="file" name="file" multiple required>
+        </label>
+        <button type="submit">Upload to the shoot</button>
+    </form>
+    <p><small>Nothing in the folder is ever replaced: a name that is taken gets <code>-2</code>. Add the files as assets from <a href="/found-files">Found files</a>.</small></p>
+    {% else %}
+    <p>Give this shoot a folder on the NAS (under Details) to upload footage to it.</p>
+    {% endif %}
+</article>
+{% endif %}
+
 <article>
     <h2>People</h2>
     {% if people.is_empty() %}
