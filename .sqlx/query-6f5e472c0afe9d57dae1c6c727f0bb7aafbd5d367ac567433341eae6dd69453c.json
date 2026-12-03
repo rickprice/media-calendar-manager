@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT asset_id AS \"asset_id!\" FROM video_assets\n            WHERE video_id = $1 AND archived_at IS NULL\n           UNION\n           SELECT sa.asset_id FROM segment_assets sa\n             JOIN segments g ON g.pkid = sa.segment_id AND g.archived_at IS NULL\n            WHERE g.video_id = $1 AND sa.archived_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "asset_id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "6f5e472c0afe9d57dae1c6c727f0bb7aafbd5d367ac567433341eae6dd69453c"
+}

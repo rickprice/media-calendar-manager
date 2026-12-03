@@ -3,7 +3,9 @@
 //! deadline has passed, assets not ready in time, publications not uploaded near their upload
 //! deadline, releases missing or expiring, appointments that end too late, shoot needs
 //! running late, and gear: packages short of what they need, packed gear with a wear or damage
-//! report or not Ready, gear not checked out once a shoot starts or not back once it ends.
+//! report or not Ready, gear not checked out once a shoot starts or not back once it ends;
+//! and from the Kdenlive sync (`project_sync`), a project that uses a file outside the NAS file
+//! root or can't be read (always warnings).
 //! Each row links to its video.
 //!
 //! It is a view of videos, so it needs the Videos screen on the row's calendar; each other kind
@@ -54,6 +56,8 @@ static COLUMNS: [Column; 6] = [
                              WHEN 'gear_not_ready' THEN 'Packed gear not ready'
                              WHEN 'gear_not_checked_out' THEN 'Gear not checked out'
                              WHEN 'gear_not_returned' THEN 'Gear not back'
+                             WHEN 'outside_file' THEN 'Kdenlive uses a file outside the NAS'
+                             WHEN 'project_unreadable' THEN 'Kdenlive project unreadable'
                              ELSE p.problem END",
         kind: Kind::Text,
         shown: true,
@@ -84,7 +88,8 @@ static COLUMNS: [Column; 6] = [
 static DEF: ListDef = ListDef {
     code: "schedule_problems",
     title: "Problems",
-    from: "schedule_problems p
+    // The Kdenlive sync's warnings (`project_warnings`) have the same columns.
+    from: "(SELECT * FROM schedule_problems UNION ALL SELECT * FROM project_warnings) p
            JOIN videos v ON v.pkid = p.video_id
            JOIN series s ON s.pkid = v.series_id
            JOIN calendars c ON c.pkid = p.calendar_id",
@@ -121,7 +126,7 @@ impl ListResource for Problems {
 /// The kinds of row that need a screen besides Videos, on the row's calendar.
 const ROW_SCREENS: [(&[&str], Screen); 7] = [
     (&["milestone_due"], Screen::Milestones),
-    (&["asset_due", "footage_unsourced"], Screen::Assets),
+    (&["asset_due", "footage_unsourced", "outside_file"], Screen::Assets),
     (&["upload_due"], Screen::Publications),
     (&["release_missing", "release_expiring"], Screen::Releases),
     (&["appointment_late"], Screen::Appointments),

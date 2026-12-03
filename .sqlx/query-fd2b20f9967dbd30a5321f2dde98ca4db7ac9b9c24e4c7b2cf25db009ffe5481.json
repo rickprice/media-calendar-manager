@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO video_assets (calendar_id, video_id, asset_id, from_project)\n             SELECT $1, $2, a, TRUE FROM unnest($3::uuid[]) a",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fd2b20f9967dbd30a5321f2dde98ca4db7ac9b9c24e4c7b2cf25db009ffe5481"
+}

@@ -318,6 +318,30 @@ Each of those is an ordinary write, so it goes through the usual access check an
 the audit log under the person who did it. Outside folders set to add by themselves, a stray file never turns into a wrong
 asset by itself, and someone without access to a calendar never sees its found files.
 
+## Kdenlive projects stay in step
+
+Editors work in Kdenlive, so a video's project (its `project/` folder) is the truth about
+which files the video uses; the app follows it. Every hour, before it looks for new files,
+the app reads each video's project (and "Sync from Kdenlive now" on the video page does it at
+once, for anyone with Assets insert on that calendar):
+
+- **Only the timeline counts.** A file sitting in the project bin isn't used yet. Colours,
+  titles and other generated clips have no file. A proxied clip counts as its original.
+- **A file on the NAS becomes the video's asset.** It is matched to the calendar's asset with
+  that path; a file with no asset yet becomes a new one, its kind from the folder table above
+  (Other when no folder says), and a found file with that path counts as added.
+- **What the project drops, the app drops.** A use the sync added ends once the project stops
+  using the file (the asset itself stays in the library). A use a person added by hand stays,
+  because thumbnails and captions never sit on a timeline. A file a segment already uses
+  isn't added again for the whole video.
+- **A file outside the file root is a warning.** The app can't keep track of it, so it is
+  listed on the video and on the Problems report until the project stops using it. Move the
+  file into the video's folder (or the library) and point Kdenlive at the new place.
+- **A project that can't be read is a warning too,** and the video's uses stay as they were at
+  the last good read.
+
+Nothing here changes a file: the sync only reads projects.
+
 ## Archive and clean-up
 
 Archiving something in the app hides it; it does not move files. Leave them where they are.

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO found_files (calendar_id, path, size_bytes, modified_at)\n         VALUES ($1, 'main-brand/show/E01/media/footage/b.mov', 1, now())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a9ab0ce3d81e01c30cba60c8c6fb306429a39b867f95f5bdfb1effb0623afbb5"
+}

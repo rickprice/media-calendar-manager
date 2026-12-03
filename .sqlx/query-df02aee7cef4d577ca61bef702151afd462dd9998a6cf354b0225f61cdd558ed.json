@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE videos SET project_problem = NULL, project_problem_at = NULL\n                  WHERE pkid = $1 AND project_problem IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "df02aee7cef4d577ca61bef702151afd462dd9998a6cf354b0225f61cdd558ed"
+}

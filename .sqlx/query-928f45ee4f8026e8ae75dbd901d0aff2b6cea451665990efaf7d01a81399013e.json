@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE found_files SET asset_id = $3, kind_id = $4, ignored_at = NULL\n          WHERE path = $1 AND calendar_id = $2 AND asset_id IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "928f45ee4f8026e8ae75dbd901d0aff2b6cea451665990efaf7d01a81399013e"
+}

@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.name, k.code AS kind, f.asset_id IS NOT NULL AS \"found_added!\"\n             FROM assets a JOIN asset_kinds k ON k.pkid = a.kind_id\n             JOIN found_files f ON f.path = a.file_path\n            WHERE a.file_path = 'main-brand/show/E01/media/footage/b.mov'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "assets",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "asset_kinds",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "found_added!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "980602f6dcdafd60d4b1e324481c6c2f9b186922491db2c7d54ecb64d452ed70"
+}
