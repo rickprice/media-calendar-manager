@@ -49,6 +49,7 @@ pub fn router() -> Router<AppState> {
         .merge(publications::routes())
         .merge(crud::resource_routes::<clearances::ClearanceNeeds>())
         .merge(crud::resource_routes::<clearances::Clearances>())
+        .merge(clearances::routes())
         .merge(crud::list_routes::<problems::Problems>())
         .merge(calendar::routes())
 }

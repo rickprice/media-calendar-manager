@@ -31,11 +31,12 @@ pub enum Screen {
     Resources,
     Vendors,
     Talent,
+    Locations,
     Workflows,
 }
 
 impl Screen {
-    pub const ALL: [Screen; 20] = [
+    pub const ALL: [Screen; 21] = [
         Screen::Series,
         Screen::Videos,
         Screen::Segments,
@@ -55,6 +56,7 @@ impl Screen {
         Screen::Resources,
         Screen::Vendors,
         Screen::Talent,
+        Screen::Locations,
         Screen::Workflows,
     ];
 
@@ -80,6 +82,7 @@ impl Screen {
             Screen::Resources => "Rooms and studios",
             Screen::Vendors => "Vendors",
             Screen::Talent => "Talent",
+            Screen::Locations => "Locations",
             Screen::Workflows => "Workflows",
         }
     }
@@ -105,6 +108,7 @@ impl Screen {
             Screen::Resources => "resources",
             Screen::Vendors => "vendors",
             Screen::Talent => "talent",
+            Screen::Locations => "locations",
             Screen::Workflows => "workflows",
         }
     }

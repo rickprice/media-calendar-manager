@@ -16,6 +16,7 @@ use NixOS, but the steps are the same anywhere: Postgres, one binary, and its en
   | `DATABASE_URL` | yes | e.g. `postgres:///media_calendar?host=/run/postgresql` (Unix socket, peer auth) |
   | `TLS_CERT_PATH`, `TLS_KEY_PATH` | no | PEM files. With both set the app serves HTTPS on port 443; without them, plain HTTP on port 3000 (put a TLS proxy such as Caddy or nginx in front). |
   | `FILE_ROOT` | no | The folder where the company's media share is mounted on the server, e.g. `/mnt/media`. Asset files and equipment thumbnails are paths inside it. When set it wins over the root an admin saves under Admin > Settings. |
+  | `UPLOAD_LIMIT_MB` | no | The largest file someone may upload from their browser or phone, in megabytes. Default `4096` (4 GB). |
   | `RUST_LOG` | no | Log level, e.g. `info` |
 
 **The media share** (optional): mount the NAS **read-write** on the server (on NixOS, a
@@ -31,10 +32,19 @@ The app both reads and writes there:
   sent: the page gives its path on the NAS instead.
 - It **looks for new files** every hour (and when someone presses "Look for new files"),
   reading each calendar's folder to list files no asset has yet. It only reads.
-- It **writes** new things into the file root: an episode's folders and a new Kdenlive
-  starter project made from a video's rundown ("Make starter project" on a video).
-- It **never deletes, moves or overwrites** a file. A starter project is written under a new
-  name if one is already there, so an editor's work is never replaced.
+- It **writes** new things into the file root: an episode's folders, a new Kdenlive
+  starter project made from a video's rundown ("Make starter project" on a video), and files
+  people upload from their browser or phone ("Upload" on an asset or an equipment model). An
+  upload streams straight to disk under a hidden name and gets its real name once complete,
+  in the folder of the record's current file (else its suggested folder).
+- It **never deletes, moves or overwrites** a file. A starter project or an upload is written
+  under a new name (`-2`, `-3`…) if one is already there, so nobody's work is ever replaced.
+
+**Uploads through a proxy:** phone videos run to gigabytes. When Caddy or nginx sits in front,
+let big request bodies through: nginx needs `client_max_body_size 4g;` (its default is 1 MB)
+and `proxy_request_buffering off;` so the file streams to the app instead of to the proxy's
+own disk first. Caddy has no limit unless you set one. Keep the proxy's limit at or above
+`UPLOAD_LIMIT_MB`.
 
 Install `ffprobe` (part of FFmpeg; on NixOS, `pkgs.ffmpeg` in the service's `path`) so
 starter projects know each clip's length; without it, clips run for their segment's planned

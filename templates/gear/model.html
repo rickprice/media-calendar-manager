@@ -18,6 +18,12 @@
         </a>
     </figure>
     {% endif %}
+    {% if can_upload %}
+    {% let upload_label = "Upload a picture from this device" %}
+    {% let upload_accept = "image/png,image/jpeg,image/gif,image/webp,image/avif" %}
+    {% let upload_help = "On a phone you can pick a photo or take one now. It is saved on the NAS (next to the current picture, or in _company/gear) and becomes the thumbnail; an older picture stays on the NAS as it was." %}
+    {% include "upload.html" %}
+    {% endif %}
     {% include "crud/form.html" %}
 </article>
 {% if can_archive %}

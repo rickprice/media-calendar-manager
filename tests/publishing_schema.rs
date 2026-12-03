@@ -413,8 +413,10 @@ async fn one_signed_clearance_per_need_signed_before_it_expires_on_its_calendar(
     let mut tx = audit_tx(&pool).await;
     let refused = refusal(
         sqlx::query!(
-            "INSERT INTO clearance_needs (calendar_id, video_id, kind_id, name)
-             SELECT calendar_id, video_id, kind_id, upper(name) FROM clearance_needs WHERE pkid = $1",
+            "INSERT INTO clearance_needs (calendar_id, video_id, kind_id, name, location_id,
+                                          needs_location)
+             SELECT calendar_id, video_id, kind_id, upper(name), location_id, needs_location
+               FROM clearance_needs WHERE pkid = $1",
             need
         )
         .execute(&mut *tx)

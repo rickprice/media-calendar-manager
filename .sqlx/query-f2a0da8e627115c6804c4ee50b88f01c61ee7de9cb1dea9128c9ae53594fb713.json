@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT x.file_path, x.file_url, b.pkid AS booking_id, t.pkid AS talent_id,\n                    t.name AS talent\n               FROM talent_releases x\n               JOIN appointment_talent b ON b.pkid = x.booking_id\n               JOIN talent t ON t.pkid = b.talent_id\n              WHERE x.pkid = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "file_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "talent_releases",
+            "name": "file_path"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "file_url",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "talent_releases",
+            "name": "file_url"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "booking_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "appointment_talent",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "talent_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "talent",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "talent",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "talent",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "f2a0da8e627115c6804c4ee50b88f01c61ee7de9cb1dea9128c9ae53594fb713"
+}

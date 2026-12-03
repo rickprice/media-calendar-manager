@@ -8,21 +8,34 @@
 use std::collections::HashMap;
 
 use askama::Template;
-use axum::response::Response;
+use axum::{
+    extract::{DefaultBodyLimit, Multipart, Path, Request, State},
+    response::{IntoResponse, Redirect, Response},
+    routing::{get, post},
+    Router,
+};
 use sqlx::{PgConnection, Postgres, QueryBuilder};
+use tower_sessions::Session;
 use uuid::Uuid;
 
 use super::{can_add, can_open, choice, on, video_choices, video_scope, viewable};
 use crate::{
     access::{Access, Calendars, Permission, Scope, Screen},
     admin::{INPUT_TIME, SHOW_TIME},
+    audit::{self, RequestMeta},
+    auth::SignedIn,
     crud::{
-        form::{Choice, Field, FieldKind, FormView, Input},
+        self,
+        form::{self, Choice, Field, FieldKind, FormView, Input},
         list::{Column, Kind, ListDef},
         write::{self, Need},
         ListResource, PageContext, Record, Resource,
     },
+    csrf,
     error::{render, AppError},
+    files,
+    shoots::company::location_choices,
+    signed, uploads, AppState,
 };
 
 const SCREEN: Screen = Screen::Releases;
@@ -112,7 +125,7 @@ static NEED_DEF: ListDef = ListDef {
     sort: &[("due_at", false), ("video", false)],
 };
 
-static NEED_FIELDS: [Field; 4] = [
+static NEED_FIELDS: [Field; 5] = [
     Field {
         name: "video_id",
         label: "Video",
@@ -127,6 +140,14 @@ static NEED_FIELDS: [Field; 4] = [
         required: true,
         help:
             "A location release from a property owner, or a content clearance from a rights holder.",
+    },
+    Field {
+        name: "location_id",
+        label: "Location (for a location release)",
+        kind: FieldKind::Choice,
+        required: false,
+        help: "Where the video shoots. A location release needs one; a content clearance has \
+               none. New places go on the Locations list first.",
     },
     Field {
         name: "name",
@@ -204,6 +225,11 @@ struct NeedPage {
     can_file: bool,
     can_archive: bool,
     your_zone: String,
+    /// A location release's location: (id, name).
+    location: Option<(Uuid, String)>,
+    sees_locations: bool,
+    /// Now, as a date-time input wants it in the viewer's zone: the filing form's default.
+    now_local: String,
 }
 
 impl Resource for ClearanceNeeds {
@@ -243,6 +269,7 @@ impl Resource for ClearanceNeeds {
                 video_choices(conn, &viewable(access, SCREEN)).await?,
             ),
             ("kind_id", kinds),
+            ("location_id", location_choices(conn).await?),
         ]))
     }
 
@@ -252,7 +279,8 @@ impl Resource for ClearanceNeeds {
         _zone: &str,
     ) -> Result<Option<Record>, sqlx::Error> {
         let row = sqlx::query!(
-            r#"SELECT name, video_id::text AS "video_id!", kind_id::text AS "kind_id!", notes
+            r#"SELECT name, video_id::text AS "video_id!", kind_id::text AS "kind_id!", notes,
+                      coalesce(location_id::text, '') AS "location_id!"
                  FROM clearance_needs WHERE pkid = $1 AND archived_at IS NULL"#,
             id
         )
@@ -263,6 +291,7 @@ impl Resource for ClearanceNeeds {
             values: HashMap::from([
                 ("video_id".into(), r.video_id),
                 ("kind_id".into(), r.kind_id),
+                ("location_id".into(), r.location_id),
                 ("name".into(), r.name),
                 ("notes".into(), r.notes),
             ]),
@@ -271,13 +300,17 @@ impl Resource for ClearanceNeeds {
 
     async fn insert(conn: &mut PgConnection, input: &Input) -> Result<Uuid, sqlx::Error> {
         sqlx::query_scalar!(
-            "INSERT INTO clearance_needs (calendar_id, video_id, kind_id, name, notes)
-             SELECT v.calendar_id, v.pkid, $2, $3, $4 FROM videos v WHERE v.pkid = $1
+            "INSERT INTO clearance_needs (calendar_id, video_id, kind_id, name, notes, location_id,
+                                          needs_location)
+             SELECT v.calendar_id, v.pkid, $2, $3, $4, $5,
+                    coalesce((SELECT needs_location FROM clearance_kinds WHERE pkid = $2), FALSE)
+               FROM videos v WHERE v.pkid = $1
              RETURNING pkid",
             input.id("video_id"),
             input.id("kind_id"),
             input.text("name"),
             input.text("notes"),
+            input.id("location_id"),
         )
         .fetch_one(conn)
         .await
@@ -286,13 +319,17 @@ impl Resource for ClearanceNeeds {
     /// The calendar never changes here, so the database refuses a video on another calendar.
     async fn update(conn: &mut PgConnection, id: Uuid, input: &Input) -> Result<(), sqlx::Error> {
         sqlx::query!(
-            "UPDATE clearance_needs SET video_id = $2, kind_id = $3, name = $4, notes = $5
+            "UPDATE clearance_needs
+                SET video_id = $2, kind_id = $3, name = $4, notes = $5, location_id = $6,
+                    needs_location = coalesce((SELECT needs_location FROM clearance_kinds
+                                                WHERE pkid = $3), FALSE)
               WHERE pkid = $1 AND archived_at IS NULL",
             id,
             input.id("video_id"),
             input.id("kind_id"),
             input.text("name"),
             input.text("notes"),
+            input.id("location_id"),
         )
         .execute(conn)
         .await?;
@@ -313,6 +350,9 @@ impl Resource for ClearanceNeeds {
     fn explain(constraint: &str) -> Option<&'static str> {
         Some(match constraint {
             "clearance_needs_name_unique" => "That video already lists a clearance with that name.",
+            "clearance_needs_location_fits_kind" => {
+                "A location release needs its location; a content clearance has none."
+            }
             "clearance_needs_video_on_calendar" => {
                 "A clearance can only move to a video on its own calendar."
             }
@@ -358,7 +398,9 @@ impl Resource for ClearanceNeeds {
         let mut conn = ctx.pool.acquire().await?;
         let zone = ctx.signed_in.user.time_zone.as_str();
         let n = sqlx::query!(
-            r#"SELECT n.video_id, v.working_title, r.status AS "status!",
+            r#"SELECT n.video_id, v.working_title, r.status AS "status!", n.location_id,
+                      l.name AS "location?",
+                      to_char(now() AT TIME ZONE $2, $4) AS "now_local!",
                       to_char(r.due_at AT TIME ZONE $2, $3) AS "due!",
                       r.release_id, c.holder AS "holder?",
                       to_char(c.signed_at AT TIME ZONE $2, $3) AS "signed?",
@@ -367,10 +409,12 @@ impl Resource for ClearanceNeeds {
                  JOIN videos v ON v.pkid = n.video_id
                  JOIN video_releases r ON r.need_id = n.pkid
                  LEFT JOIN clearances c ON c.pkid = r.release_id
+                 LEFT JOIN locations l ON l.pkid = n.location_id
                 WHERE n.pkid = $1"#,
             ctx.id,
             zone,
-            SHOW_TIME
+            SHOW_TIME,
+            INPUT_TIME
         )
         .fetch_one(&mut *conn)
         .await?;
@@ -404,6 +448,9 @@ impl Resource for ClearanceNeeds {
                 Need::Screen(SCREEN, Permission::Delete, ctx.scope),
             ),
             your_zone: zone.to_string(),
+            location: n.location_id.zip(n.location),
+            sees_locations: crate::shoots::company(access, Screen::Locations, Permission::View),
+            now_local: n.now_local,
         })
     }
 }
@@ -505,10 +552,12 @@ static CLEARANCE_FIELDS: [Field; 6] = [
     },
     Field {
         name: "file_url",
-        label: "Signed copy",
+        label: "Link to the signed copy (optional)",
         kind: FieldKind::Text(1000),
-        required: true,
-        help: "A link or path to the signed file. The app keeps no files.",
+        required: false,
+        help: "A web link, if the signed copy is somewhere else. To keep it on the NAS, \
+               upload it instead: from the need's page when filing, or on the clearance's \
+               page after.",
     },
     Field {
         name: "signed_at",
@@ -610,7 +659,7 @@ impl Resource for Clearances {
     ) -> Result<Option<Record>, sqlx::Error> {
         let row = sqlx::query!(
             r#"SELECT n.name || ': ' || x.holder AS "heading!", x.need_id::text AS "need_id!",
-                      x.holder, x.covers, x.file_url,
+                      x.holder, x.covers, coalesce(x.file_url, '') AS "file_url!",
                       to_char(x.signed_at AT TIME ZONE $2, $3) AS "signed_at!",
                       coalesce(to_char(x.expires_at AT TIME ZONE $2, $3), '') AS "expires_at!"
                  FROM clearances x JOIN clearance_needs n ON n.pkid = x.need_id
@@ -643,7 +692,7 @@ impl Resource for Clearances {
             input.id("need_id"),
             input.text("holder"),
             input.text("covers"),
-            input.text("file_url"),
+            input.opt_text("file_url"),
             input.time("signed_at"),
             input.time("expires_at"),
         )
@@ -662,7 +711,7 @@ impl Resource for Clearances {
             input.id("need_id"),
             input.text("holder"),
             input.text("covers"),
-            input.text("file_url"),
+            input.opt_text("file_url"),
             input.time("signed_at"),
             input.time("expires_at"),
         )
@@ -690,7 +739,42 @@ impl Resource for Clearances {
             "clearances_need_on_calendar" => {
                 "A clearance can only move to a need on its own calendar."
             }
+            "clearances_has_copy" => {
+                "A signed clearance needs its signed copy: upload it from the need's page \
+                 (File the signed clearance), or give a link."
+            }
             _ => return None,
+        })
+    }
+
+    async fn page(ctx: PageContext<'_>) -> Result<Response, AppError> {
+        let mut conn = ctx.pool.acquire().await?;
+        let r = sqlx::query!(
+            "SELECT x.file_path, x.file_url, x.need_id, n.location_id, l.name AS \"location?\"
+               FROM clearances x
+               JOIN clearance_needs n ON n.pkid = x.need_id
+               LEFT JOIN locations l ON l.pkid = n.location_id
+              WHERE x.pkid = $1",
+            ctx.id
+        )
+        .fetch_one(&mut *conn)
+        .await?;
+        let copy = signed::copy_view(&mut conn, r.file_path, r.file_url).await?;
+        let access = &ctx.signed_in.access;
+        render(ClearancePage {
+            title: ctx.record.title,
+            path: Self::PATH,
+            id: ctx.id,
+            has_diagram: ctx.form.has_diagram(),
+            form: ctx.form,
+            notice: ctx.notice,
+            csrf_token: ctx.csrf_token.to_string(),
+            need_id: r.need_id,
+            location: r.location_id.zip(r.location),
+            sees_locations: crate::shoots::company(access, Screen::Locations, Permission::View),
+            copy,
+            can_upload: access.allows(SCREEN, Permission::Modify, ctx.scope),
+            can_archive: access.allows(SCREEN, Permission::Delete, ctx.scope),
         })
     }
 
@@ -726,5 +810,288 @@ impl Resource for Clearances {
             .await?;
         }
         Ok(())
+    }
+}
+
+#[derive(Template)]
+#[template(path = "planning/clearance.html")]
+struct ClearancePage {
+    title: String,
+    path: &'static str,
+    id: Uuid,
+    form: FormView,
+    has_diagram: bool,
+    notice: Option<&'static str>,
+    csrf_token: String,
+    need_id: Uuid,
+    location: Option<(Uuid, String)>,
+    sees_locations: bool,
+    copy: signed::CopyView,
+    can_upload: bool,
+    can_archive: bool,
+}
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route(&format!("{}/{{id}}/file", Clearances::PATH), get(open_copy))
+        .route(
+            &format!("{}/{{id}}/upload", Clearances::PATH),
+            post(replace_copy).layer(DefaultBodyLimit::disable()),
+        )
+        .route(
+            &format!("{}/{{id}}/clearance", ClearanceNeeds::PATH),
+            post(file_clearance).layer(DefaultBodyLimit::disable()),
+        )
+}
+
+/// Sends a clearance's signed copy from the NAS, to anyone who may see the clearance.
+async fn open_copy(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    Path(id): Path<Uuid>,
+    request: Request,
+) -> Result<Response, AppError> {
+    let scope = crud::stored_scope::<Clearances>(&state.pool, id).await?;
+    if !signed_in.access.allows(SCREEN, Permission::View, scope) {
+        return Err(AppError::Forbidden);
+    }
+    let mut conn = state.pool.acquire().await?;
+    let path = sqlx::query_scalar!("SELECT file_path FROM clearances WHERE pkid = $1", id)
+        .fetch_one(&mut *conn)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    files::send(&mut conn, &path, request).await
+}
+
+/// Where a need's signed copy goes: a location release in its location's folder (named now
+/// if it has none), anything else in the calendar's `paperwork/clearances`; named for the
+/// video and the need, such as `E012_advent-hope_cafe-on-king_release`.
+struct Placement {
+    location_id: Option<Uuid>,
+    folder: String,
+    name: String,
+}
+
+async fn placement(
+    conn: &mut PgConnection,
+    need_id: Uuid,
+) -> Result<Option<Placement>, sqlx::Error> {
+    let r = sqlx::query!(
+        r#"SELECT n.location_id,
+                  CASE WHEN n.location_id IS NOT NULL
+                       THEN coalesce(l.folder_path, location_folder(l.pkid))
+                       ELSE c.folder_path || '/paperwork/clearances' END AS folder,
+                  coalesce(substring(v.folder_path FROM '[^/]+$'), folder_slug(v.working_title))
+                    || '_' || folder_slug(n.name)
+                    || CASE WHEN n.needs_location THEN '_release' ELSE '' END AS "name!"
+             FROM clearance_needs n
+             JOIN videos v ON v.pkid = n.video_id
+             JOIN calendars c ON c.pkid = n.calendar_id
+             LEFT JOIN locations l ON l.pkid = n.location_id
+            WHERE n.pkid = $1"#,
+        need_id
+    )
+    .fetch_one(conn)
+    .await?;
+    Ok(r.folder.map(|folder| Placement {
+        location_id: r.location_id,
+        folder,
+        name: r.name,
+    }))
+}
+
+/// Saves the location's folder when it was only suggested, in the same transaction as the file.
+async fn keep_folder(conn: &mut PgConnection, place: &Placement) -> Result<(), sqlx::Error> {
+    if let Some(location_id) = place.location_id {
+        sqlx::query!(
+            "UPDATE locations SET folder_path = $2 WHERE pkid = $1 AND folder_path IS NULL",
+            location_id,
+            place.folder
+        )
+        .execute(conn)
+        .await?;
+    }
+    Ok(())
+}
+
+const NO_ROOT: &str =
+    "No file root is set, so there is nowhere to keep the signed copy. An admin sets it under \
+     Settings.";
+const NO_FOLDER: &str =
+    "The video's calendar has no folder on the NAS yet. Give the calendar a folder first.";
+
+/// Files a signed clearance for a need in one step, with its signed copy uploaded from the
+/// phone or browser (a PDF, or a photo of the paper). Needs Insert on Releases there.
+async fn file_clearance(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    session: Session,
+    meta: RequestMeta,
+    Path(need_id): Path<Uuid>,
+    form: Multipart,
+) -> Result<Response, AppError> {
+    let scope = crud::stored_scope::<ClearanceNeeds>(&state.pool, need_id).await?;
+    if !signed_in.access.allows(SCREEN, Permission::Insert, scope) {
+        return Err(AppError::Forbidden);
+    }
+    let refuse = |message: String| async {
+        let token = csrf::token(&session).await?;
+        crud::record_page::<ClearanceNeeds>(
+            &state.pool,
+            &signed_in,
+            &token,
+            need_id,
+            None,
+            Some(message),
+        )
+        .await
+    };
+    let mut conn = state.pool.acquire().await?;
+    let Some(root) = files::root(&mut conn).await? else {
+        return refuse(NO_ROOT.into()).await;
+    };
+    let Some(place) = placement(&mut conn, need_id).await? else {
+        return refuse(NO_FOLDER.into()).await;
+    };
+    let received =
+        match uploads::receive(form, &session, &root.path, signed::pdf_or_picture).await? {
+            Ok(received) => received,
+            Err(message) => return refuse(message).await,
+        };
+    let mut raw = received.fields.clone();
+    raw.insert("need_id".into(), need_id.to_string());
+    let choices = Clearances::choices(&mut conn, &signed_in.access).await?;
+    let input = match form::read(
+        &mut conn,
+        &signed_in.user.time_zone,
+        &CLEARANCE_FIELDS,
+        &raw,
+        &choices,
+    )
+    .await?
+    {
+        Ok(input) => input,
+        Err(errors) => {
+            let mut wrong: Vec<&str> = errors.keys().copied().collect();
+            wrong.sort_unstable();
+            return refuse(format!(
+                "Nothing was filed. Check {}: who signed, what it covers and when are needed.",
+                wrong.join(", ")
+            ))
+            .await;
+        }
+    };
+    drop(conn);
+    let name = format!("{}{}", place.name, received.extension());
+    let path = match received.place(&root.path, &place.folder, &name).await? {
+        Ok(path) => path,
+        Err(message) => return refuse(message).await,
+    };
+    let saved = async {
+        let mut tx = audit::begin(&state.pool, Some(signed_in.user.pkid), &meta).await?;
+        keep_folder(&mut tx, &place).await?;
+        let id = sqlx::query_scalar!(
+            "INSERT INTO clearances (calendar_id, need_id, holder, covers, file_url, signed_at,
+                                     expires_at, file_path)
+             SELECT n.calendar_id, n.pkid, $2, $3, $4, $5, $6, $7
+               FROM clearance_needs n WHERE n.pkid = $1 AND n.archived_at IS NULL
+             RETURNING pkid",
+            need_id,
+            input.text("holder"),
+            input.text("covers"),
+            input.opt_text("file_url"),
+            input.time("signed_at"),
+            input.time("expires_at"),
+            path,
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok::<_, sqlx::Error>(id)
+    }
+    .await;
+    match saved {
+        Ok(id) => {
+            Ok(Redirect::to(&format!("{}/{id}?notice=uploaded", Clearances::PATH)).into_response())
+        }
+        Err(err) => {
+            uploads::discard_new(&root.path, &path).await;
+            match write::refusal_message(&err, Clearances::explain) {
+                Some(message) => refuse(message).await,
+                None => Err(err.into()),
+            }
+        }
+    }
+}
+
+/// Uploads a new signed copy for a filed clearance. The old file stays on the NAS. Needs
+/// Modify on Releases there.
+async fn replace_copy(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    session: Session,
+    meta: RequestMeta,
+    Path(id): Path<Uuid>,
+    form: Multipart,
+) -> Result<Response, AppError> {
+    let scope = crud::stored_scope::<Clearances>(&state.pool, id).await?;
+    if !signed_in.access.allows(SCREEN, Permission::Modify, scope) {
+        return Err(AppError::Forbidden);
+    }
+    let refuse = |message: String| async {
+        let token = csrf::token(&session).await?;
+        crud::record_page::<Clearances>(&state.pool, &signed_in, &token, id, None, Some(message))
+            .await
+    };
+    let mut conn = state.pool.acquire().await?;
+    let Some(root) = files::root(&mut conn).await? else {
+        return refuse(NO_ROOT.into()).await;
+    };
+    let need_id = sqlx::query_scalar!("SELECT need_id FROM clearances WHERE pkid = $1", id)
+        .fetch_one(&mut *conn)
+        .await?;
+    let Some(place) = placement(&mut conn, need_id).await? else {
+        return refuse(NO_FOLDER.into()).await;
+    };
+    drop(conn);
+    let received =
+        match uploads::receive(form, &session, &root.path, signed::pdf_or_picture).await? {
+            Ok(received) => received,
+            Err(message) => return refuse(message).await,
+        };
+    let name = format!("{}{}", place.name, received.extension());
+    let path = match received.place(&root.path, &place.folder, &name).await? {
+        Ok(path) => path,
+        Err(message) => return refuse(message).await,
+    };
+    let saved = async {
+        let mut tx = audit::begin(&state.pool, Some(signed_in.user.pkid), &meta).await?;
+        keep_folder(&mut tx, &place).await?;
+        let done = sqlx::query!(
+            "UPDATE clearances SET file_path = $2 WHERE pkid = $1 AND archived_at IS NULL",
+            id,
+            path
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok::<_, sqlx::Error>(done.rows_affected() == 1)
+    }
+    .await;
+    match saved {
+        Ok(true) => {
+            Ok(Redirect::to(&format!("{}/{id}?notice=uploaded", Clearances::PATH)).into_response())
+        }
+        Ok(false) => {
+            uploads::discard_new(&root.path, &path).await;
+            Err(AppError::NotFound)
+        }
+        Err(err) => {
+            uploads::discard_new(&root.path, &path).await;
+            match write::refusal_message(&err, Clearances::explain) {
+                Some(message) => refuse(message).await,
+                None => Err(err.into()),
+            }
+        }
     }
 }

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE locations SET folder_path = location_folder(pkid) WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "20bcf795ce856ce50aca49091f13ba833bf31718b6fa97f3f4c76537e561f8f1"
+}

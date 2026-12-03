@@ -7,8 +7,8 @@ use std::collections::HashMap;
 
 use askama::Template;
 use axum::{
-    extract::{Path, Request, State},
-    response::Response,
+    extract::{DefaultBodyLimit, Multipart, Path, Request, State},
+    response::{IntoResponse, Redirect, Response},
     routing::{get, post},
     Form, Router,
 };
@@ -21,7 +21,7 @@ use super::{finish, item_by_tag, model_choices, KIND};
 use crate::{
     access::{Access, Permission, Scope, Screen},
     admin::{INPUT_TIME, SHOW_TIME},
-    audit::RequestMeta,
+    audit::{self, RequestMeta},
     auth::SignedIn,
     crud::{
         self,
@@ -31,6 +31,7 @@ use crate::{
         write::{self, Need},
         ListResource, PageContext, Record, Resource,
     },
+    csrf,
     error::{render, AppError},
     files,
     planning::{
@@ -56,6 +57,99 @@ pub fn routes() -> Router<AppState> {
             &format!("{}/{{id}}/thumbnail", Models::PATH),
             get(model_thumbnail),
         )
+        .route(
+            &format!("{}/{{id}}/upload", Models::PATH),
+            post(upload_thumbnail).layer(DefaultBodyLimit::disable()),
+        )
+}
+
+/// Where model pictures go on the NAS when a model has none yet (docs/nas-layout.md).
+const GEAR_FOLDER: &str = "_company/gear";
+
+/// Saves a picture sent from the browser (a phone photo, usually) on the NAS and makes it the
+/// model's thumbnail: next to its current picture, else in `_company/gear`. The old picture
+/// stays where it is. Needs Modify on the Equipment screen.
+async fn upload_thumbnail(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    session: Session,
+    meta: RequestMeta,
+    Path(id): Path<Uuid>,
+    form: Multipart,
+) -> Result<Response, AppError> {
+    let scope = crud::stored_scope::<Models>(&state.pool, id).await?;
+    if !signed_in.access.allows(SCREEN, Permission::Modify, scope) {
+        return Err(AppError::Forbidden);
+    }
+    let refuse = |message: String| async {
+        let token = csrf::token(&session).await?;
+        crud::record_page::<Models>(&state.pool, &signed_in, &token, id, None, Some(message)).await
+    };
+    let mut conn = state.pool.acquire().await?;
+    let Some(root) = files::root(&mut conn).await? else {
+        return refuse(
+            "No file root is set, so there is nowhere to put the picture. An admin sets it \
+             under Settings."
+                .into(),
+        )
+        .await;
+    };
+    let current = sqlx::query_scalar!(
+        "SELECT thumbnail_path FROM equipment_models WHERE pkid = $1",
+        id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    drop(conn);
+    let folder = current
+        .as_deref()
+        .map_or(GEAR_FOLDER, crate::uploads::folder_of)
+        .to_string();
+    let picture_only = |name: &str| {
+        (!crate::uploads::has_extension(name, &crate::uploads::PICTURES)).then(|| {
+            "A thumbnail must be a PNG, JPEG, GIF, WebP or AVIF picture. On an iPhone, set \
+             Settings > Camera > Formats to Most Compatible, or share the photo as JPEG."
+                .to_string()
+        })
+    };
+    let received = match crate::uploads::receive(form, &session, &root.path, picture_only).await? {
+        Ok(received) => received,
+        Err(message) => return refuse(message).await,
+    };
+    let name = received.name.clone();
+    let path = match received.place(&root.path, &folder, &name).await? {
+        Ok(path) => path,
+        Err(message) => return refuse(message).await,
+    };
+    let saved = async {
+        let mut tx = audit::begin(&state.pool, Some(signed_in.user.pkid), &meta).await?;
+        let done = sqlx::query!(
+            "UPDATE equipment_models SET thumbnail_path = $2 WHERE pkid = $1 AND archived_at IS NULL",
+            id,
+            path
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok::<_, sqlx::Error>(done.rows_affected() == 1)
+    }
+    .await;
+    match saved {
+        Ok(true) => {
+            Ok(Redirect::to(&format!("{}/{id}?notice=uploaded", Models::PATH)).into_response())
+        }
+        Ok(false) => {
+            crate::uploads::discard_new(&root.path, &path).await;
+            Err(AppError::NotFound)
+        }
+        Err(err) => {
+            crate::uploads::discard_new(&root.path, &path).await;
+            match write::refusal_message(&err, explain) {
+                Some(message) => refuse(message).await,
+                None => Err(err.into()),
+            }
+        }
+    }
 }
 
 /// Sends a model's thumbnail from the file root, to anyone who can see the Equipment screen.
@@ -101,6 +195,7 @@ struct ModelPage {
     form: FormView,
     has_diagram: bool,
     has_thumbnail: bool,
+    can_upload: bool,
     can_archive: bool,
     notice: Option<&'static str>,
     csrf_token: String,
@@ -308,6 +403,10 @@ impl Resource for Models {
                 .get("thumbnail_path")
                 .is_some_and(|p| !p.is_empty()),
             form: ctx.form,
+            can_upload: ctx
+                .signed_in
+                .access
+                .allows(SCREEN, Permission::Modify, ctx.scope),
             can_archive: ctx
                 .signed_in
                 .access

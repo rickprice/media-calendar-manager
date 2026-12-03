@@ -16,7 +16,9 @@ pub mod models;
 pub mod password;
 pub mod planning;
 pub mod shoots;
+pub mod signed;
 pub mod tz;
+pub mod uploads;
 pub mod workflows;
 
 use askama::Template;
@@ -49,7 +51,7 @@ struct DashboardTemplate {
 }
 
 /// The planning pages, and the screen each needs on at least one calendar.
-const PLANNING: [(access::Screen, &str, &str, &str); 46] = [
+const PLANNING: [(access::Screen, &str, &str, &str); 47] = [
     (
         access::Screen::Videos,
         "/calendar",
@@ -301,6 +303,12 @@ const PLANNING: [(access::Screen, &str, &str, &str); 46] = [
         "/rooms",
         "Rooms and studios",
         "company-wide: rooms that can be booked once at a time",
+    ),
+    (
+        access::Screen::Locations,
+        "/locations",
+        "Locations",
+        "company-wide: places you shoot, with their signed location releases",
     ),
     (
         access::Screen::Crews,
