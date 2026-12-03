@@ -67,8 +67,8 @@ async fn uses(pool: &PgPool, video: Uuid) -> Vec<(String, bool)> {
 async fn problems(pool: &PgPool, video: Uuid) -> Vec<(String, String, String)> {
     sqlx::query!(
         r#"SELECT problem AS "problem!", severity AS "severity!", label AS "label!"
-             FROM schedule_problems
-            WHERE video_id = $1 AND problem IN ('outside_file', 'project_unreadable')
+             FROM project_warnings
+            WHERE video_id = $1
             ORDER BY 1, 3"#,
         video
     )
@@ -268,6 +268,13 @@ async fn the_database_follows_the_kdenlive_project(pool: PgPool) {
         )
         .await;
     assert_eq!(page.status, StatusCode::SEE_OTHER);
+    // And the Problems report lists it.
+    let page = editing.get("/problems").await;
+    assert!(
+        page.body.contains("/home/ed/Downloads/x.mov: outside the file root"),
+        "{}",
+        page.body
+    );
 
     std::fs::remove_dir_all(&root).ok();
 }

@@ -87,7 +87,8 @@ static COLUMNS: [Column; 6] = [
 static DEF: ListDef = ListDef {
     code: "schedule_problems",
     title: "Problems",
-    from: "schedule_problems p
+    // The Kdenlive sync's warnings (`project_warnings`) have the same columns.
+    from: "(SELECT * FROM schedule_problems UNION ALL SELECT * FROM project_warnings) p
            JOIN videos v ON v.pkid = p.video_id
            JOIN series s ON s.pkid = v.series_id
            JOIN calendars c ON c.pkid = p.calendar_id",
