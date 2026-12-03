@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE talent SET folder_path = talent_folder(pkid) WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "034c50bcb85c74566354e78c7882e3d949a8c08173242288599244ed207f0c02"
+}

@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO clearance_needs (calendar_id, video_id, kind_id, name, notes, location_id,\n                                          needs_location)\n             SELECT v.calendar_id, v.pkid, $2, $3, $4, $5,\n                    coalesce((SELECT needs_location FROM clearance_kinds WHERE pkid = $2), FALSE)\n               FROM videos v WHERE v.pkid = $1\n             RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "clearance_needs",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "90815258981c09d35b4722ce640197d4489bd04c2b3d8d0cb995ff0a80b33564"
+}

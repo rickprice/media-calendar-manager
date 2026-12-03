@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT x.file_path, x.file_url, x.need_id, n.location_id, l.name AS \"location?\"\n               FROM clearances x\n               JOIN clearance_needs n ON n.pkid = x.need_id\n               LEFT JOIN locations l ON l.pkid = n.location_id\n              WHERE x.pkid = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "file_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "clearances",
+            "name": "file_path"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "file_url",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "clearances",
+            "name": "file_url"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "need_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "clearances",
+            "name": "need_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "location_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "clearance_needs",
+            "name": "location_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "location?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "b8e72966787aa10372ff3d2587a76ab623945a4f28dfa92cbf7d582d48aaf57a"
+}

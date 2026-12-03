@@ -37,11 +37,13 @@ pub fn router() -> Router<AppState> {
         .merge(crud::resource_routes::<needs::ShootNeeds>())
         .merge(needs::routes())
         .merge(crud::resource_routes::<releases::TalentReleases>())
+        .merge(releases::routes())
         .merge(crud::resource_routes::<company::Rooms>())
         .merge(crud::resource_routes::<company::Crews>())
         .merge(crud::resource_routes::<company::CrewMembers>())
         .merge(crud::resource_routes::<company::Vendors>())
         .merge(crud::resource_routes::<company::Talent>())
+        .merge(crud::resource_routes::<company::Locations>())
         .merge(mine::routes())
 }
 

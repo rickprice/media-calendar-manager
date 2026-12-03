@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO talent_releases (calendar_id, booking_id, covers, file_url, signed_at,\n                                          expires_at, file_path)\n             SELECT b.calendar_id, b.pkid, $2, $3, $4, $5, $6\n               FROM appointment_talent b WHERE b.pkid = $1 AND b.archived_at IS NULL\n             RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "talent_releases",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Timestamptz",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f5de800d747dd3ab2961e29b284a14889226434e88f6700e6972ae6ce54ee673"
+}

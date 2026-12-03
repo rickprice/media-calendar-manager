@@ -344,14 +344,30 @@ pub async fn add_clearance_need(
     name: &str,
     kind: &str,
 ) -> Uuid {
+    // A location release is for a location: one of its own, named after it.
+    let location = if kind == "location" {
+        Some(
+            sqlx::query_scalar!(
+                "INSERT INTO locations (name) VALUES ($1 || ' ' || gen_random_uuid()) RETURNING pkid",
+                name
+            )
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap(),
+        )
+    } else {
+        None
+    };
     sqlx::query_scalar!(
-        "INSERT INTO clearance_needs (calendar_id, video_id, kind_id, name)
-         SELECT v.calendar_id, v.pkid, (SELECT pkid FROM clearance_kinds WHERE code = $3), $2
-           FROM videos v WHERE v.pkid = $1
+        "INSERT INTO clearance_needs (calendar_id, video_id, kind_id, name, location_id,
+                                      needs_location)
+         SELECT v.calendar_id, v.pkid, k.pkid, $2, $4, k.needs_location
+           FROM videos v, clearance_kinds k WHERE v.pkid = $1 AND k.code = $3
          RETURNING pkid",
         video,
         name,
-        kind
+        kind,
+        location
     )
     .fetch_one(conn)
     .await
@@ -812,4 +828,47 @@ pub async fn add_segment_template(
     .fetch_one(conn)
     .await
     .unwrap()
+}
+
+/// Posts a form with a file, the way a browser sends one: `fields` in order (the CSRF token
+/// first), then the file part named `file`.
+pub async fn post_with_file(
+    browser: &mut Browser,
+    uri: &str,
+    fields: &[(&str, &str)],
+    file_name: &str,
+    bytes: &[u8],
+) -> Page {
+    const BOUNDARY: &str = "----mcm-test-boundary";
+    let mut body = Vec::new();
+    for (name, value) in fields {
+        body.extend_from_slice(
+            format!(
+                "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+            )
+            .as_bytes(),
+        );
+    }
+    body.extend_from_slice(
+        format!(
+            "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{file_name}\"\r\n\
+             Content-Type: application/octet-stream\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    body.extend_from_slice(bytes);
+    body.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
+    browser
+        .send(
+            Request::builder()
+                .method("POST")
+                .uri(uri)
+                .header(
+                    header::CONTENT_TYPE,
+                    format!("multipart/form-data; boundary={BOUNDARY}"),
+                )
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
 }

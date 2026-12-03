@@ -440,6 +440,7 @@ async fn a_missing_clearance_holds_up_uploading_until_it_is_filed(pool: PgPool) 
     .await
     .unwrap();
 
+    // A location release needs its location.
     let page = submit(
         &mut browser,
         "/clearance-needs/new",
@@ -447,6 +448,31 @@ async fn a_missing_clearance_holds_up_uploading_until_it_is_filed(pool: PgPool) 
         &[
             ("video_id", &w.video.to_string()),
             ("kind_id", &location),
+            ("name", "Cafe on King St"),
+        ],
+    )
+    .await;
+    assert!(
+        page.body.contains("A location release needs its location"),
+        "{}",
+        page.body
+    );
+    let mut tx = audit_tx(&pool).await;
+    let cafe: Uuid = sqlx::query_scalar!(
+        "INSERT INTO locations (name) VALUES ('Cafe on King St') RETURNING pkid"
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let page = submit(
+        &mut browser,
+        "/clearance-needs/new",
+        "/clearance-needs",
+        &[
+            ("video_id", &w.video.to_string()),
+            ("kind_id", &location),
+            ("location_id", &cafe.to_string()),
             ("name", "Cafe on King St"),
         ],
     )

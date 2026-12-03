@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE clearance_needs\n                SET video_id = $2, kind_id = $3, name = $4, notes = $5, location_id = $6,\n                    needs_location = coalesce((SELECT needs_location FROM clearance_kinds\n                                                WHERE pkid = $3), FALSE)\n              WHERE pkid = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "193ee695472caa0a419cde1bf5d4cb3a09d9d896fd66d1a0dde7cc51640dbb67"
+}

@@ -1,0 +1,11 @@
+{# An upload form for a record page: needs path, id and csrf_token. The token goes first, so
+   the server checks it before it writes anything. #}
+<form method="post" action="{{ path }}/{{ id }}/upload" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>
+        {{ upload_label }}
+        <input type="file" name="file" required{% if !upload_accept.is_empty() %} accept="{{ upload_accept }}"{% endif %}>
+        <small>{{ upload_help }}</small>
+    </label>
+    <button type="submit">Upload</button>
+</form>

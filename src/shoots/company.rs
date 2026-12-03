@@ -5,21 +5,25 @@
 
 use std::collections::HashMap;
 
+use askama::Template;
+use axum::response::Response;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::{company, people_choices};
 use crate::{
     access::{Access, Permission, Scope, Screen},
-    admin::INPUT_TIME,
+    admin::{INPUT_TIME, SHOW_TIME},
     crud::{
-        form::{Choice, Field, FieldKind, Input},
+        form::{Choice, Field, FieldKind, FormView, Input},
         list::{Column, Kind, ListDef},
         macros::{archive_row, markdown_fields},
         write::Need,
-        ListResource, Record, Resource,
+        ListResource, PageContext, Record, Resource,
     },
-    planning::choice,
+    error::{render, AppError},
+    folders,
+    planning::{choice, viewable},
 };
 
 /// The access every company-wide list here needs: its screen, everywhere.
@@ -707,15 +711,23 @@ impl Resource for Talent {
         }))
     }
 
+    /// A new person gets their paperwork folder named now; it never changes on its own.
     async fn insert(conn: &mut PgConnection, input: &Input) -> Result<Uuid, sqlx::Error> {
-        sqlx::query_scalar!(
+        let id = sqlx::query_scalar!(
             "INSERT INTO talent (name, contact, notes) VALUES ($1, $2, $3) RETURNING pkid",
             input.text("name"),
             input.text("contact"),
             input.text("notes"),
         )
-        .fetch_one(conn)
-        .await
+        .fetch_one(&mut *conn)
+        .await?;
+        sqlx::query!(
+            "UPDATE talent SET folder_path = talent_folder(pkid) WHERE pkid = $1",
+            id
+        )
+        .execute(conn)
+        .await?;
+        Ok(id)
     }
 
     async fn update(conn: &mut PgConnection, id: Uuid, input: &Input) -> Result<(), sqlx::Error> {
@@ -736,4 +748,369 @@ impl Resource for Talent {
     archive_row!("talent");
 
     markdown_fields!("talent", "contact", "notes");
+
+    /// The person's page lists every release they signed, on the calendars whose releases the
+    /// viewer may see, and their paperwork folder on the NAS.
+    async fn page(ctx: PageContext<'_>) -> Result<Response, AppError> {
+        let mut conn = ctx.pool.acquire().await?;
+        let zone = ctx.signed_in.user.time_zone.as_str();
+        let folder_path =
+            sqlx::query_scalar!("SELECT folder_path FROM talent WHERE pkid = $1", ctx.id)
+                .fetch_one(&mut *conn)
+                .await?;
+        let calendars = viewable(&ctx.signed_in.access, Screen::Releases);
+        let releases = sqlx::query!(
+            r#"SELECT x.pkid, x.calendar_id, c.name AS calendar, v.working_title AS video,
+                      a.name AS shoot, b.pkid AS booking_id,
+                      to_char(x.signed_at AT TIME ZONE $2, $3) AS "signed!",
+                      coalesce(to_char(x.expires_at AT TIME ZONE $2, $3), 'never') AS "expires!",
+                      x.expires_at IS NOT NULL AND x.expires_at <= now() AS "expired!",
+                      x.file_path IS NOT NULL AS "has_file!", x.file_url IS NOT NULL AS "has_link!"
+                 FROM talent_releases x
+                 JOIN appointment_talent b ON b.pkid = x.booking_id
+                 JOIN appointments a ON a.pkid = b.appointment_id
+                 JOIN videos v ON v.pkid = a.video_id
+                 JOIN calendars c ON c.pkid = x.calendar_id
+                WHERE b.talent_id = $1 AND x.archived_at IS NULL
+                ORDER BY x.signed_at DESC"#,
+            ctx.id,
+            zone,
+            SHOW_TIME
+        )
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .filter(|r| calendars.contains(r.calendar_id))
+        .map(|r| SignedRow {
+            release_id: r.pkid,
+            calendar: r.calendar,
+            video: r.video,
+            shoot: r.shoot,
+            booking_id: r.booking_id,
+            signed: r.signed,
+            expires: r.expires,
+            expired: r.expired,
+            has_file: r.has_file,
+            has_link: r.has_link,
+        })
+        .collect();
+        let folder = folders::view(&mut conn, folder_path).await?;
+        render(TalentPage {
+            title: ctx.record.title,
+            path: Self::PATH,
+            id: ctx.id,
+            has_diagram: ctx.form.has_diagram(),
+            form: ctx.form,
+            notice: ctx.notice,
+            csrf_token: ctx.csrf_token.to_string(),
+            folder,
+            sees_releases: !calendars.is_empty(),
+            releases,
+            your_zone: zone.to_string(),
+            can_archive: ctx
+                .signed_in
+                .access
+                .allows(Screen::Talent, Permission::Delete, ctx.scope),
+        })
+    }
+}
+
+/// One signed release on a person's page.
+struct SignedRow {
+    release_id: Uuid,
+    calendar: String,
+    video: String,
+    shoot: String,
+    booking_id: Uuid,
+    signed: String,
+    expires: String,
+    expired: bool,
+    has_file: bool,
+    has_link: bool,
+}
+
+#[derive(Template)]
+#[template(path = "shoots/talent.html")]
+struct TalentPage {
+    title: String,
+    path: &'static str,
+    id: Uuid,
+    form: FormView,
+    has_diagram: bool,
+    notice: Option<&'static str>,
+    csrf_token: String,
+    /// Their paperwork folder on the NAS, with the full path to copy.
+    folder: Option<folders::View>,
+    /// Whether the viewer sees releases on any calendar.
+    sees_releases: bool,
+    releases: Vec<SignedRow>,
+    your_zone: String,
+    can_archive: bool,
+}
+
+// ===== Locations =====
+
+/// Places the company shoots that it doesn't own, each with a folder of signed location
+/// releases on the NAS. A location release needed by a video points at one of these.
+pub struct Locations;
+
+static LOCATION_COLUMNS: [Column; 3] = [
+    Column {
+        key: "name",
+        label: "Location",
+        sql: "x.name",
+        kind: Kind::Text,
+        shown: true,
+    },
+    Column {
+        key: "releases",
+        label: "Signed releases",
+        sql: "(SELECT count(*) FROM clearances c
+                 JOIN clearance_needs n ON n.pkid = c.need_id
+                WHERE n.location_id = x.pkid AND c.archived_at IS NULL)::int",
+        kind: Kind::Int,
+        shown: true,
+    },
+    Column {
+        key: "folder_path",
+        label: "Folder",
+        sql: "x.folder_path",
+        kind: Kind::Text,
+        shown: false,
+    },
+];
+
+static LOCATION_DEF: ListDef = ListDef {
+    code: "locations",
+    title: "Locations",
+    from: "locations x",
+    id: "x.pkid",
+    live: Some("x.archived_at IS NULL"),
+    columns: &LOCATION_COLUMNS,
+    sort: &[("name", false)],
+};
+
+static LOCATION_FIELDS: [Field; 4] = [
+    Field {
+        name: "name",
+        label: "Name",
+        kind: FieldKind::Text(200),
+        required: true,
+        help: "Such as Cafe on King St. Places you own and book go under Rooms and studios.",
+    },
+    Field {
+        name: "address",
+        label: "Address",
+        kind: FieldKind::Markdown,
+        required: false,
+        help: "Markdown.",
+    },
+    Field {
+        name: "contact",
+        label: "Contact",
+        kind: FieldKind::Markdown,
+        required: false,
+        help: "Markdown: the owner or manager who signs, and how to reach them.",
+    },
+    Field {
+        name: "notes",
+        label: "Notes",
+        kind: FieldKind::Markdown,
+        required: false,
+        help: "Markdown: parking, power, quiet hours.",
+    },
+];
+
+impl ListResource for Locations {
+    const PATH: &'static str = "/locations";
+    const DEF: &'static ListDef = &LOCATION_DEF;
+    company_list!(Screen::Locations);
+}
+
+impl Resource for Locations {
+    const NOUN: &'static str = "location";
+    const FIELDS: &'static [Field] = &LOCATION_FIELDS;
+
+    fn need(permission: Permission, scope: Scope) -> Need {
+        Need::Screen(Screen::Locations, permission, scope)
+    }
+
+    async fn load(
+        conn: &mut PgConnection,
+        id: Uuid,
+        _zone: &str,
+    ) -> Result<Option<Record>, sqlx::Error> {
+        let row = sqlx::query!(
+            "SELECT name, address, contact, notes FROM locations
+              WHERE pkid = $1 AND archived_at IS NULL",
+            id
+        )
+        .fetch_optional(conn)
+        .await?;
+        Ok(row.map(|r| Record {
+            title: r.name.clone(),
+            values: HashMap::from([
+                ("name".into(), r.name),
+                ("address".into(), r.address),
+                ("contact".into(), r.contact),
+                ("notes".into(), r.notes),
+            ]),
+        }))
+    }
+
+    /// A new location gets its paperwork folder named now; it never changes on its own.
+    async fn insert(conn: &mut PgConnection, input: &Input) -> Result<Uuid, sqlx::Error> {
+        let id = sqlx::query_scalar!(
+            "INSERT INTO locations (name, address, contact, notes) VALUES ($1, $2, $3, $4)
+             RETURNING pkid",
+            input.text("name"),
+            input.text("address"),
+            input.text("contact"),
+            input.text("notes"),
+        )
+        .fetch_one(&mut *conn)
+        .await?;
+        sqlx::query!(
+            "UPDATE locations SET folder_path = location_folder(pkid) WHERE pkid = $1",
+            id
+        )
+        .execute(conn)
+        .await?;
+        Ok(id)
+    }
+
+    async fn update(conn: &mut PgConnection, id: Uuid, input: &Input) -> Result<(), sqlx::Error> {
+        sqlx::query!(
+            "UPDATE locations SET name = $2, address = $3, contact = $4, notes = $5
+              WHERE pkid = $1 AND archived_at IS NULL",
+            id,
+            input.text("name"),
+            input.text("address"),
+            input.text("contact"),
+            input.text("notes"),
+        )
+        .execute(conn)
+        .await?;
+        Ok(())
+    }
+
+    // Its releases stay; it is no longer offered for new location releases.
+    archive_row!("locations");
+
+    fn explain(constraint: &str) -> Option<&'static str> {
+        Some(match constraint {
+            "locations_name_unique" => "There is already a location with that name.",
+            _ => return None,
+        })
+    }
+
+    markdown_fields!("locations", "address", "contact", "notes");
+
+    /// The location's page lists every location release signed for it, on the calendars
+    /// whose releases the viewer may see, and its paperwork folder on the NAS.
+    async fn page(ctx: PageContext<'_>) -> Result<Response, AppError> {
+        let mut conn = ctx.pool.acquire().await?;
+        let zone = ctx.signed_in.user.time_zone.as_str();
+        let folder_path =
+            sqlx::query_scalar!("SELECT folder_path FROM locations WHERE pkid = $1", ctx.id)
+                .fetch_one(&mut *conn)
+                .await?;
+        let calendars = viewable(&ctx.signed_in.access, Screen::Releases);
+        let releases = sqlx::query!(
+            r#"SELECT c.pkid, c.calendar_id, cal.name AS calendar, v.working_title AS video,
+                      n.pkid AS need_id, c.holder,
+                      to_char(c.signed_at AT TIME ZONE $2, $3) AS "signed!",
+                      coalesce(to_char(c.expires_at AT TIME ZONE $2, $3), 'never') AS "expires!",
+                      c.expires_at IS NOT NULL AND c.expires_at <= now() AS "expired!",
+                      c.file_path IS NOT NULL AS "has_file!", c.file_url IS NOT NULL AS "has_link!"
+                 FROM clearances c
+                 JOIN clearance_needs n ON n.pkid = c.need_id
+                 JOIN videos v ON v.pkid = n.video_id
+                 JOIN calendars cal ON cal.pkid = c.calendar_id
+                WHERE n.location_id = $1 AND c.archived_at IS NULL
+                ORDER BY c.signed_at DESC"#,
+            ctx.id,
+            zone,
+            SHOW_TIME
+        )
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .filter(|r| calendars.contains(r.calendar_id))
+        .map(|r| LocationRelease {
+            clearance_id: r.pkid,
+            calendar: r.calendar,
+            video: r.video,
+            need_id: r.need_id,
+            holder: r.holder,
+            signed: r.signed,
+            expires: r.expires,
+            expired: r.expired,
+            has_file: r.has_file,
+            has_link: r.has_link,
+        })
+        .collect();
+        let folder = folders::view(&mut conn, folder_path).await?;
+        render(LocationPage {
+            title: ctx.record.title,
+            path: Self::PATH,
+            id: ctx.id,
+            has_diagram: ctx.form.has_diagram(),
+            form: ctx.form,
+            notice: ctx.notice,
+            csrf_token: ctx.csrf_token.to_string(),
+            folder,
+            sees_releases: !calendars.is_empty(),
+            releases,
+            your_zone: zone.to_string(),
+            can_archive: ctx.signed_in.access.allows(
+                Screen::Locations,
+                Permission::Delete,
+                ctx.scope,
+            ),
+        })
+    }
+}
+
+/// One signed location release on a location's page.
+struct LocationRelease {
+    clearance_id: Uuid,
+    calendar: String,
+    video: String,
+    need_id: Uuid,
+    holder: String,
+    signed: String,
+    expires: String,
+    expired: bool,
+    has_file: bool,
+    has_link: bool,
+}
+
+#[derive(Template)]
+#[template(path = "shoots/location.html")]
+struct LocationPage {
+    title: String,
+    path: &'static str,
+    id: Uuid,
+    form: FormView,
+    has_diagram: bool,
+    notice: Option<&'static str>,
+    csrf_token: String,
+    folder: Option<folders::View>,
+    sees_releases: bool,
+    releases: Vec<LocationRelease>,
+    your_zone: String,
+    can_archive: bool,
+}
+
+/// The live locations, by name, for a location release to point at.
+pub async fn location_choices(conn: &mut PgConnection) -> Result<Vec<Choice>, sqlx::Error> {
+    Ok(sqlx::query!(
+        "SELECT pkid, name FROM locations WHERE archived_at IS NULL ORDER BY lower(name)"
+    )
+    .fetch_all(conn)
+    .await?
+    .into_iter()
+    .map(|l| choice(l.pkid, l.name))
+    .collect())
 }
