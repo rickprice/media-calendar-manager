@@ -163,6 +163,13 @@ async fn a_starter_project_is_written_into_the_video_folder(pool: PgPool) {
         "{xml}"
     );
     assert!(xml.contains("Sermon"));
+    // Kdenlive's project folder (cache and proxies) is the episode's project/cache.
+    assert!(
+        xml.contains(&format!(
+            "<property name=\"kdenlive:docproperties.storagefolder\">{root_text}/main-brand/sunday-service/E012_hope/project/cache/"
+        )),
+        "{xml}"
+    );
     let saved: Option<String> =
         sqlx::query_scalar!("SELECT project_path FROM videos WHERE pkid = $1", video)
             .fetch_one(&pool)

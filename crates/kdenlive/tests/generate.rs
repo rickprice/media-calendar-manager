@@ -240,6 +240,8 @@ fn lays_out_a_show() {
         Some("atsc_1080p_25")
     );
     assert_eq!(prop(bin, "kdenlive:docproperties.uuid"), Some(seq_id));
+    // No project folder given: Kdenlive uses its own default.
+    assert_eq!(prop(bin, "kdenlive:docproperties.storagefolder"), None);
     // Kdenlive makes proxy clips for the camera files when the project opens.
     assert_eq!(prop(bin, "kdenlive:docproperties.enableproxy"), Some("1"));
     assert_eq!(prop(bin, "kdenlive:docproperties.generateproxy"), Some("1"));
@@ -349,6 +351,19 @@ fn templates_name_the_shipped_presets() {
             "{wanted} isn't in export/youtube.xml"
         );
     }
+}
+
+/// Project Settings > Project folder is the storage folder minus the document id.
+#[test]
+fn sets_the_project_folder() {
+    let xml = make("title: A\nproject_folder: /nas/show/E01/project/cache\n").unwrap();
+    let doc = roxmltree::Document::parse(&xml).unwrap();
+    let bin = by_id(&doc, "main_bin");
+    let id = prop(bin, "kdenlive:docproperties.documentid").unwrap();
+    assert_eq!(
+        prop(bin, "kdenlive:docproperties.storagefolder"),
+        Some(format!("/nas/show/E01/project/cache/{id}").as_str())
+    );
 }
 
 #[test]

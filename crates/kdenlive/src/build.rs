@@ -108,6 +108,9 @@ pub(crate) struct Project {
     pub output: Output,
     pub title: String,
     pub root: String,
+    /// Kdenlive's project folder (Project Settings > Project folder), for its cache and
+    /// proxies.
+    pub project_folder: Option<String>,
     pub folders: Vec<(u32, String)>,
     pub sequence_folder: u32,
     pub sequence_id: u32,
@@ -423,6 +426,10 @@ pub(crate) fn build(spec: &Spec, probe: &dyn Probe, ids: &mut Ids) -> Result<Pro
         output: spec.output,
         title: spec.title.clone(),
         root,
+        project_folder: spec
+            .project_folder
+            .as_ref()
+            .map(|p| p.to_string_lossy().into_owned()),
         folders: b.folders,
         sequence_folder,
         sequence_id,
