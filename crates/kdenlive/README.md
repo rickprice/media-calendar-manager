@@ -76,6 +76,19 @@ Lengths are seconds (`90`, `2.5`), `m:ss` / `h:mm:ss` (`"1:30"`), or frames (`"1
 To hear a video's own sound, place the same file a second time on an audio track; the
 video track copy plays picture only and the audio track copy sound only, as in Kdenlive.
 
+## The template
+
+The file layout is the template [`templates/project.kdenlive.xml`](templates/project.kdenlive.xml):
+a Kdenlive project as Kdenlive saves it, with `{{ }}` and `{% %}` where the rundown goes
+(askama syntax). Every setting that is the same in each project is typed there, so to change
+one, or to follow a new Kdenlive release, edit the template: open a project saved by
+Kdenlive in a text editor, find the same `<property name="...">` line and copy its value
+across. `src/write.rs` only works out the ids, clips, tracks and guides.
+
+Proxy clips are on, as in the real projects: Kdenlive makes a small copy of every video wider
+than 1000 pixels (and every image wider than 2000) when the project first opens, and edits
+with those.
+
 ## Tests
 
 `cargo test -p kdenlive` checks the structure against what Kdenlive 26.04 writes. When

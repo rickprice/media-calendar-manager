@@ -1,0 +1,273 @@
+{#-
+  The .kdenlive file the generator writes, laid out the way Kdenlive 26.04 saves a project.
+
+  Everything that is the same in every starter project is typed here as Kdenlive writes it:
+  edit this file to change a setting (proxies are under "Proxy clips", near the bottom).
+  The parts in {{ }} and {% %} come from the rundown; src/write.rs works them out.
+
+  To pick up a setting from a real project, open the real .kdenlive in a text editor, find the
+  same <property name="..."> line in both files and copy the value across.
+-#}
+<?xml version='1.0' encoding='utf-8'?>
+<mlt LC_NUMERIC="C" producer="main_bin" root="{{ root }}" title="{{ title }}" version="7.38.0">
+ <profile colorspace="{{ profile.colorspace }}" description="{{ profile.description }}" display_aspect_den="{{ profile.aspect_den }}" display_aspect_num="{{ profile.aspect_num }}" frame_rate_den="{{ profile.fps_den }}" frame_rate_num="{{ profile.fps_num }}" height="{{ profile.height }}" progressive="1" sample_aspect_den="1" sample_aspect_num="1" width="{{ profile.width }}"/>
+ <producer id="{{ black }}" in="0" out="{{ last }}">
+  <property name="length">2147483647</property>
+  <property name="eof">continue</property>
+  <property name="resource">black</property>
+  <property name="aspect_ratio">1</property>
+  <property name="mlt_service">color</property>
+  <property name="kdenlive:playlistid">black_track</property>
+  <property name="mlt_image_format">rgba</property>
+  <property name="set.test_audio">0</property>
+ </producer>
+{#- Each bin clip, then the copies the timeline tracks use. #}
+{%- for c in clips %}
+{%- if let Some(len) = c.length %}
+ <{{ c.element }} id="{{ c.id }}" in="0" out="{{ c.out }}">
+  <property name="length">{{ len }}</property>
+{%- else %}
+ <{{ c.element }} id="{{ c.id }}">
+{%- endif %}
+  <property name="eof">pause</property>
+  <property name="resource">{{ c.resource }}</property>
+{%- match c.kind %}
+{%- when Kind::Image %}
+  <property name="ttl">25</property>
+  <property name="aspect_ratio">1</property>
+  <property name="mlt_service">qimage</property>
+{%- when Kind::Color %}
+  <property name="aspect_ratio">1</property>
+  <property name="mlt_service">color</property>
+  <property name="mlt_image_format">rgba</property>
+{%- when Kind::AudioVideo %}
+  <property name="mlt_service">avformat-novalidate</property>
+  <property name="seekable">1</property>
+{%- when Kind::Audio %}
+  <property name="mlt_service">avformat-novalidate</property>
+  <property name="seekable">1</property>
+  <property name="video_index">-1</property>
+{%- when Kind::Video %}
+  <property name="mlt_service">avformat-novalidate</property>
+  <property name="seekable">1</property>
+  <property name="audio_index">-1</property>
+{%- endmatch %}
+{%- if let Some(name) = c.name %}
+  <property name="kdenlive:clipname">{{ name }}</property>
+{%- endif %}
+{%- if let Some(duration) = c.duration %}
+  <property name="kdenlive:duration">{{ duration }}</property>
+{%- endif %}
+  <property name="kdenlive:folderid">{{ c.folder }}</property>
+  <property name="kdenlive:id">{{ c.bin_id }}</property>
+  <property name="kdenlive:control_uuid">{{ c.control }}</property>
+  <property name="kdenlive:clip_type">0</property>
+{%- if c.test_audio %}
+  <property name="set.test_audio">1</property>
+{%- endif %}
+{%- if c.test_image %}
+  <property name="set.test_image">1</property>
+{%- endif %}
+ </{{ c.element }}>
+{%- endfor %}
+{#- Tracks, bottom to top: A4 … A1, then V1 … V2. Each has two playlists (Kdenlive's two
+    layers); the starter only fills the first. #}
+{%- for t in tracks %}
+{%- if t.entries.is_empty() && !t.audio %}
+ <playlist id="{{ t.first }}"/>
+{%- else %}
+ <playlist id="{{ t.first }}">
+{%- if t.audio %}
+  <property name="kdenlive:audio_track">1</property>
+{%- endif %}
+{%- for e in t.entries %}
+{%- if e.blank > 0 %}
+  <blank length="{{ e.blank }}"/>
+{%- endif %}
+  <entry in="{{ e.source_in }}" out="{{ e.source_out }}" producer="{{ e.producer }}">
+   <property name="kdenlive:id">{{ e.bin_id }}</property>
+  </entry>
+{%- endfor %}
+ </playlist>
+{%- endif %}
+{%- if t.audio %}
+ <playlist id="{{ t.second }}">
+  <property name="kdenlive:audio_track">1</property>
+ </playlist>
+{%- else %}
+ <playlist id="{{ t.second }}"/>
+{%- endif %}
+ <tractor id="{{ t.tractor }}" in="0">
+{%- if t.audio %}
+  <property name="kdenlive:audio_track">1</property>
+{%- endif %}
+  <property name="kdenlive:trackheight">75</property>
+  <property name="kdenlive:timeline_active">1</property>
+  <property name="kdenlive:collapsed">0</property>
+  <property name="kdenlive:thumbs_format"/>
+  <property name="kdenlive:audio_rec"/>
+{%- if t.audio %}
+  <track hide="video" producer="{{ t.first }}"/>
+  <track hide="video" producer="{{ t.second }}"/>
+  <filter id="{{ t.filters[0] }}">
+   <property name="window">75</property>
+   <property name="max_gain">20dB</property>
+   <property name="channel_mask">-1</property>
+   <property name="mlt_service">volume</property>
+   <property name="internal_added">237</property>
+   <property name="disable">1</property>
+  </filter>
+  <filter id="{{ t.filters[1] }}">
+   <property name="channel">-1</property>
+   <property name="mlt_service">panner</property>
+   <property name="internal_added">237</property>
+   <property name="start">0.5</property>
+   <property name="disable">1</property>
+  </filter>
+  <filter id="{{ t.filters[2] }}">
+   <property name="iec_scale">0</property>
+   <property name="mlt_service">audiolevel</property>
+   <property name="internal_added">237</property>
+   <property name="dbpeak">1</property>
+   <property name="disable">1</property>
+  </filter>
+{%- else %}
+  <track hide="audio" producer="{{ t.first }}"/>
+  <track hide="audio" producer="{{ t.second }}"/>
+{%- endif %}
+ </tractor>
+{%- endfor %}
+{#- The timeline (sequence). #}
+ <tractor id="{{ seq }}" in="0" out="{{ last }}">
+  <property name="kdenlive:uuid">{{ seq }}</property>
+  <property name="kdenlive:clipname">{{ title }}</property>
+  <property name="kdenlive:sequenceproperties.hasAudio">1</property>
+  <property name="kdenlive:sequenceproperties.hasVideo">1</property>
+  <property name="kdenlive:sequenceproperties.activeTrack">{{ audio_tracks }}</property>
+  <property name="kdenlive:sequenceproperties.tracksCount">{{ tracks.len() }}</property>
+  <property name="kdenlive:sequenceproperties.documentuuid">{{ seq }}</property>
+  <property name="kdenlive:control_uuid">{{ seq }}</property>
+  <property name="kdenlive:duration">{{ duration }}</property>
+  <property name="kdenlive:maxduration">{{ total }}</property>
+  <property name="kdenlive:producer_type">17</property>
+  <property name="kdenlive:id">{{ sequence_id }}</property>
+  <property name="kdenlive:clip_type">0</property>
+  <property name="kdenlive:file_size">0</property>
+  <property name="kdenlive:folderid">{{ sequence_folder }}</property>
+  <property name="kdenlive:sequenceproperties.audioTarget">{{ audio_target }}</property>
+  <property name="kdenlive:sequenceproperties.disablepreview">0</property>
+  <property name="kdenlive:sequenceproperties.position">0</property>
+  <property name="kdenlive:sequenceproperties.scrollPos">0</property>
+  <property name="kdenlive:sequenceproperties.tracks">{{ tracks.len() }}</property>
+  <property name="kdenlive:sequenceproperties.verticalzoom">1</property>
+  <property name="kdenlive:sequenceproperties.videoTarget">{{ audio_tracks }}</property>
+  <property name="kdenlive:sequenceproperties.zonein">0</property>
+  <property name="kdenlive:sequenceproperties.zoneout">75</property>
+  <property name="kdenlive:sequenceproperties.zoom">8</property>
+  <property name="kdenlive:sequenceproperties.groups">[
+]
+</property>
+  <property name="kdenlive:sequenceproperties.guides">{{ guides }}</property>
+  <track producer="{{ black }}"/>
+{%- for t in tracks %}
+  <track producer="{{ t.tractor }}"/>
+{%- endfor %}
+{%- for t in tracks %}
+  <transition id="{{ t.transition }}">
+   <property name="a_track">0</property>
+   <property name="b_track">{{ loop.index }}</property>
+{%- if t.audio %}
+   <property name="mlt_service">mix</property>
+   <property name="kdenlive_id">mix</property>
+   <property name="internal_added">237</property>
+   <property name="always_active">1</property>
+   <property name="accepts_blanks">1</property>
+   <property name="sum">1</property>
+{%- else %}
+   <property name="compositing">0</property>
+   <property name="distort">0</property>
+   <property name="rotate_center">0</property>
+   <property name="mlt_service">qtblend</property>
+   <property name="kdenlive_id">qtblend</property>
+   <property name="internal_added">237</property>
+   <property name="always_active">1</property>
+{%- endif %}
+  </transition>
+{%- endfor %}
+  <filter id="{{ sequence_filters[0] }}">
+   <property name="window">75</property>
+   <property name="max_gain">20dB</property>
+   <property name="channel_mask">-1</property>
+   <property name="mlt_service">volume</property>
+   <property name="internal_added">237</property>
+   <property name="disable">1</property>
+  </filter>
+  <filter id="{{ sequence_filters[1] }}">
+   <property name="channel">-1</property>
+   <property name="mlt_service">panner</property>
+   <property name="internal_added">237</property>
+   <property name="start">0.5</property>
+   <property name="disable">1</property>
+  </filter>
+ </tractor>
+{#- The bin: folders, the project settings, then every clip and the sequence. #}
+ <playlist id="main_bin">
+{%- for (id, name) in folders %}
+  <property name="kdenlive:folder.-1.{{ id }}">{{ name }}</property>
+{%- endfor %}
+  <property name="kdenlive:sequenceFolder">{{ sequence_folder }}</property>
+  <property name="kdenlive:docproperties.audioChannels">2</property>
+  <property name="kdenlive:docproperties.binsort">0</property>
+  <property name="kdenlive:docproperties.documentid">{{ document_id }}</property>
+  <property name="kdenlive:docproperties.enableTimelineZone">0</property>
+{#- Proxy clips: small copies Kdenlive edits with in place of the camera files, made when the
+    project opens; on, as in daniel-den_E001.kdenlive. enableproxy turns them on, generateproxy
+    makes them for every video wider than proxyminsize pixels, generateimageproxy for every
+    image wider than proxyimageminsize, proxyparams/proxyextension say how they're encoded
+    (empty means Kdenlive's default), and enableexternalproxy uses the proxies a camera writes
+    itself (externalproxyparams says where they are). #}
+  <property name="kdenlive:docproperties.enableexternalproxy">0</property>
+  <property name="kdenlive:docproperties.enableproxy">1</property>
+  <property name="kdenlive:docproperties.externalproxyparams"/>
+  <property name="kdenlive:docproperties.generateimageproxy">1</property>
+  <property name="kdenlive:docproperties.generateproxy">1</property>
+  <property name="kdenlive:docproperties.guidesCategories">{{ categories }}</property>
+  <property name="kdenlive:docproperties.kdenliveversion">{{ kdenlive_version }}</property>
+  <property name="kdenlive:docproperties.previewextension"/>
+  <property name="kdenlive:docproperties.previewparameters"/>
+  <property name="kdenlive:docproperties.profile">{{ profile.name }}</property>
+  <property name="kdenlive:docproperties.proxyextension"/>
+  <property name="kdenlive:docproperties.proxyimageminsize">2000</property>
+  <property name="kdenlive:docproperties.proxyimagesize">800</property>
+  <property name="kdenlive:docproperties.proxyminsize">1000</property>
+  <property name="kdenlive:docproperties.proxyparams"/>
+  <property name="kdenlive:docproperties.proxyresize">640</property>
+  <property name="kdenlive:docproperties.seekOffset">30000</property>
+  <property name="kdenlive:docproperties.sessionid">{{ session_id }}</property>
+  <property name="kdenlive:docproperties.uuid">{{ seq }}</property>
+  <property name="kdenlive:docproperties.version">1.1</property>
+  <property name="kdenlive:expandedFolders"/>
+  <property name="kdenlive:binZoom">4</property>
+  <property name="kdenlive:extraBins">project_bin:-1:0</property>
+  <property name="kdenlive:documentnotes"/>
+  <property name="kdenlive:documentnotesversion">2</property>
+  <property name="kdenlive:docproperties.opensequences">{{ seq }}</property>
+  <property name="kdenlive:docproperties.activetimeline">{{ seq }}</property>
+  <property name="xml_retain">1</property>
+{%- for c in clips %}
+{%- if c.bin %}
+{%- if c.length.is_some() %}
+  <entry in="0" out="{{ c.out }}" producer="{{ c.id }}"/>
+{%- else %}
+  <entry producer="{{ c.id }}"/>
+{%- endif %}
+{%- endif %}
+{%- endfor %}
+  <entry in="0" out="{{ last }}" producer="{{ seq }}"/>
+ </playlist>
+{#- What melt plays: the timeline. #}
+ <tractor id="{{ project_tractor }}" in="0" out="{{ last }}">
+  <property name="kdenlive:projectTractor">1</property>
+  <track in="0" out="{{ last }}" producer="{{ seq }}"/>
+ </tractor>
+</mlt>

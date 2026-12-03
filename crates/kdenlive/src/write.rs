@@ -1,91 +1,126 @@
-//! Writes a laid-out [`Project`] as Kdenlive's MLT XML, in the layout Kdenlive 26.04 saves.
+//! Writes a laid-out [`Project`] as Kdenlive's MLT XML. The layout itself, with every setting
+//! that is the same in each project, is the template `templates/project.kdenlive.xml`; this
+//! file only works out the parts that come from the rundown: element ids, clips, tracks and
+//! guides.
 
 use crate::build::{BinClip, Ids, Placement, Project, Source, PALETTE};
 use crate::probe::MediaKind;
 use crate::KDENLIVE_VERSION;
+use askama::Template;
 use serde_json::json;
 use std::collections::HashMap;
-use std::fmt::Display;
 use uuid::Uuid;
 
-/// Kdenlive marks the filters and transitions it adds itself with this.
-const INTERNAL: &str = "237";
-
-struct Xml {
-    out: String,
-    depth: usize,
+#[derive(Template)]
+#[template(path = "project.kdenlive.xml")]
+struct File<'a> {
+    root: &'a str,
+    title: &'a str,
+    profile: ProfileView<'a>,
+    black: String,
+    /// Frames, the last one of the timeline.
+    last: u64,
+    total: u64,
+    duration: String,
+    clips: Vec<ClipView>,
+    tracks: Vec<TrackView>,
+    seq: String,
+    audio_tracks: usize,
+    audio_target: i64,
+    sequence_id: u32,
+    sequence_folder: u32,
+    sequence_filters: [String; 2],
+    guides: String,
+    folders: Vec<(u32, &'a str)>,
+    document_id: u128,
+    categories: String,
+    kdenlive_version: &'a str,
+    session_id: String,
+    project_tractor: String,
 }
 
-/// Escapes text for XML; quotes only matter inside attributes.
-fn escape(text: &str, attribute: bool) -> String {
-    let mut s = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '&' => s.push_str("&amp;"),
-            '<' => s.push_str("&lt;"),
-            '>' => s.push_str("&gt;"),
-            '"' if attribute => s.push_str("&quot;"),
-            _ => s.push(c),
-        }
-    }
-    s
+struct ProfileView<'a> {
+    name: &'a str,
+    description: &'a str,
+    colorspace: u32,
+    width: u32,
+    height: u32,
+    aspect_num: u32,
+    aspect_den: u32,
+    fps_num: u32,
+    fps_den: u32,
 }
 
-impl Xml {
-    fn tag(&mut self, name: &str, attrs: &[(&str, String)], close: bool) {
-        self.out.push_str(&" ".repeat(self.depth));
-        self.out.push('<');
-        self.out.push_str(name);
-        for (k, v) in attrs {
-            self.out.push_str(&format!(" {k}=\"{}\"", escape(v, true)));
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    AudioVideo,
+    Audio,
+    Video,
+    Image,
+    Color,
+}
+
+/// One clip element: the bin's copy, or the one a video or audio track uses.
+struct ClipView {
+    element: &'static str,
+    id: String,
+    /// Listed in the bin (the others are the tracks' copies).
+    bin: bool,
+    length: Option<u64>,
+    out: u64,
+    resource: String,
+    kind: Kind,
+    name: Option<String>,
+    duration: Option<String>,
+    folder: String,
+    bin_id: u32,
+    control: String,
+    test_audio: bool,
+    test_image: bool,
+}
+
+struct TrackView {
+    audio: bool,
+    first: String,
+    second: String,
+    tractor: String,
+    /// The volume, pan and level filters every audio track has.
+    filters: [String; 3],
+    transition: String,
+    entries: Vec<EntryView>,
+}
+
+struct EntryView {
+    /// The gap before it.
+    blank: u64,
+    source_in: u64,
+    source_out: u64,
+    producer: String,
+    bin_id: u32,
+}
+
+/// Escapes text for the template: `&`, `<` and `>` everywhere, and `"` because the template
+/// puts values inside double-quoted attributes too (askama.toml picks this for `.xml`).
+#[derive(Clone, Copy)]
+pub(crate) struct Xml;
+
+impl askama::filters::Escaper for Xml {
+    fn write_escaped_str<W: std::fmt::Write>(&self, mut dest: W, text: &str) -> std::fmt::Result {
+        for c in text.chars() {
+            match c {
+                '&' => dest.write_str("&amp;")?,
+                '<' => dest.write_str("&lt;")?,
+                '>' => dest.write_str("&gt;")?,
+                '"' => dest.write_str("&quot;")?,
+                _ => dest.write_char(c)?,
+            }
         }
-        self.out.push_str(if close { "/>\n" } else { ">\n" });
-        if !close {
-            self.depth += 1;
-        }
-    }
-
-    fn open(&mut self, name: &str, attrs: &[(&str, String)]) {
-        self.tag(name, attrs, false);
-    }
-
-    fn empty(&mut self, name: &str, attrs: &[(&str, String)]) {
-        self.tag(name, attrs, true);
-    }
-
-    fn close(&mut self, name: &str) {
-        self.depth -= 1;
-        self.out
-            .push_str(&format!("{}</{name}>\n", " ".repeat(self.depth)));
-    }
-
-    fn prop(&mut self, name: &str, value: impl Display) {
-        let value = value.to_string();
-        let pad = " ".repeat(self.depth);
-        if value.is_empty() {
-            self.out
-                .push_str(&format!("{pad}<property name=\"{name}\"/>\n"));
-        } else {
-            self.out.push_str(&format!(
-                "{pad}<property name=\"{name}\">{}</property>\n",
-                escape(&value, false)
-            ));
-        }
-    }
-
-    fn props(&mut self, list: &[(&str, &str)]) {
-        for (k, v) in list {
-            self.prop(k, v);
-        }
+        Ok(())
     }
 }
 
 fn braced(u: Uuid) -> String {
     format!("{{{u}}}")
-}
-
-fn a(k: &'static str, v: impl Display) -> (&'static str, String) {
-    (k, v.to_string())
 }
 
 /// Element ids, numbered per element type the way Kdenlive numbers them.
@@ -108,221 +143,73 @@ enum Use {
     AudioTrack,
 }
 
-fn clip_element(
-    x: &mut Xml,
-    names: &mut Names,
-    clip: &BinClip,
-    usage: Use,
-    fps: crate::Fps,
-) -> String {
-    let last = clip.length.map(|l| l.saturating_sub(1));
-    let folder = clip.folder.map_or("-1".to_string(), |f| f.to_string());
-    let (element, id) = match &clip.source {
-        Source::File {
-            kind: MediaKind::Image,
-            ..
-        }
-        | Source::Color { .. } => ("producer", names.next("producer")),
-        Source::File { .. } => ("chain", names.next("chain")),
-    };
-    let mut attrs = vec![];
-    if let Some(last) = last {
-        attrs.push(a("id", &id));
-        attrs.push(a("in", 0));
-        attrs.push(a("out", last));
-    } else {
-        attrs.push(a("id", &id));
-    }
-    x.open(element, &attrs);
-    if let Some(len) = clip.length {
-        x.prop("length", len);
-    }
-    x.prop("eof", "pause");
-    match &clip.source {
+fn clip_view(names: &mut Names, clip: &BinClip, usage: Use, fps: crate::Fps) -> ClipView {
+    let (element, kind, resource) = match &clip.source {
         Source::File { resource, kind } => {
-            x.prop("resource", resource);
-            match kind {
-                MediaKind::Image => {
-                    x.props(&[
-                        ("ttl", "25"),
-                        ("aspect_ratio", "1"),
-                        ("mlt_service", "qimage"),
-                    ]);
-                }
-                _ => {
-                    x.props(&[("mlt_service", "avformat-novalidate"), ("seekable", "1")]);
-                    if *kind == MediaKind::Audio {
-                        x.prop("video_index", -1);
-                    }
-                    if *kind == MediaKind::Video {
-                        x.prop("audio_index", -1);
-                    }
-                }
-            }
+            let kind = match kind {
+                MediaKind::AudioVideo => Kind::AudioVideo,
+                MediaKind::Audio => Kind::Audio,
+                MediaKind::Video => Kind::Video,
+                MediaKind::Image => Kind::Image,
+            };
+            let element = if kind == Kind::Image {
+                "producer"
+            } else {
+                "chain"
+            };
+            (element, kind, resource.clone())
         }
-        Source::Color { rgba } => {
-            x.prop("resource", rgba);
-            x.props(&[
-                ("aspect_ratio", "1"),
-                ("mlt_service", "color"),
-                ("mlt_image_format", "rgba"),
-            ]);
-        }
+        Source::Color { rgba } => ("producer", Kind::Color, rgba.clone()),
+    };
+    ClipView {
+        element,
+        id: names.next(element),
+        bin: usage == Use::Bin,
+        length: clip.length,
+        out: clip.length.map_or(0, |l| l.saturating_sub(1)),
+        resource,
+        kind,
+        name: clip.name.clone(),
+        duration: clip.length.map(|l| fps.timecode(l)),
+        folder: clip.folder.map_or("-1".to_string(), |f| f.to_string()),
+        bin_id: clip.id,
+        control: braced(clip.control),
+        test_audio: usage == Use::VideoTrack && clip.has_audio(),
+        test_image: usage == Use::AudioTrack,
     }
-    if let Some(name) = &clip.name {
-        x.prop("kdenlive:clipname", name);
-    }
-    if let Some(len) = clip.length {
-        x.prop("kdenlive:duration", fps.timecode(len));
-    }
-    x.prop("kdenlive:folderid", folder);
-    x.prop("kdenlive:id", clip.id);
-    x.prop("kdenlive:control_uuid", braced(clip.control));
-    x.prop("kdenlive:clip_type", 0);
-    match usage {
-        Use::VideoTrack if clip.has_audio() => x.prop("set.test_audio", 1),
-        Use::AudioTrack => x.prop("set.test_image", 1),
-        _ => {}
-    }
-    x.close(element);
-    id
 }
 
-fn playlist(x: &mut Xml, id: &str, audio: bool, entries: &[(u64, &str, &Placement, u32)]) {
-    if !audio && entries.is_empty() {
-        x.empty("playlist", &[a("id", id)]);
-        return;
-    }
-    x.open("playlist", &[a("id", id)]);
-    if audio {
-        x.prop("kdenlive:audio_track", 1);
-    }
-    let mut at = 0;
-    for (start, producer, p, bin_id) in entries {
-        if *start > at {
-            x.empty("blank", &[a("length", start - at)]);
-        }
-        x.open(
-            "entry",
-            &[
-                a("in", p.source_in),
-                a("out", p.source_in + p.length - 1),
-                a("producer", producer),
-            ],
-        );
-        x.prop("kdenlive:id", bin_id);
-        x.close("entry");
-        at = start + p.length;
-    }
-    x.close("playlist");
-}
-
-fn audio_filters(x: &mut Xml, names: &mut Names, with_level: bool) {
-    x.open("filter", &[a("id", names.next("filter"))]);
-    x.props(&[
-        ("window", "75"),
-        ("max_gain", "20dB"),
-        ("channel_mask", "-1"),
-        ("mlt_service", "volume"),
-    ]);
-    x.props(&[("internal_added", INTERNAL), ("disable", "1")]);
-    x.close("filter");
-    x.open("filter", &[a("id", names.next("filter"))]);
-    x.props(&[
-        ("channel", "-1"),
-        ("mlt_service", "panner"),
-        ("internal_added", INTERNAL),
-        ("start", "0.5"),
-    ]);
-    x.prop("disable", 1);
-    x.close("filter");
-    if with_level {
-        x.open("filter", &[a("id", names.next("filter"))]);
-        x.props(&[
-            ("iec_scale", "0"),
-            ("mlt_service", "audiolevel"),
-            ("internal_added", INTERNAL),
-            ("dbpeak", "1"),
-        ]);
-        x.prop("disable", 1);
-        x.close("filter");
-    }
+fn audio_filters<const N: usize>(names: &mut Names) -> [String; N] {
+    std::array::from_fn(|_| names.next("filter"))
 }
 
 pub(crate) fn write(p: &Project, ids: &mut Ids) -> String {
     let fps = p.profile.fps;
-    let mut x = Xml {
-        out: String::from("<?xml version='1.0' encoding='utf-8'?>\n"),
-        depth: 0,
-    };
     let mut names = Names::default();
-    let last = p.total.max(1) - 1;
+    let total = p.total.max(1);
     let seq = braced(p.sequence_uuid);
-    let (na, nv) = (p.audio.len(), p.video.len());
-
-    x.open(
-        "mlt",
-        &[
-            a("LC_NUMERIC", "C"),
-            a("producer", "main_bin"),
-            a("root", &p.root),
-            a("title", &p.title),
-            a("version", "7.38.0"),
-        ],
-    );
     let pr = &p.profile;
-    x.empty(
-        "profile",
-        &[
-            a("colorspace", pr.colorspace),
-            a("description", &pr.description),
-            a("display_aspect_den", pr.height / gcd(pr.width, pr.height)),
-            a("display_aspect_num", pr.width / gcd(pr.width, pr.height)),
-            a("frame_rate_den", fps.den),
-            a("frame_rate_num", fps.num),
-            a("height", pr.height),
-            a("progressive", 1),
-            a("sample_aspect_den", 1),
-            a("sample_aspect_num", 1),
-            a("width", pr.width),
-        ],
-    );
+    let g = gcd(pr.width, pr.height);
 
     // The black background track comes first, as producer0.
     let black = names.next("producer");
-    x.open("producer", &[a("id", &black), a("in", 0), a("out", last)]);
-    x.props(&[
-        ("length", "2147483647"),
-        ("eof", "continue"),
-        ("resource", "black"),
-        ("aspect_ratio", "1"),
-    ]);
-    x.props(&[
-        ("mlt_service", "color"),
-        ("kdenlive:playlistid", "black_track"),
-        ("mlt_image_format", "rgba"),
-    ]);
-    x.prop("set.test_audio", 0);
-    x.close("producer");
 
     // Bin clips, then the copies the timeline uses.
+    let mut clips = Vec::new();
     let mut elements: HashMap<(usize, Use), String> = HashMap::new();
     for (i, clip) in p.clips.iter().enumerate() {
-        let id = clip_element(&mut x, &mut names, clip, Use::Bin, fps);
-        elements.insert((i, Use::Bin), id);
+        let view = clip_view(&mut names, clip, Use::Bin, fps);
+        elements.insert((i, Use::Bin), view.id.clone());
+        clips.push(view);
     }
     for (tracks, usage) in [(&p.video, Use::VideoTrack), (&p.audio, Use::AudioTrack)] {
         for placement in tracks.iter().flatten() {
             if let std::collections::hash_map::Entry::Vacant(slot) =
                 elements.entry((placement.clip, usage))
             {
-                slot.insert(clip_element(
-                    &mut x,
-                    &mut names,
-                    &p.clips[placement.clip],
-                    usage,
-                    fps,
-                ));
+                let view = clip_view(&mut names, &p.clips[placement.clip], usage, fps);
+                slot.insert(view.id.clone());
+                clips.push(view);
             }
         }
     }
@@ -335,197 +222,104 @@ pub(crate) fn write(p: &Project, ids: &mut Ids) -> String {
         .map(|t| (true, t))
         .chain(p.video.iter().map(|t| (false, t)))
         .collect();
-    let mut track_ids = Vec::new();
-    for (is_audio, track) in &order {
-        let usage = if *is_audio {
+    let mut tracks = Vec::new();
+    for (audio, track) in &order {
+        let usage = if *audio {
             Use::AudioTrack
         } else {
             Use::VideoTrack
         };
-        let entries: Vec<(u64, &str, &Placement, u32)> = track
+        let mut at = 0;
+        let entries = track
             .iter()
             .map(|pl| {
-                (
-                    pl.start,
-                    elements[&(pl.clip, usage)].as_str(),
-                    pl,
-                    p.clips[pl.clip].id,
-                )
+                let entry = EntryView {
+                    blank: pl.start.saturating_sub(at),
+                    source_in: pl.source_in,
+                    source_out: pl.source_in + pl.length - 1,
+                    producer: elements[&(pl.clip, usage)].clone(),
+                    bin_id: p.clips[pl.clip].id,
+                };
+                at = pl.start + pl.length;
+                entry
             })
             .collect();
         let first = names.next("playlist");
         let second = names.next("playlist");
-        playlist(&mut x, &first, *is_audio, &entries);
-        playlist(&mut x, &second, *is_audio, &[]);
         let tractor = names.next("tractor");
-        x.open("tractor", &[a("id", &tractor), a("in", 0)]);
-        if *is_audio {
-            x.prop("kdenlive:audio_track", 1);
-        }
-        x.props(&[
-            ("kdenlive:trackheight", "75"),
-            ("kdenlive:timeline_active", "1"),
-            ("kdenlive:collapsed", "0"),
-        ]);
-        x.props(&[("kdenlive:thumbs_format", ""), ("kdenlive:audio_rec", "")]);
-        let hide = if *is_audio { "video" } else { "audio" };
-        x.empty("track", &[a("hide", hide), a("producer", &first)]);
-        x.empty("track", &[a("hide", hide), a("producer", &second)]);
-        if *is_audio {
-            audio_filters(&mut x, &mut names, true);
-        }
-        x.close("tractor");
-        track_ids.push(tractor);
+        let filters = if *audio {
+            audio_filters(&mut names)
+        } else {
+            Default::default()
+        };
+        tracks.push(TrackView {
+            audio: *audio,
+            first,
+            second,
+            tractor,
+            filters,
+            transition: String::new(),
+            entries,
+        });
     }
+    for t in &mut tracks {
+        t.transition = names.next("transition");
+    }
+    let sequence_filters = audio_filters(&mut names);
 
-    // The timeline (sequence).
     let guides: Vec<_> = p
         .guides
         .iter()
         .map(|g| json!({"comment": g.comment, "pos": g.position, "type": g.category, "duration": g.length}))
         .collect();
-    let tracks_count = na + nv;
-    x.open("tractor", &[a("id", &seq), a("in", 0), a("out", last)]);
-    x.prop("kdenlive:uuid", &seq);
-    x.prop("kdenlive:clipname", &p.title);
-    x.props(&[
-        ("kdenlive:sequenceproperties.hasAudio", "1"),
-        ("kdenlive:sequenceproperties.hasVideo", "1"),
-    ]);
-    x.prop("kdenlive:sequenceproperties.activeTrack", na);
-    x.prop("kdenlive:sequenceproperties.tracksCount", tracks_count);
-    x.prop("kdenlive:sequenceproperties.documentuuid", &seq);
-    x.prop("kdenlive:control_uuid", &seq);
-    x.prop("kdenlive:duration", fps.timecode(p.total.max(1)));
-    x.prop("kdenlive:maxduration", p.total.max(1));
-    x.prop("kdenlive:producer_type", 17);
-    x.prop("kdenlive:id", p.sequence_id);
-    x.prop("kdenlive:clip_type", 0);
-    x.prop("kdenlive:file_size", 0);
-    x.prop("kdenlive:folderid", p.sequence_folder);
-    x.prop("kdenlive:sequenceproperties.audioTarget", na as i64 - 1);
-    x.props(&[
-        ("kdenlive:sequenceproperties.disablepreview", "0"),
-        ("kdenlive:sequenceproperties.position", "0"),
-    ]);
-    x.prop("kdenlive:sequenceproperties.scrollPos", 0);
-    x.prop("kdenlive:sequenceproperties.tracks", tracks_count);
-    x.prop("kdenlive:sequenceproperties.verticalzoom", 1);
-    x.prop("kdenlive:sequenceproperties.videoTarget", na);
-    x.props(&[
-        ("kdenlive:sequenceproperties.zonein", "0"),
-        ("kdenlive:sequenceproperties.zoneout", "75"),
-    ]);
-    x.prop("kdenlive:sequenceproperties.zoom", 8);
-    x.prop("kdenlive:sequenceproperties.groups", "[\n]\n");
-    x.prop("kdenlive:sequenceproperties.guides", pretty(&guides));
-    x.empty("track", &[a("producer", &black)]);
-    for id in &track_ids {
-        x.empty("track", &[a("producer", id)]);
-    }
-    for (i, (is_audio, _)) in order.iter().enumerate() {
-        x.open("transition", &[a("id", names.next("transition"))]);
-        x.prop("a_track", 0);
-        x.prop("b_track", i + 1);
-        if *is_audio {
-            x.props(&[
-                ("mlt_service", "mix"),
-                ("kdenlive_id", "mix"),
-                ("internal_added", INTERNAL),
-            ]);
-            x.props(&[
-                ("always_active", "1"),
-                ("accepts_blanks", "1"),
-                ("sum", "1"),
-            ]);
-        } else {
-            x.props(&[
-                ("compositing", "0"),
-                ("distort", "0"),
-                ("rotate_center", "0"),
-            ]);
-            x.props(&[
-                ("mlt_service", "qtblend"),
-                ("kdenlive_id", "qtblend"),
-                ("internal_added", INTERNAL),
-            ]);
-            x.prop("always_active", 1);
-        }
-        x.close("transition");
-    }
-    audio_filters(&mut x, &mut names, false);
-    x.close("tractor");
-
-    // The bin: folders, project settings, then every clip and the sequence.
     let categories: Vec<_> = p
         .categories
         .iter()
         .enumerate()
         .map(|(i, c)| json!({"color": PALETTE[i % PALETTE.len()], "comment": c, "index": i}))
         .collect();
-    x.open("playlist", &[a("id", "main_bin")]);
-    let mut folders: Vec<_> = p.folders.iter().collect();
+    let mut folders: Vec<_> = p.folders.iter().map(|(id, n)| (*id, n.as_str())).collect();
     folders.sort_by_key(|(id, _)| *id);
-    for (id, name) in folders {
-        x.prop(&format!("kdenlive:folder.-1.{id}"), name);
-    }
-    x.prop("kdenlive:sequenceFolder", p.sequence_folder);
-    let dp = |k: &str| format!("kdenlive:docproperties.{k}");
-    x.prop(&dp("audioChannels"), 2);
-    x.prop(&dp("binsort"), 0);
-    x.prop(&dp("documentid"), ids.document_id());
-    for k in ["enableTimelineZone", "enableexternalproxy", "enableproxy"] {
-        x.prop(&dp(k), 0);
-    }
-    x.prop(&dp("externalproxyparams"), "");
-    x.prop(&dp("generateimageproxy"), 0);
-    x.prop(&dp("generateproxy"), 0);
-    x.prop(&dp("guidesCategories"), pretty(&categories));
-    x.prop(&dp("kdenliveversion"), KDENLIVE_VERSION);
-    x.prop(&dp("previewextension"), "");
-    x.prop(&dp("previewparameters"), "");
-    x.prop(&dp("profile"), &p.profile.name);
-    x.prop(&dp("proxyextension"), "");
-    x.prop(&dp("proxyimageminsize"), 2000);
-    x.prop(&dp("proxyimagesize"), 800);
-    x.prop(&dp("proxyminsize"), 1000);
-    x.prop(&dp("proxyparams"), "");
-    x.prop(&dp("proxyresize"), 640);
-    x.prop(&dp("seekOffset"), 30000);
-    x.prop(&dp("sessionid"), braced(ids.uuid()));
-    x.prop(&dp("uuid"), &seq);
-    x.prop(&dp("version"), "1.1");
-    x.prop("kdenlive:expandedFolders", "");
-    x.prop("kdenlive:binZoom", 4);
-    x.prop("kdenlive:extraBins", "project_bin:-1:0");
-    x.prop("kdenlive:documentnotes", "");
-    x.prop("kdenlive:documentnotesversion", 2);
-    x.prop(&dp("opensequences"), &seq);
-    x.prop(&dp("activetimeline"), &seq);
-    x.prop("xml_retain", 1);
-    for (i, clip) in p.clips.iter().enumerate() {
-        let id = &elements[&(i, Use::Bin)];
-        match clip.length {
-            Some(len) => x.empty(
-                "entry",
-                &[a("in", 0), a("out", len.max(1) - 1), a("producer", id)],
-            ),
-            None => x.empty("entry", &[a("producer", id)]),
-        }
-    }
-    x.empty("entry", &[a("in", 0), a("out", last), a("producer", &seq)]);
-    x.close("playlist");
 
-    // What melt plays: the timeline.
-    x.open(
-        "tractor",
-        &[a("id", names.next("tractor")), a("in", 0), a("out", last)],
-    );
-    x.prop("kdenlive:projectTractor", 1);
-    x.empty("track", &[a("in", 0), a("out", last), a("producer", &seq)]);
-    x.close("tractor");
-    x.close("mlt");
-    x.out
+    let file = File {
+        root: &p.root,
+        title: &p.title,
+        profile: ProfileView {
+            name: &pr.name,
+            description: &pr.description,
+            colorspace: pr.colorspace,
+            width: pr.width,
+            height: pr.height,
+            aspect_num: pr.width / g,
+            aspect_den: pr.height / g,
+            fps_num: fps.num,
+            fps_den: fps.den,
+        },
+        black,
+        last: total - 1,
+        total,
+        duration: fps.timecode(total),
+        clips,
+        tracks,
+        seq,
+        audio_tracks: p.audio.len(),
+        audio_target: p.audio.len() as i64 - 1,
+        sequence_id: p.sequence_id,
+        sequence_folder: p.sequence_folder,
+        sequence_filters,
+        guides: pretty(&guides),
+        folders,
+        document_id: ids.document_id(),
+        categories: pretty(&categories),
+        kdenlive_version: KDENLIVE_VERSION,
+        session_id: braced(ids.uuid()),
+        project_tractor: names.next("tractor"),
+    };
+    let mut xml = file.render().unwrap_or_default();
+    if !xml.ends_with('\n') {
+        xml.push('\n');
+    }
+    xml
 }
 
 /// Pretty JSON with a trailing newline, as Kdenlive writes it.
