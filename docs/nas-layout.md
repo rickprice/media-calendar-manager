@@ -40,9 +40,9 @@ media-calendar-manager/                      the file root (FILE_ROOT)
 │   │   └── sony-fx3.jpg
 │   ├── paperwork/                           personal data: tighter NAS permissions
 │   │   ├── talent/jane-doe/                 everything one person signed
-│   │   │   └── 2026-12-03_sermon-studio-a_release.pdf
+│   │   │   └── 2026-12-03_release.pdf
 │   │   └── locations/cafe-on-king-st/       every release for one place
-│   │       └── E012_advent-hope_the-cafe_release.jpg
+│   │       └── 2026-11-20_release.jpg
 │   ├── templates/
 │   │   ├── kdenlive/                        reference projects for kdenlive-starter
 │   │   ├── titles/                          Kdenlive title templates (.kdenlivetitle)
@@ -128,8 +128,8 @@ media-calendar-manager/                      the file root (FILE_ROOT)
 | The finished master | `<episode>/exports/master/` | The one file every channel version is made from. Keep forever. |
 | A channel's own upload (its crop, length, bumper) | `<episode>/exports/<channel>/` | Only when it differs from the master. A follower that posts the same file needs no folder. |
 | Thumbnails, captions | `<episode>/thumbnails/`, `<episode>/captions/` | Delivered with the video; named for the channel when they differ. |
-| Signed talent releases | `_company/paperwork/talent/<person>/` | Kept with the person (talent is company-wide), named for the shoot. Personal data: give `paperwork` folders tighter NAS permissions than the rest. |
-| Signed location releases | `_company/paperwork/locations/<place>/` | Kept with the location, named for the video. |
+| Signed talent releases | `_company/paperwork/talent/<person>/` | Kept with the person (talent is company-wide), named for the day it was filed. One release covers every video until it expires. Personal data: give `paperwork` folders tighter NAS permissions than the rest. |
+| Signed location releases | `_company/paperwork/locations/<place>/` | Kept with the location, named for the day it was filed. One release covers every video until it expires. |
 | Signed content clearances | `<calendar>/paperwork/clearances/` | Named for the video and what is cleared. |
 | Equipment model pictures | `_company/gear/` | Gear is company-wide in the app. |
 | Kdenlive templates, LUTs, fonts | `_company/templates/`, `_company/fonts/` | Used by every calendar. |
@@ -218,7 +218,7 @@ Everything the app stores is a path below the file root, so for the example abov
 | A clip from the episode's own shoot (asset) | `main-brand/sunday-service/E012_advent-hope/shoots/2026-12-03_sermon-studio-a/A-cam/A001/C0001.MP4` |
 | The series' theme (asset) | `main-brand/sunday-service/_package/music/sunday-service_theme.wav` |
 | An equipment model's thumbnail | `_company/gear/sony-fx3.jpg` |
-| Jane Doe's signed release for a shoot | `_company/paperwork/talent/jane-doe/2026-12-03_sermon-studio-a_release.pdf` |
+| Jane Doe's signed release, filed on 3 December 2026 | `_company/paperwork/talent/jane-doe/2026-12-03_release.pdf` |
 
 The NAS is mounted at the file root's path on the server and on every editing computer, so
 the full path is the same everywhere (`/mnt/media/media-calendar-manager/main-brand/…`).

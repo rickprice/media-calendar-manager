@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO appointments (calendar_id, video_id, name, starts_at, ends_at, location,\n                                       needed_before, notes, done_at, location_id)\n             SELECT v.calendar_id, v.pkid, $2, $3, $4, $5, $6::text::interval, $7, $8, $9\n               FROM videos v WHERE v.pkid = $1\n             RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz",
+        "Timestamptz",
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4d0b6099a3bf921e170f180a019d2775addaef746dae49ad8f857811a0065954"
+}

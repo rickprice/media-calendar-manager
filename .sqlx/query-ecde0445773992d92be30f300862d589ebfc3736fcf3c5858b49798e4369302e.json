@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT item_id AS \"item_id!\" FROM schedule_problems\n                WHERE problem = 'footage_unsourced' AND video_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "item_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "schedule_problems",
+            "name": "item_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "ecde0445773992d92be30f300862d589ebfc3736fcf3c5858b49798e4369302e"
+}

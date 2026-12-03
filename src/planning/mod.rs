@@ -8,6 +8,7 @@
 //! deadlines are all worked out from it in the database (`publication_times`,
 //! `planned_videos`, `calendar_entries`), so moving the release moves everything.
 
+pub mod asset_people;
 pub mod asset_uses;
 pub mod assets;
 pub mod calendar;
@@ -43,6 +44,7 @@ pub fn router() -> Router<AppState> {
         .merge(crud::resource_routes::<video_kits::VideoKits>())
         .merge(crud::resource_routes::<assets::Assets>())
         .merge(assets::routes())
+        .merge(crud::resource_routes::<asset_people::AssetPeople>())
         .merge(crud::resource_routes::<asset_uses::VideoAssets>())
         .merge(crud::resource_routes::<asset_uses::SegmentAssets>())
         .merge(crud::resource_routes::<publications::Publications>())

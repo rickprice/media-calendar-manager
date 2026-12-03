@@ -1,0 +1,86 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.video_id AS \"video_id!\", v.working_title AS video, c.name AS calendar,\n                  r.calendar_id AS \"calendar_id!\", r.status AS \"status!\",\n                  to_char(r.due_at AT TIME ZONE $3, $4) AS \"due!\"\n             FROM video_releases r\n             JOIN videos v ON v.pkid = r.video_id\n             JOIN calendars c ON c.pkid = r.calendar_id\n             LEFT JOIN clearance_needs n ON n.pkid = r.need_id\n            WHERE (r.kind = $2 AND r.need_id = $1) OR n.location_id = $1\n            ORDER BY r.due_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "video_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "video_releases",
+            "name": "video_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "video",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "working_title"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "calendar",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "calendars",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "calendar_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "video_releases",
+            "name": "calendar_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "status!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "video_releases",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "due!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "dd66cfccd6905fe7a43a2b2a198fdc8a20c83e2f90a7bdb8c150a33c33ddbb28"
+}

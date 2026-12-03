@@ -431,6 +431,7 @@ async fn a_missing_clearance_holds_up_uploading_until_it_is_filed(pool: PgPool) 
         true,
     )
     .await;
+    grant_company_wide(&mut tx, user, &["locations"]).await;
     let on_youtube = publication(&mut tx, w.video, w.youtube).await;
     tx.commit().await.unwrap();
     let location: String = sqlx::query_scalar!(
@@ -508,10 +509,10 @@ async fn a_missing_clearance_holds_up_uploading_until_it_is_filed(pool: PgPool) 
     );
     assert_eq!(state_of(&pool, "publications", on_youtube).await, "planned");
 
-    // File the signed clearance; an expiry before signing is refused in words first.
+    // File the place's signed release; an expiry before signing is refused in words first.
     let fields = |expires: &'static str| {
         vec![
-            ("need_id", need.to_string()),
+            ("location_id", cafe.to_string()),
             ("holder", "Cafe owner".to_string()),
             ("covers", "Filming inside, for this episode.".to_string()),
             ("file_url", "https://drive.example/cafe.pdf".to_string()),
@@ -521,22 +522,30 @@ async fn a_missing_clearance_holds_up_uploading_until_it_is_filed(pool: PgPool) 
     };
     let bad = fields("2026-10-01T12:00");
     let bad: Vec<(&str, &str)> = bad.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    let page = submit(&mut browser, "/clearances/new", "/clearances", &bad).await;
+    let page = submit(
+        &mut browser,
+        "/location-releases/new",
+        "/location-releases",
+        &bad,
+    )
+    .await;
     assert!(
-        page.body
-            .contains("A clearance expires after it is signed."),
+        page.body.contains("A release expires after it is signed."),
         "{}",
         page.body
     );
     let good = fields("");
     let good: Vec<(&str, &str)> = good.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    let page = submit(&mut browser, "/clearances/new", "/clearances", &good).await;
+    let page = submit(
+        &mut browser,
+        "/location-releases/new",
+        "/location-releases",
+        &good,
+    )
+    .await;
     assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
     let page = browser.get(&format!("/clearance-needs/{need}")).await;
-    assert!(page.body.contains("In hand"));
-    // A second one for the same need is refused until the first is archived.
-    let page = submit(&mut browser, "/clearances/new", "/clearances", &good).await;
-    assert!(page.body.contains("Archive it first"), "{}", page.body);
+    assert!(page.body.contains("In hand"), "{}", page.body);
 
     // Now it uploads.
     let page = browser

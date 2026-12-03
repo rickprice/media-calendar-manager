@@ -1,6 +1,6 @@
-//! Signed forms on the NAS: a talent release or a clearance is filed with its signed copy
-//! uploaded from a phone (a PDF or a photo), kept in the person's or the location's own
-//! paperwork folder, and listed on that person's or location's page.
+//! Signed forms on the NAS: a talent or location release is filed against the person or the
+//! place, with its signed copy uploaded from a phone (a PDF or a photo) into their own
+//! paperwork folder, and listed on their page. A content clearance stays with its video.
 
 mod common;
 
@@ -17,7 +17,7 @@ struct World {
     talent: Uuid,
 }
 
-async fn world(pool: &PgPool, user: Uuid, screens: &[&str]) -> World {
+async fn world(pool: &PgPool, user: Uuid, screens: &[&str], company: &[&str]) -> World {
     let base = std::env::temp_dir().join(format!("mcm-signed-{}", Uuid::new_v4()));
     let root = base.join("root");
     std::fs::create_dir_all(&root).unwrap();
@@ -54,7 +54,9 @@ async fn world(pool: &PgPool, user: Uuid, screens: &[&str]) -> World {
     let talent = add_talent(&mut tx, "Jane Doe").await;
     let booking = book_talent(&mut tx, shoot, talent).await;
     grant_on_calendar(&mut tx, user, main, screens, true).await;
-    grant_company_wide(&mut tx, user, &["talent", "locations"]).await;
+    if !company.is_empty() {
+        grant_company_wide(&mut tx, user, company).await;
+    }
     tx.commit().await.unwrap();
     World {
         base,
@@ -65,7 +67,15 @@ async fn world(pool: &PgPool, user: Uuid, screens: &[&str]) -> World {
     }
 }
 
-/// Files a release from the booking page's form.
+/// Today's file name for a signed release, `2026-12-03_release` plus the extension.
+fn today(extension: &str) -> String {
+    format!(
+        "{}_release.{extension}",
+        chrono::Utc::now().format("%Y-%m-%d")
+    )
+}
+
+/// Files a release from a page's form.
 async fn file(browser: &mut Browser, action: &str, csrf: &str, covers: &str, name: &str) -> Page {
     post_with_file(
         browser,
@@ -85,7 +95,7 @@ async fn file(browser: &mut Browser, action: &str, csrf: &str, covers: &str, nam
 #[sqlx::test]
 async fn a_photo_of_a_signed_release_is_kept_with_the_person(pool: PgPool) {
     let (user, mut browser) = plain_browser(&pool, "gus").await;
-    let w = world(&pool, user, &["appointments", "releases"]).await;
+    let w = world(&pool, user, &["appointments", "releases"], &["talent"]).await;
     let booking_page = format!("/talent-bookings/{}", w.booking);
     let action = format!("{booking_page}/release");
 
@@ -109,13 +119,16 @@ async fn a_photo_of_a_signed_release_is_kept_with_the_person(pool: PgPool) {
     let page = file(&mut browser, &action, &csrf, "  ", "IMG_0001.JPG").await;
     assert!(page.body.contains("Nothing was filed"), "{}", page.body);
     let folder = w.root.join("_company/paperwork/talent/jane-doe");
-    assert!(!folder.exists());
+    let kept: Vec<_> = std::fs::read_dir(&folder)
+        .map(|d| d.flatten().collect())
+        .unwrap_or_default();
+    assert!(kept.is_empty(), "nothing kept in the person's folder");
     let staged: Vec<_> = std::fs::read_dir(w.root.join(".uploads"))
         .map(|d| d.flatten().collect())
         .unwrap_or_default();
     assert!(staged.is_empty(), "no staged leftovers");
 
-    // Filed: the photo is in Jane's folder, named for the shoot, and the release is in hand.
+    // Filed: the photo is in Jane's folder, named for the day, and the release is in hand.
     let page = file(
         &mut browser,
         &action,
@@ -137,8 +150,7 @@ async fn a_photo_of_a_signed_release_is_kept_with_the_person(pool: PgPool) {
     let stored = sqlx::query!(
         "SELECT x.file_path, x.file_url, t.folder_path
            FROM talent_releases x
-           JOIN appointment_talent b ON b.pkid = x.booking_id
-           JOIN talent t ON t.pkid = b.talent_id
+           JOIN talent t ON t.pkid = x.talent_id
           WHERE x.pkid = $1",
         release
     )
@@ -147,7 +159,7 @@ async fn a_photo_of_a_signed_release_is_kept_with_the_person(pool: PgPool) {
     .unwrap();
     assert_eq!(
         stored.file_path.as_deref(),
-        Some("_company/paperwork/talent/jane-doe/2099-06-01_studio-a_release.jpg")
+        Some(format!("_company/paperwork/talent/jane-doe/{}", today("jpg")).as_str())
     );
     assert_eq!(stored.file_url, None);
     assert_eq!(
@@ -155,13 +167,11 @@ async fn a_photo_of_a_signed_release_is_kept_with_the_person(pool: PgPool) {
         Some("_company/paperwork/talent/jane-doe"),
         "the person's folder is kept"
     );
-    assert_eq!(
-        std::fs::read(folder.join("2099-06-01_studio-a_release.jpg")).unwrap(),
-        b"signed"
-    );
+    assert_eq!(std::fs::read(folder.join(today("jpg"))).unwrap(), b"signed");
     let status: String = sqlx::query_scalar!(
-        r#"SELECT status AS "status!" FROM video_releases WHERE need_id = $1"#,
-        w.booking
+        r#"SELECT status AS "status!" FROM video_releases WHERE need_id = $1 AND video_id = $2"#,
+        w.talent,
+        w.video
     )
     .fetch_one(&pool)
     .await
@@ -176,13 +186,13 @@ async fn a_photo_of_a_signed_release_is_kept_with_the_person(pool: PgPool) {
         .await;
     assert_eq!(file.bytes, b"signed");
 
-    // Jane's page lists what she signed, and her folder.
+    // Jane's page lists what she signed, her folder, and the videos that need it.
     let page = browser.get(&format!("/talent/{}", w.talent)).await;
     assert!(page.body.contains("_company/paperwork/talent/jane-doe"));
     assert!(page
         .body
         .contains(&format!("/talent-releases/{release}/file")));
-    assert!(page.body.contains("Studio A"));
+    assert!(page.body.contains("Advent hope"), "{}", page.body);
 
     // A better scan later: a new file beside the first, which stays.
     let csrf = browser.get(&location).await.csrf_token();
@@ -195,11 +205,8 @@ async fn a_photo_of_a_signed_release_is_kept_with_the_person(pool: PgPool) {
     )
     .await;
     assert!(page.location.is_some(), "{}", page.body);
-    assert!(folder.join("2099-06-01_studio-a_release.jpg").exists());
-    assert_eq!(
-        std::fs::read(folder.join("2099-06-01_studio-a_release.pdf")).unwrap(),
-        b"%PDF"
-    );
+    assert!(folder.join(today("jpg")).exists());
+    assert_eq!(std::fs::read(folder.join(today("pdf"))).unwrap(), b"%PDF");
 
     std::fs::remove_dir_all(&w.base).unwrap();
 }
@@ -207,7 +214,7 @@ async fn a_photo_of_a_signed_release_is_kept_with_the_person(pool: PgPool) {
 #[sqlx::test]
 async fn only_people_who_may_file_releases_upload_them(pool: PgPool) {
     let (user, mut browser) = plain_browser(&pool, "vic").await;
-    let w = world(&pool, user, &["appointments"]).await;
+    let w = world(&pool, user, &["appointments", "releases"], &[]).await;
     let page = browser
         .get(&format!("/talent-bookings/{}", w.booking))
         .await;
@@ -230,7 +237,7 @@ async fn only_people_who_may_file_releases_upload_them(pool: PgPool) {
 #[sqlx::test]
 async fn a_location_release_is_kept_with_the_location(pool: PgPool) {
     let (user, mut browser) = plain_browser(&pool, "lou").await;
-    let w = world(&pool, user, &["videos", "releases"]).await;
+    let w = world(&pool, user, &["videos", "releases"], &["locations"]).await;
 
     // A new location gets its folder named.
     let csrf = browser.get("/locations/new").await.csrf_token();
@@ -275,16 +282,21 @@ async fn a_location_release_is_kept_with_the_location(pool: PgPool) {
     let book = add_clearance_need(&mut tx, w.video, "Chapter 1", "content").await;
     tx.commit().await.unwrap();
 
+    // The video's need points at the place, where its release is filed.
     let page = browser.get(&format!("/clearance-needs/{need}")).await;
     assert!(
         page.body.contains(&format!("/locations/{cafe}")),
         "{}",
         page.body
     );
+    let page = browser.get(&format!("/locations/{cafe}")).await;
+    let action = format!("/locations/{cafe}/release");
+    assert!(page.body.contains(&action), "{}", page.body);
+    assert!(page.body.contains("Advent hope"), "the video that needs it");
     let csrf = page.csrf_token();
     let page = post_with_file(
         &mut browser,
-        &format!("/clearance-needs/{need}/clearance"),
+        &action,
         &[
             ("csrf_token", &csrf),
             ("holder", "Pat, the owner"),
@@ -297,25 +309,36 @@ async fn a_location_release_is_kept_with_the_location(pool: PgPool) {
     )
     .await;
     let location = page.location.expect("filed");
-    let clearance = Uuid::parse_str(
+    let release = Uuid::parse_str(
         location
-            .trim_start_matches("/clearances/")
+            .trim_start_matches("/location-releases/")
             .split('?')
             .next()
             .unwrap(),
     )
     .unwrap();
     let path: Option<String> = sqlx::query_scalar!(
-        "SELECT file_path FROM clearances WHERE pkid = $1",
-        clearance
+        "SELECT file_path FROM location_releases WHERE pkid = $1",
+        release
     )
     .fetch_one(&pool)
     .await
     .unwrap();
     assert_eq!(
-        path.as_deref(),
-        Some("_company/paperwork/locations/cafe-on-king-st/advent-hope_the-cafe_release.heic")
+        path,
+        Some(format!(
+            "_company/paperwork/locations/cafe-on-king-st/{}",
+            today("heic")
+        ))
     );
+    let status: String = sqlx::query_scalar!(
+        r#"SELECT status AS "status!" FROM video_releases WHERE need_id = $1"#,
+        need
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(status, "ok", "the place's release answers the video's need");
     // A HEIC photo can't be shown in a browser, so the page says to open it from the NAS.
     let page = browser.get(&location).await;
     assert!(page.body.contains("open it from the NAS"), "{}", page.body);
@@ -323,7 +346,9 @@ async fn a_location_release_is_kept_with_the_location(pool: PgPool) {
     // The location's page lists it.
     let page = browser.get(&format!("/locations/{cafe}")).await;
     assert!(page.body.contains("Pat, the owner"), "{}", page.body);
-    assert!(page.body.contains(&format!("/clearances/{clearance}/file")));
+    assert!(page
+        .body
+        .contains(&format!("/location-releases/{release}/file")));
 
     // A content clearance goes in the calendar's paperwork.
     let csrf = browser

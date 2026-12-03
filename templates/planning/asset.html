@@ -76,6 +76,28 @@
 </article>
 {% endif %}
 
+{% if let Some(people) = people %}
+<article>
+    <h2>Who and where</h2>
+    <p>Every video that uses this footage needs a signed release from each person in it and from
+        the place it was shot. Set its shoot or place under Details, and name anyone else in it
+        here. For stock, or footage with no one recognisable, tick "Nothing in it needs a release".</p>
+    {% if people.is_empty() %}
+    <p>Nobody named in it.</p>
+    {% else %}
+    <table>
+        <thead><tr><th>Person</th><th>Release</th></tr></thead>
+        <tbody>
+        {% for p in people %}
+        <tr><td><a href="/talent/{{ p.talent_id }}">{{ p.name }}</a></td><td>{{ p.status }}</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+    <p><a href="/asset-people/new">Name a person in footage</a></p>
+</article>
+{% endif %}
+
 <article>
     <h2>Details</h2>
     {% include "crud/form.html" %}

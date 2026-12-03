@@ -142,7 +142,7 @@ static DEF: ListDef = ListDef {
     sort: &[("starts_at", false)],
 };
 
-static FIELDS: [Field; 9] = [
+static FIELDS: [Field; 10] = [
     Field {
         name: "video_id",
         label: "Video",
@@ -177,6 +177,14 @@ static FIELDS: [Field; 9] = [
         kind: FieldKind::Text(500),
         required: false,
         help: "Where it happens. Rooms the company owns are booked below, once it is saved.",
+    },
+    Field {
+        name: "location_id",
+        label: "Place that needs a release (optional)",
+        kind: FieldKind::Choice,
+        required: false,
+        help: "A place the company doesn't own, from the Locations list. Every video that \
+               shoots here or uses its footage then needs the place's signed release.",
     },
     Field {
         name: "needed_before",
@@ -290,10 +298,13 @@ impl Resource for Appointments {
         conn: &mut PgConnection,
         access: &Access,
     ) -> Result<HashMap<&'static str, Vec<Choice>>, sqlx::Error> {
-        Ok(HashMap::from([(
-            "video_id",
-            video_choices(conn, &viewable(access, SCREEN)).await?,
-        )]))
+        Ok(HashMap::from([
+            (
+                "video_id",
+                video_choices(&mut *conn, &viewable(access, SCREEN)).await?,
+            ),
+            ("location_id", super::company::location_choices(conn).await?),
+        ]))
     }
 
     async fn new_values(
@@ -313,6 +324,7 @@ impl Resource for Appointments {
                       to_char(starts_at AT TIME ZONE $2, $3) AS "starts_at!",
                       to_char(ends_at AT TIME ZONE $2, $3) AS "ends_at!",
                       coalesce(location, '') AS "location!", needed_before::text AS "needed_before!",
+                      coalesce(location_id::text, '') AS "location_id!",
                       notes, coalesce(to_char(done_at AT TIME ZONE $2, $3), '') AS "done_at!",
                       coalesce(folder_path, '') AS "folder_path!"
                  FROM appointments WHERE pkid = $1 AND archived_at IS NULL"#,
@@ -330,6 +342,7 @@ impl Resource for Appointments {
                 ("starts_at".into(), r.starts_at),
                 ("ends_at".into(), r.ends_at),
                 ("location".into(), r.location),
+                ("location_id".into(), r.location_id),
                 ("needed_before".into(), r.needed_before),
                 ("notes".into(), r.notes),
                 ("done_at".into(), r.done_at),
@@ -342,8 +355,8 @@ impl Resource for Appointments {
         let folder = folders::typed(&mut *conn, input).await?;
         let id = sqlx::query_scalar!(
             "INSERT INTO appointments (calendar_id, video_id, name, starts_at, ends_at, location,
-                                       needed_before, notes, done_at)
-             SELECT v.calendar_id, v.pkid, $2, $3, $4, $5, $6::text::interval, $7, $8
+                                       needed_before, notes, done_at, location_id)
+             SELECT v.calendar_id, v.pkid, $2, $3, $4, $5, $6::text::interval, $7, $8, $9
                FROM videos v WHERE v.pkid = $1
              RETURNING pkid",
             input.id("video_id"),
@@ -354,6 +367,7 @@ impl Resource for Appointments {
             input.text("needed_before"),
             input.text("notes"),
             input.time("done_at"),
+            input.id("location_id"),
         )
         .fetch_one(&mut *conn)
         .await?;
@@ -369,7 +383,8 @@ impl Resource for Appointments {
         sqlx::query!(
             "UPDATE appointments
                 SET video_id = $2, name = $3, starts_at = $4, ends_at = $5, location = $6,
-                    needed_before = $7::text::interval, notes = $8, done_at = $9
+                    needed_before = $7::text::interval, notes = $8, done_at = $9,
+                    location_id = $10
               WHERE pkid = $1 AND archived_at IS NULL",
             id,
             input.id("video_id"),
@@ -380,6 +395,7 @@ impl Resource for Appointments {
             input.text("needed_before"),
             input.text("notes"),
             input.time("done_at"),
+            input.id("location_id"),
         )
         .execute(&mut *conn)
         .await?;
@@ -495,7 +511,7 @@ impl Resource for Appointments {
                       r.status AS "status?"
                  FROM appointment_talent b
                  JOIN talent t ON t.pkid = b.talent_id
-                 LEFT JOIN video_releases r ON r.need_id = b.pkid
+                 LEFT JOIN talent_release_status r ON r.talent_id = b.talent_id
                 WHERE b.appointment_id = $1 AND b.archived_at IS NULL
                 ORDER BY lower(t.name)"#,
             ctx.id

@@ -1,0 +1,27 @@
+{# The one-step filing form for a person's or a place's signed release: needs file_action,
+   csrf_token, your_zone, now_local and ask_holder. #}
+<form method="post" action="{{ file_action }}" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if ask_holder %}
+    <label>Signed by
+        <input type="text" name="holder" maxlength="200" required>
+        <small>The owner or manager who granted it.</small>
+    </label>
+    {% endif %}
+    <label>What it covers
+        <textarea name="covers" required rows="3"></textarea>
+        <small>Markdown: what was agreed: media, territory, term.</small>
+    </label>
+    <label>Signed (your time, {{ your_zone }})
+        <input type="datetime-local" name="signed_at" value="{{ now_local }}" required>
+    </label>
+    <label>Expires (optional)
+        <input type="datetime-local" name="expires_at">
+        <small>Empty: never. Until then it covers every shoot and video.</small>
+    </label>
+    <label>Signed copy: a PDF, or a photo of the paper
+        <input type="file" name="file" accept="application/pdf,image/*" required>
+        <small>On a phone you can take the photo now. It is kept on the NAS in the paperwork folder.</small>
+    </label>
+    <button type="submit">File the signed release</button>
+</form>

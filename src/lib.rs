@@ -52,7 +52,7 @@ struct DashboardTemplate {
 }
 
 /// The planning pages, and the screen each needs on at least one calendar.
-const PLANNING: [(access::Screen, &str, &str, &str); 47] = [
+const PLANNING: [(access::Screen, &str, &str, &str); 49] = [
     (
         access::Screen::Videos,
         "/calendar",
@@ -175,6 +175,12 @@ const PLANNING: [(access::Screen, &str, &str, &str); 47] = [
     ),
     (
         access::Screen::Assets,
+        "/asset-people",
+        "People in footage",
+        "who appears in each piece of footage, so videos using it need their release",
+    ),
+    (
+        access::Screen::Assets,
         "/segment-assets",
         "Assets used by segments",
         "the clips and music each segment uses",
@@ -228,10 +234,16 @@ const PLANNING: [(access::Screen, &str, &str, &str); 47] = [
         "food, rentals, permits and the rest, with their deadlines",
     ),
     (
-        access::Screen::Releases,
+        access::Screen::Talent,
         "/talent-releases",
         "Signed talent releases",
-        "what each person on a shoot signed, and when it expires",
+        "company-wide: what each person signed, and when it expires; one covers every video",
+    ),
+    (
+        access::Screen::Locations,
+        "/location-releases",
+        "Signed location releases",
+        "company-wide: what each place's owner signed, and when it expires",
     ),
     (
         access::Screen::Packages,
