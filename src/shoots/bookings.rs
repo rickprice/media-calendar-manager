@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::{appointment_choices, appointment_scope, company, people_choices};
 use crate::{
     access::{Access, Permission, Scope, Screen},
-    admin::SHOW_TIME,
+    admin::{INPUT_TIME, SHOW_TIME},
     crud::{
         form::{Choice, Field, FieldKind, FormView, Input},
         list::{Column, Kind, ListDef},
@@ -590,6 +590,8 @@ struct TalentBookingPage {
     can_file: bool,
     can_archive: bool,
     your_zone: String,
+    /// Now, as a date-time input wants it in the viewer's zone: the filing form's default.
+    now_local: String,
 }
 
 impl Resource for TalentBookings {
@@ -726,14 +728,16 @@ impl Resource for TalentBookings {
         let zone = ctx.signed_in.user.time_zone.as_str();
         let b = sqlx::query!(
             r#"SELECT b.appointment_id, a.name, to_char(a.starts_at AT TIME ZONE $2, $3) AS "starts!",
-                      r.status AS "status?", r.release_id
+                      r.status AS "status?", r.release_id,
+                      to_char(now() AT TIME ZONE $2, $4) AS "now_local!"
                  FROM appointment_talent b
                  JOIN appointments a ON a.pkid = b.appointment_id
                  LEFT JOIN video_releases r ON r.need_id = b.pkid
                 WHERE b.pkid = $1"#,
             ctx.id,
             zone,
-            SHOW_TIME
+            SHOW_TIME,
+            INPUT_TIME
         )
         .fetch_one(&mut *conn)
         .await?;
@@ -768,6 +772,7 @@ impl Resource for TalentBookings {
                 Need::Screen(SCREEN, Permission::Delete, ctx.scope),
             ),
             your_zone: zone.to_string(),
+            now_local: b.now_local,
         })
     }
 }

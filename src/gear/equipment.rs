@@ -112,11 +112,15 @@ async fn upload_thumbnail(
                 .to_string()
         })
     };
-    let path =
-        match crate::uploads::receive(form, &session, &root.path, &folder, picture_only).await? {
-            Ok(path) => path,
-            Err(message) => return refuse(message).await,
-        };
+    let received = match crate::uploads::receive(form, &session, &root.path, picture_only).await? {
+        Ok(received) => received,
+        Err(message) => return refuse(message).await,
+    };
+    let name = received.name.clone();
+    let path = match received.place(&root.path, &folder, &name).await? {
+        Ok(path) => path,
+        Err(message) => return refuse(message).await,
+    };
     let saved = async {
         let mut tx = audit::begin(&state.pool, Some(signed_in.user.pkid), &meta).await?;
         let done = sqlx::query!(

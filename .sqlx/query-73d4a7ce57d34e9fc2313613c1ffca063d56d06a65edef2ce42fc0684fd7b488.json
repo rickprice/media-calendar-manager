@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT need_id FROM clearances WHERE pkid = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "need_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "clearances",
+            "name": "need_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "73d4a7ce57d34e9fc2313613c1ffca063d56d06a65edef2ce42fc0684fd7b488"
+}

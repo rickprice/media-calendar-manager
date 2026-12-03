@@ -137,10 +137,7 @@ async fn a_phone_photo_becomes_the_assets_file(pool: PgPool) {
             .fetch_one(&pool)
             .await
             .unwrap();
-    assert_eq!(
-        stored.as_deref(),
-        Some("main/library/music/IMG 0001_.jpg")
-    );
+    assert_eq!(stored.as_deref(), Some("main/library/music/IMG 0001_.jpg"));
     assert_eq!(
         std::fs::read(folder.join("IMG 0001_.jpg")).unwrap(),
         b"first"

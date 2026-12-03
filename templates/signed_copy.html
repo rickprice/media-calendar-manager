@@ -1,0 +1,28 @@
+{# The signed copy of a release or clearance: needs copy (signed::CopyView), path, id,
+   csrf_token and can_upload. #}
+<h2>Signed copy</h2>
+{% if let Some(file_path) = copy.file_path %}
+<p><strong>File:</strong> {{ file_path }}</p>
+{% match copy.preview %}
+{% when Some(kind) %}
+{% if kind == &"image" %}
+<a href="{{ path }}/{{ id }}/file" target="_blank" rel="noopener"><img src="{{ path }}/{{ id }}/file" alt="Signed copy" loading="lazy"></a>
+{% else %}
+<p><a href="{{ path }}/{{ id }}/file" target="_blank" rel="noopener" role="button">Open the signed copy</a></p>
+{% endif %}
+{% when None %}
+<p>A browser can't show this kind of file (an iPhone HEIC photo, say); open it from the NAS.</p>
+{% endmatch %}
+{% if let Some(copy_path) = copy.copy_path %}
+<input type="text" readonly value="{{ copy_path }}" aria-label="Full path to copy">
+{% endif %}
+{% endif %}
+{% if let Some(link) = copy.web_link %}<p><strong>Link:</strong> <a href="{{ link }}" target="_blank" rel="noopener noreferrer">{{ link }}</a></p>{% endif %}
+{% if let Some(link) = copy.other_link %}<p><strong>Link or path:</strong> {{ link }}</p>{% endif %}
+{% if copy.is_empty() %}<p>No signed copy yet.</p>{% endif %}
+{% if can_upload %}
+{% let upload_label = "Upload the signed copy (a PDF, or a photo of the paper)" %}
+{% let upload_accept = "application/pdf,image/*" %}
+{% let upload_help = "On a phone you can take a photo of the signed form now. It is saved in the paperwork folder on the NAS and becomes the signed copy; an older copy stays on the NAS as it was." %}
+{% include "upload.html" %}
+{% endif %}

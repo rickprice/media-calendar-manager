@@ -1,16 +1,19 @@
 //! Uploads from the browser, mostly a phone: a picture or video someone just took, saved onto
 //! the NAS below the file root. The file streams straight to disk, never held in memory, and
 //! is first written under a hidden name (the scanner skips hidden files) and given its real
-//! name only once it is complete. A file already on the NAS is never overwritten: a clash
+//! name and place only once it is complete. A file already on the NAS is never overwritten: a clash
 //! gets `-2`, `-3`… on its name. The record's new path is saved in an audit transaction by the
 //! caller, so the audit log shows who uploaded what.
 //!
-//! An upload form sends `csrf_token` first and then `file`, so the token is checked before
-//! anything is written. The size limit is `UPLOAD_LIMIT_MB` (default 4096, 4 GB).
+//! An upload form sends `csrf_token` first, then any text fields, then `file`, so the token
+//! is checked before anything is written. The file waits in a hidden `.uploads` folder at the
+//! top of the file root until the caller knows where it goes (a form's fields can decide). The size limit is `UPLOAD_LIMIT_MB` (default 4096, 4 GB).
 
 use std::path::{Path, PathBuf};
 
-use axum::extract::Multipart;
+use std::collections::HashMap;
+
+use axum::extract::{multipart::Field, Multipart};
 use tokio::io::AsyncWriteExt;
 use tower_sessions::Session;
 use uuid::Uuid;
@@ -92,52 +95,143 @@ fn candidate(name: &str, n: u32) -> String {
     }
 }
 
-/// Reads an upload form into `folder` below `root` and returns the new file's path below the
-/// root, or a message for the person (Ok(Err)) when it can't be taken. `check` may refuse the
-/// file by its cleaned name before anything is written. A wrong CSRF token is a 403.
+/// The hidden folder at the top of the file root where uploads are written until they are
+/// complete and their place is known (the scanner skips hidden folders).
+const STAGING: &str = ".uploads";
+
+/// The longest text field an upload form may carry, in bytes.
+const MAX_TEXT: usize = 64 * 1024;
+
+/// A finished upload waiting in the staging folder, with the form's other fields. Dropping it
+/// without [`Received::place`] removes the staged file, so a refused form leaves nothing.
+pub struct Received {
+    /// The form's text fields, apart from the CSRF token.
+    pub fields: HashMap<String, String>,
+    /// The browser's file name, made safe ([`safe_name`]).
+    pub name: String,
+    temp: PathBuf,
+}
+
+impl Received {
+    /// The extension of the sent file, lower case, with its dot (".jpg"), or "".
+    pub fn extension(&self) -> String {
+        match split(&self.name) {
+            (_, "") => String::new(),
+            (_, ext) => format!(".{}", ext.to_lowercase()),
+        }
+    }
+
+    /// Puts the file in `folder` below `root` as `name` (or the first free `name-2`…), never
+    /// over a file that is there, and returns its path below the root. Ok(Err) is a message
+    /// for the person.
+    pub async fn place(
+        self,
+        root: &str,
+        folder: &str,
+        name: &str,
+    ) -> Result<Result<String, String>, AppError> {
+        let Some(dir) = make_folder(root, folder).await else {
+            return Ok(Err(format!(
+                "The folder {folder} can't be made in the file root ({root}). Check that the \
+                 NAS is mounted there and the server may write to it."
+            )));
+        };
+        let file = place(&self.temp, &dir, &safe_name(name))
+            .await
+            .ok_or(AppError::Internal)?;
+        Ok(Ok(if folder.is_empty() {
+            file
+        } else {
+            format!("{folder}/{file}")
+        }))
+    }
+}
+
+impl Drop for Received {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.temp);
+    }
+}
+
+/// Reads an upload form: `csrf_token` first (checked before anything is written; wrong is a
+/// 403), then text fields, then `file`, streamed into the staging folder below `root`. Ok(Err)
+/// is a message for the person: no file, an empty one, one over the limit, or one `check`
+/// refuses by its cleaned name before anything is written.
 pub async fn receive(
     mut form: Multipart,
     session: &Session,
     root: &str,
-    folder: &str,
     check: impl Fn(&str) -> Option<String>,
-) -> Result<Result<String, String>, AppError> {
+) -> Result<Result<Received, String>, AppError> {
     let token = match form.next_field().await {
-        Ok(Some(field)) if field.name() == Some("csrf_token") => {
-            field.text().await.map_err(|_| AppError::BadRequest)?
-        }
+        Ok(Some(field)) if field.name() == Some("csrf_token") => text_of(field).await?,
         _ => return Err(AppError::Forbidden),
     };
     csrf::verify(session, &token).await?;
-    let mut field = match form.next_field().await {
-        Ok(Some(field)) if field.name() == Some("file") => field,
-        Ok(_) => return Ok(Err("Pick a file to upload.".into())),
-        Err(_) => return Err(AppError::BadRequest),
-    };
-    let sent = field.file_name().unwrap_or_default().to_string();
-    if sent.trim().is_empty() {
-        return Ok(Err("Pick a file to upload.".into()));
+    let mut fields = HashMap::new();
+    let mut received = None;
+    while let Some(mut field) = form.next_field().await.map_err(|_| AppError::BadRequest)? {
+        let field_name = field.name().unwrap_or_default().to_string();
+        if field_name != "file" {
+            let value = text_of(field).await?;
+            fields.insert(field_name, value);
+            continue;
+        }
+        let sent = field.file_name().unwrap_or_default().to_string();
+        if sent.trim().is_empty() || received.is_some() {
+            continue;
+        }
+        let name = safe_name(&sent);
+        if let Some(message) = check(&name) {
+            return Ok(Err(message));
+        }
+        let Some(dir) = make_folder(root, STAGING).await else {
+            return Ok(Err(format!(
+                "Nothing can be written in the file root ({root}). Check that the NAS is \
+                 mounted there and the server may write to it."
+            )));
+        };
+        let staged = Received {
+            fields: HashMap::new(),
+            name,
+            temp: dir.join(format!("{}.part", Uuid::new_v4())),
+        };
+        match write(&mut field, &staged.temp).await? {
+            Ok(()) => received = Some(staged),
+            Err(message) => return Ok(Err(message)),
+        }
     }
-    let name = safe_name(&sent);
-    if let Some(message) = check(&name) {
-        return Ok(Err(message));
-    }
-    let Some(dir) = make_folder(root, folder).await else {
-        return Ok(Err(format!(
-            "The folder {folder} can't be made in the file root ({root}). Check that the NAS \
-             is mounted there and the server may write to it."
-        )));
-    };
+    Ok(match received {
+        Some(mut staged) => {
+            staged.fields = fields;
+            Ok(staged)
+        }
+        None => Err("Pick a file to upload.".into()),
+    })
+}
 
-    // Into a hidden file first, so nobody (and no scan) sees half a file.
-    let temp = dir.join(format!(".upload-{}.part", Uuid::new_v4()));
+/// A text field, refused when it is longer than any form needs.
+async fn text_of(mut field: Field<'_>) -> Result<String, AppError> {
+    let mut bytes = Vec::new();
+    while let Some(chunk) = field.chunk().await.map_err(|_| AppError::BadRequest)? {
+        bytes.extend_from_slice(&chunk);
+        if bytes.len() > MAX_TEXT {
+            return Err(AppError::BadRequest);
+        }
+    }
+    String::from_utf8(bytes).map_err(|_| AppError::BadRequest)
+}
+
+/// Streams the file part to `temp`, chunk by chunk. Ok(Err) when it is empty or over the
+/// limit; nothing is left behind then.
+async fn write(field: &mut Field<'_>, temp: &Path) -> Result<Result<(), String>, AppError> {
     let mut out = tokio::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(&temp)
+        .open(temp)
         .await
         .map_err(|err| {
-            tracing::warn!("upload: can't write in {}: {err}", dir.display());
+            tracing::warn!("upload: can't write {}: {err}", temp.display());
             AppError::Internal
         })?;
     let max = limit();
@@ -157,29 +251,17 @@ pub async fn receive(
         }
         out.flush().await.map_err(|_| AppError::Internal)?;
         out.sync_all().await.map_err(|_| AppError::Internal)?;
+        if size == 0 {
+            return Ok(Err("That file is empty.".to_string()));
+        }
         Ok(Ok(()))
     }
     .await;
     drop(out);
-    let refused = match written {
-        Ok(Ok(())) if size > 0 => None,
-        Ok(Ok(())) => Some(Ok("That file is empty.".to_string())),
-        Ok(Err(message)) => Some(Ok(message)),
-        Err(err) => Some(Err(err)),
-    };
-    if let Some(refused) = refused {
-        // Only our own unfinished hidden file goes.
-        let _ = tokio::fs::remove_file(&temp).await;
-        return refused.map(Err);
+    if !matches!(written, Ok(Ok(()))) {
+        let _ = tokio::fs::remove_file(temp).await;
     }
-    let placed = place(&temp, &dir, &name).await;
-    let _ = tokio::fs::remove_file(&temp).await;
-    let file = placed.ok_or(AppError::Internal)?;
-    Ok(Ok(if folder.is_empty() {
-        file
-    } else {
-        format!("{folder}/{file}")
-    }))
+    written
 }
 
 /// `root/folder`, made a step at a time where needed, when every step really is inside the

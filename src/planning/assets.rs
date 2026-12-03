@@ -97,7 +97,12 @@ async fn upload_file(
             .await
         }
     };
-    let path = match uploads::receive(form, &session, &root.path, &folder, |_| None).await? {
+    let received = match uploads::receive(form, &session, &root.path, |_| None).await? {
+        Ok(received) => received,
+        Err(message) => return refuse(message).await,
+    };
+    let name = received.name.clone();
+    let path = match received.place(&root.path, &folder, &name).await? {
         Ok(path) => path,
         Err(message) => return refuse(message).await,
     };

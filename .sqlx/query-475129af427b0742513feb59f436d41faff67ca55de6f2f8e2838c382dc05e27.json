@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT n.video_id, v.working_title, r.status AS \"status!\",\n                      to_char(r.due_at AT TIME ZONE $2, $3) AS \"due!\",\n                      r.release_id, c.holder AS \"holder?\",\n                      to_char(c.signed_at AT TIME ZONE $2, $3) AS \"signed?\",\n                      coalesce(to_char(c.expires_at AT TIME ZONE $2, $3), 'never') AS \"expires!\"\n                 FROM clearance_needs n\n                 JOIN videos v ON v.pkid = n.video_id\n                 JOIN video_releases r ON r.need_id = n.pkid\n                 LEFT JOIN clearances c ON c.pkid = r.release_id\n                WHERE n.pkid = $1",
+  "query": "SELECT n.video_id, v.working_title, r.status AS \"status!\", n.location_id,\n                      l.name AS \"location?\",\n                      to_char(now() AT TIME ZONE $2, $4) AS \"now_local!\",\n                      to_char(r.due_at AT TIME ZONE $2, $3) AS \"due!\",\n                      r.release_id, c.holder AS \"holder?\",\n                      to_char(c.signed_at AT TIME ZONE $2, $3) AS \"signed?\",\n                      coalesce(to_char(c.expires_at AT TIME ZONE $2, $3), 'never') AS \"expires!\"\n                 FROM clearance_needs n\n                 JOIN videos v ON v.pkid = n.video_id\n                 JOIN video_releases r ON r.need_id = n.pkid\n                 LEFT JOIN clearances c ON c.pkid = r.release_id\n                 LEFT JOIN locations l ON l.pkid = n.location_id\n                WHERE n.pkid = $1",
   "describe": {
     "columns": [
       {
@@ -38,12 +38,40 @@
       },
       {
         "ordinal": 3,
+        "name": "location_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "clearance_needs",
+            "name": "location_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "location?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "now_local!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
         "name": "due!",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 4,
+        "ordinal": 7,
         "name": "release_id",
         "type_info": "Uuid",
         "origin": {
@@ -54,7 +82,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 8,
         "name": "holder?",
         "type_info": "Text",
         "origin": {
@@ -65,13 +93,13 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 9,
         "name": "signed?",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 7,
+        "ordinal": 10,
         "name": "expires!",
         "type_info": "Text",
         "origin": "Expression"
@@ -81,6 +109,7 @@
       "Left": [
         "Uuid",
         "Text",
+        "Text",
         "Text"
       ]
     },
@@ -88,6 +117,9 @@
       false,
       false,
       true,
+      true,
+      false,
+      null,
       null,
       true,
       true,
@@ -95,5 +127,5 @@
       null
     ]
   },
-  "hash": "4d275b2893ce8653c0c67ee55b4c13bc7c48ea3d2bae7b8327f174ac578b1df7"
+  "hash": "475129af427b0742513feb59f436d41faff67ca55de6f2f8e2838c382dc05e27"
 }

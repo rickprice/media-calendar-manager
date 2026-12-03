@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT x.file_path, x.file_url, t.folder_path\n           FROM talent_releases x\n           JOIN appointment_talent b ON b.pkid = x.booking_id\n           JOIN talent t ON t.pkid = b.talent_id\n          WHERE x.pkid = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "file_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "talent_releases",
+            "name": "file_path"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "file_url",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "talent_releases",
+            "name": "file_url"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "folder_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "talent",
+            "name": "folder_path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "52ac46a8c35e3246a67b9fb77070487ef8e4566990a575fd96b7a21e2f451209"
+}

@@ -18,10 +18,36 @@
     {% if let Some(release_id) = release_id %}<a href="/talent-releases/{{ release_id }}">See the signed release</a>{% endif %}</p>
     {% if release_id.is_none() %}
     <p>Until it is filed, none of the video's publications can be uploaded or go live.</p>
-    {% if can_file %}<p><a href="/talent-releases/new">File the signed release</a></p>{% endif %}
     {% endif %}
     {% endif %}
 </article>
+
+{% if can_file && release_id.is_none() %}
+<article>
+    <h2>File the signed release</h2>
+    <form method="post" action="{{ path }}/{{ id }}/release" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label>What it covers
+            <textarea name="covers" required rows="3"></textarea>
+            <small>Markdown: what was agreed: media, territory, term.</small>
+        </label>
+        <label>Signed (your time, {{ your_zone }})
+            <input type="datetime-local" name="signed_at" value="{{ now_local }}" required>
+        </label>
+        <label>Expires (optional)
+            <input type="datetime-local" name="expires_at">
+            <small>Empty: never.</small>
+        </label>
+        <label>Signed copy: a PDF, or a photo of the paper
+            <input type="file" name="file" accept="application/pdf,image/*" required>
+            <small>On a phone you can take the photo now. It is kept on the NAS in this person's
+                paperwork folder, named for the shoot.</small>
+        </label>
+        <button type="submit">File the signed release</button>
+    </form>
+    <small>The copy is somewhere else, as a link? <a href="/talent-releases/new">File it with a link instead</a>.</small>
+</article>
+{% endif %}
 
 <article>
     <h2>Details</h2>
