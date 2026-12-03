@@ -66,8 +66,22 @@ const RATES: [(&str, &str, u32, u32); 8] = [
 
 impl Profile {
     /// Looks up one of the stock progressive profiles: `atsc_720p_*`, `atsc_1080p_*` or
-    /// `uhd_2160p_*`, with a rate of 2398, 24, 25, 2997, 30, 50, 5994 or 60.
+    /// `uhd_2160p_*`, with a rate of 2398, 24, 25, 2997, 30, 50, 5994 or 60, or the vertical
+    /// `vertical_hd_30` / `vertical_hd_60`.
     pub fn named(name: &str) -> Option<Profile> {
+        // MLT's vertical (9:16) profiles, for Shorts. MLT has only these two rates.
+        for (suffix, num) in [("30", 30), ("60", 60)] {
+            if name == format!("vertical_hd_{suffix}") {
+                return Some(Profile {
+                    name: name.to_string(),
+                    description: format!("Vertical HD {suffix} fps"),
+                    width: 1080,
+                    height: 1920,
+                    fps: Fps { num, den: 1 },
+                    colorspace: 709,
+                });
+            }
+        }
         for (prefix, label, width, height) in SIZES {
             for (suffix, rate, num, den) in RATES {
                 if name == format!("{prefix}_{suffix}") {
@@ -90,6 +104,7 @@ impl Profile {
         SIZES
             .iter()
             .flat_map(|(p, ..)| RATES.iter().map(move |(s, ..)| format!("{p}_{s}")))
+            .chain(["vertical_hd_30".to_string(), "vertical_hd_60".to_string()])
             .collect()
     }
 }
@@ -220,6 +235,11 @@ mod tests {
         assert_eq!(p.description, "HD 1080p 23.98 fps");
         assert!(Profile::named("uhd_2160p_5994").is_some());
         assert!(Profile::named("dv_ntsc").is_none());
-        assert_eq!(Profile::names().len(), 24);
+        let v = Profile::named("vertical_hd_30").unwrap();
+        assert_eq!(
+            (v.width, v.height, v.fps),
+            (1080, 1920, Fps { num: 30, den: 1 })
+        );
+        assert_eq!(Profile::names().len(), 26);
     }
 }

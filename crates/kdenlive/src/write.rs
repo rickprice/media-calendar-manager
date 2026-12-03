@@ -1,18 +1,41 @@
 //! Writes a laid-out [`Project`] as Kdenlive's MLT XML. The layout itself, with every setting
-//! that is the same in each project, is the template `templates/project.kdenlive.xml`; this
-//! file only works out the parts that come from the rundown: element ids, clips, tracks and
-//! guides.
+//! that is the same in each project, is the template `templates/base.kdenlive.xml`, and each
+//! output's export settings are in `templates/<output>.kdenlive.xml`; this file only works out
+//! the parts that come from the rundown: element ids, clips, tracks and guides.
 
 use crate::build::{BinClip, Ids, Placement, Project, Source, PALETTE};
 use crate::probe::MediaKind;
+use crate::spec::Output;
 use crate::KDENLIVE_VERSION;
 use askama::Template;
 use serde_json::json;
 use std::collections::HashMap;
 use uuid::Uuid;
 
+/// One template per [`Output`], named after it; both extend `base.kdenlive.xml`.
 #[derive(Template)]
-#[template(path = "project.kdenlive.xml")]
+#[template(path = "long_form.kdenlive.xml")]
+struct LongForm<'a>(File<'a>);
+
+#[derive(Template)]
+#[template(path = "short.kdenlive.xml")]
+struct Short<'a>(File<'a>);
+
+impl<'a> std::ops::Deref for LongForm<'a> {
+    type Target = File<'a>;
+    fn deref(&self) -> &File<'a> {
+        &self.0
+    }
+}
+
+impl<'a> std::ops::Deref for Short<'a> {
+    type Target = File<'a>;
+    fn deref(&self) -> &File<'a> {
+        &self.0
+    }
+}
+
+/// What the templates fill in.
 struct File<'a> {
     root: &'a str,
     title: &'a str,
@@ -315,7 +338,11 @@ pub(crate) fn write(p: &Project, ids: &mut Ids) -> String {
         session_id: braced(ids.uuid()),
         project_tractor: names.next("tractor"),
     };
-    let mut xml = file.render().unwrap_or_default();
+    let rendered = match p.output {
+        Output::LongForm => LongForm(file).render(),
+        Output::Short => Short(file).render(),
+    };
+    let mut xml = rendered.unwrap_or_default();
     if !xml.ends_with('\n') {
         xml.push('\n');
     }

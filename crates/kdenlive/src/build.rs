@@ -2,7 +2,7 @@
 //! which track, and the guides. Everything here is in frames.
 
 use crate::probe::{kind_from_name, MediaKind, Probe};
-use crate::spec::{Spec, TrackRef};
+use crate::spec::{Output, Spec, TrackRef};
 use crate::time::{Length, Profile};
 use crate::Error;
 use std::collections::HashMap;
@@ -105,6 +105,7 @@ pub(crate) struct Guide {
 
 pub(crate) struct Project {
     pub profile: Profile,
+    pub output: Output,
     pub title: String,
     pub root: String,
     pub folders: Vec<(u32, String)>,
@@ -208,8 +209,8 @@ impl Builder<'_> {
 }
 
 pub(crate) fn build(spec: &Spec, probe: &dyn Probe, ids: &mut Ids) -> Result<Project, Error> {
-    let profile =
-        Profile::named(&spec.profile).ok_or_else(|| Error::UnknownProfile(spec.profile.clone()))?;
+    let name = spec.profile_name();
+    let profile = Profile::named(name).ok_or_else(|| Error::UnknownProfile(name.to_string()))?;
     let (nv, na) = (spec.tracks.video, spec.tracks.audio);
     if !(1..=20).contains(&nv) || na > 20 {
         return Err(Error::TrackCount);
@@ -419,6 +420,7 @@ pub(crate) fn build(spec: &Spec, probe: &dyn Probe, ids: &mut Ids) -> Result<Pro
 
     Ok(Project {
         profile,
+        output: spec.output,
         title: spec.title.clone(),
         root,
         folders: b.folders,

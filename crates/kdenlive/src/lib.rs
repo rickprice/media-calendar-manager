@@ -20,7 +20,7 @@ mod write;
 
 pub use probe::{FfProbe, GuessProbe, MediaInfo, MediaKind, Probe};
 pub use read::{used_files, ReadError};
-pub use spec::{Asset, Clip, Segment, Spec, TrackRef, Tracks};
+pub use spec::{Asset, Clip, Output, Segment, Spec, TrackRef, Tracks};
 pub use time::{Fps, Length, Profile};
 
 use std::path::PathBuf;

@@ -40,8 +40,10 @@ See [`examples/variety-show.yaml`](examples/variety-show.yaml) for a full 20-min
 
 ```yaml
 title: "Variety Hour, episode 12"   # the timeline's name
-profile: atsc_1080p_2398            # the default; atsc_720p_*, atsc_1080p_*, uhd_2160p_*
-                                    # with 2398, 24, 25, 2997, 30, 50, 5994 or 60
+output: long_form                   # the default; or short (picks the template)
+profile: atsc_1080p_2398            # default: atsc_1080p_2398, or vertical_hd_30 for a short;
+                                    # atsc_720p_*, atsc_1080p_*, uhd_2160p_* with 2398, 24,
+                                    # 25, 2997, 30, 50, 5994 or 60, or vertical_hd_30 / _60
 media_root: /mnt/nas/media          # clip paths are relative to this
 tracks: { video: 2, audio: 4 }      # the default
 
@@ -76,14 +78,38 @@ Lengths are seconds (`90`, `2.5`), `m:ss` / `h:mm:ss` (`"1:30"`), or frames (`"1
 To hear a video's own sound, place the same file a second time on an audio track; the
 video track copy plays picture only and the audio track copy sound only, as in Kdenlive.
 
-## The template
+## The templates
 
-The file layout is the template [`templates/project.kdenlive.xml`](templates/project.kdenlive.xml):
-a Kdenlive project as Kdenlive saves it, with `{{ }}` and `{% %}` where the rundown goes
-(askama syntax). Every setting that is the same in each project is typed there, so to change
-one, or to follow a new Kdenlive release, edit the template: open a project saved by
-Kdenlive in a text editor, find the same `<property name="...">` line and copy its value
-across. `src/write.rs` only works out the ids, clips, tracks and guides.
+Each output has a template in `templates/`, named after it:
+
+| output      | template                    | profile (default)        | exports with         |
+| ----------- | --------------------------- | ------------------------ | -------------------- |
+| `long_form` | `long_form.kdenlive.xml`    | 1080p 23.98 fps, 16:9    | `YouTube long-form`  |
+| `short`     | `short.kdenlive.xml`        | 1080x1920 30 fps, 9:16   | `YouTube Shorts`     |
+
+The calendar app picks `short` for videos whose format is Short / Reel, and `long_form` for
+everything else (live streams included). Both start from
+[`templates/base.kdenlive.xml`](templates/base.kdenlive.xml) and only add their export
+settings, so a fix to the layout goes in the base once.
+
+The base is a Kdenlive project as Kdenlive saves it, with `{{ }}` and `{% %}` where the
+rundown goes (askama syntax). Every setting that is the same in each project is typed there,
+so to change one, or to follow a new Kdenlive release, edit the template: open a project saved
+by Kdenlive in a text editor, find the same `<property name="...">` line and copy its value
+across. `src/write.rs` only works out the ids, clips, tracks and guides. To add another
+output, add a variant to `Output` in `src/spec.rs`, a template named after it, and a line in
+`write.rs`.
+
+### Export presets (install once)
+
+A project can only name its export preset; the encoding lives in the preset. The two YouTube
+presets are in [`export/youtube.xml`](export/youtube.xml), which follows
+[YouTube's recommended upload settings](https://support.google.com/youtube/answer/1722171):
+MP4 with fast start, H.264 High profile, 4:2:0, 2 B-frames, closed GOP of half the frame rate,
+BT.709, constant quality (CRF 18, no bitrate cap), AAC-LC stereo 48 kHz at 384 kbps. Copy it
+to `~/.local/share/kdenlive/export/` and restart Kdenlive; the presets show under Custom in
+the Render dialog and starter projects select theirs. Without it, Kdenlive falls back to its
+own default preset.
 
 Proxy clips are on, as in the real projects: Kdenlive makes a small copy of every video wider
 than 1000 pixels (and every image wider than 2000) when the project first opens, and edits

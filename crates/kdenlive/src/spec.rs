@@ -12,9 +12,14 @@ use std::path::PathBuf;
 pub struct Spec {
     /// Shown as the timeline (sequence) name.
     pub title: String,
-    /// A Kdenlive profile name; see [`crate::Profile::names`].
-    #[serde(default = "default_profile")]
-    pub profile: String,
+    /// What the video is for, which picks the template (`templates/<output>.kdenlive.xml`):
+    /// its export settings and its default profile.
+    #[serde(default)]
+    pub output: Output,
+    /// A Kdenlive profile name; see [`crate::Profile::names`]. Default: the output's
+    /// ([`Output::default_profile`]).
+    #[serde(default)]
+    pub profile: Option<String>,
     /// Asset paths that aren't absolute are taken from here (the NAS mount, for example).
     #[serde(default)]
     pub media_root: Option<PathBuf>,
@@ -33,11 +38,45 @@ pub struct Spec {
     pub assets: Vec<Asset>,
 }
 
-fn default_profile() -> String {
-    "atsc_1080p_2398".to_string()
+/// Where the finished video goes. Each has its own template, named after it.
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Output {
+    /// A regular 16:9 YouTube video.
+    #[default]
+    LongForm,
+    /// A vertical YouTube Short.
+    Short,
+}
+
+impl Output {
+    /// The output for one of the calendar's video formats (`long_form`, `short`, `live`).
+    /// Anything that isn't a Short is laid out as a long-form video.
+    pub fn for_format(code: &str) -> Output {
+        match code {
+            "short" => Output::Short,
+            _ => Output::LongForm,
+        }
+    }
+
+    /// The profile a project gets when the spec doesn't name one: 1080p at 23.98 fps for
+    /// long-form, vertical 1080x1920 at 30 fps for Shorts.
+    pub fn default_profile(self) -> &'static str {
+        match self {
+            Output::LongForm => "atsc_1080p_2398",
+            Output::Short => "vertical_hd_30",
+        }
+    }
 }
 
 impl Spec {
+    /// The profile name to use: the one given, or the output's.
+    pub fn profile_name(&self) -> &str {
+        self.profile
+            .as_deref()
+            .unwrap_or_else(|| self.output.default_profile())
+    }
+
     pub fn from_yaml(text: &str) -> Result<Spec, crate::Error> {
         Ok(serde_yaml_ng::from_str(text)?)
     }
@@ -168,10 +207,19 @@ mod tests {
             "title: Test\nsegments:\n  - title: Intro\n    planned: \"0:30\"\n    clips:\n      - { asset: a.mp4, track: V1 }\n",
         )
         .unwrap();
-        assert_eq!(spec.profile, "atsc_1080p_2398");
+        assert_eq!(spec.output, Output::LongForm);
+        assert_eq!(spec.profile_name(), "atsc_1080p_2398");
         assert_eq!(spec.tracks, Tracks { video: 2, audio: 4 });
         assert_eq!(spec.segments[0].planned, Some(Length::Seconds(30.0)));
         assert_eq!(spec.segments[0].clips[0].track, TrackRef::Video(1));
+    }
+
+    #[test]
+    fn a_short_defaults_to_vertical() {
+        let spec = Spec::from_yaml("title: Test\noutput: short\n").unwrap();
+        assert_eq!(spec.output, Output::Short);
+        assert_eq!(spec.profile_name(), "vertical_hd_30");
+        assert_eq!(Output::for_format("live"), Output::LongForm);
     }
 
     #[test]

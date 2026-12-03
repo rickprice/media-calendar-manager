@@ -18,7 +18,9 @@ use axum::{
     response::{IntoResponse, Redirect, Response},
     Form,
 };
-use kdenlive::{Asset, Clip, FfProbe, Length, MediaKind, Options, Probe, Segment, Spec, TrackRef};
+use kdenlive::{
+    Asset, Clip, FfProbe, Length, MediaKind, Options, Output, Probe, Segment, Spec, TrackRef,
+};
 use serde::Deserialize;
 use tower_sessions::Session;
 use uuid::Uuid;
@@ -99,6 +101,7 @@ fn tracks_for(kind: &str, media: MediaKind) -> Vec<TrackRef> {
 /// Video-wide assets go in a "Video" folder.
 pub fn spec(
     title: &str,
+    output: Output,
     segments: &[SegmentIn],
     video_assets: &[AssetIn],
     probe: &dyn Probe,
@@ -160,7 +163,8 @@ pub fn spec(
     }
     Spec {
         title: title.to_string(),
-        profile: "atsc_1080p_2398".to_string(),
+        output,
+        profile: None,
         media_root: None,
         project_folder: Some(PathBuf::from(project_folder)),
         tracks: Default::default(),
@@ -249,8 +253,10 @@ pub async fn make(
         return refuse("There is no file root yet: an admin sets it under Admin > Settings.").await;
     };
     let video = sqlx::query!(
-        r#"SELECT v.folder_path, v.working_title, v.episode_number, s.title AS series
+        r#"SELECT v.folder_path, v.working_title, v.episode_number, s.title AS series,
+                  f.code AS format
              FROM videos v JOIN series s ON s.pkid = v.series_id
+             JOIN video_formats f ON f.pkid = v.format_id
             WHERE v.pkid = $1 AND v.archived_at IS NULL FOR UPDATE OF v"#,
         id
     )
@@ -339,10 +345,19 @@ pub async fn make(
     };
     let episode_dir = PathBuf::from(&root.path).join(&folder);
     let project_folder = full(&format!("{folder}/project/cache"));
+    // A Short gets the vertical template; everything else the long-form one.
+    let output = Output::for_format(&video.format);
     let base = project_base(&folder);
     // Measuring files and writing to the share block, so off the async threads.
     let written = tokio::task::spawn_blocking(move || -> Result<String, String> {
-        let spec = spec(&title, &segments, &video_assets, &FfProbe, &project_folder);
+        let spec = spec(
+            &title,
+            output,
+            &segments,
+            &video_assets,
+            &FfProbe,
+            &project_folder,
+        );
         let project = kdenlive::generate(&spec, &FfProbe, &Options::default())
             .map_err(|e| format!("The project couldn't be laid out: {e}"))?;
         for sub in EPISODE_FOLDERS {
@@ -431,6 +446,7 @@ mod tests {
         ];
         let spec = spec(
             "Show 1: Hope",
+            Output::LongForm,
             &segments,
             &[asset("captions", "/nas/en.srt")],
             &GuessProbe,

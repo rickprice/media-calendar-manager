@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT v.folder_path, v.working_title, v.episode_number, s.title AS series\n             FROM videos v JOIN series s ON s.pkid = v.series_id\n            WHERE v.pkid = $1 AND v.archived_at IS NULL FOR UPDATE OF v",
+  "query": "SELECT v.folder_path, v.working_title, v.episode_number, s.title AS series,\n                  f.code AS format\n             FROM videos v JOIN series s ON s.pkid = v.series_id\n             JOIN video_formats f ON f.pkid = v.format_id\n            WHERE v.pkid = $1 AND v.archived_at IS NULL FOR UPDATE OF v",
   "describe": {
     "columns": [
       {
@@ -46,6 +46,17 @@
             "name": "title"
           }
         }
+      },
+      {
+        "ordinal": 4,
+        "name": "format",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "video_formats",
+            "name": "code"
+          }
+        }
       }
     ],
     "parameters": {
@@ -57,8 +68,9 @@
       true,
       false,
       true,
+      false,
       false
     ]
   },
-  "hash": "d422bfce42d761810e75c78a1e2d70558f72d6330f704a9dd474661a61f7406e"
+  "hash": "40603e155ec55bcaa6ba9f8db98ce41e974bfaff5c974d326e1f3d85372390f6"
 }
