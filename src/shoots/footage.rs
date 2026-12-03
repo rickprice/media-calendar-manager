@@ -1,6 +1,6 @@
-//! Footage sent to a shoot from the browser, mostly from a phone at the shoot: every file goes
+//! Footage sent to a shoot from the browser, a phone at the shoot or a desktop: every file goes
 //! into the shoot's folder on the NAS, where the Found files screen offers it to be added as an
-//! asset, like a copied camera card. Pictures go in `stills/`, everything else in `phone/`,
+//! asset, like a copied camera card. Pictures go in `stills/`, everything else in `media/`,
 //! unless the person names another folder inside the shoot (`A-cam/A002`, `sound`).
 //!
 //! Video whose frame rate varies (most phones) is made constant first, unless the person
@@ -46,7 +46,7 @@ pub fn routes() -> Router<AppState> {
     )
 }
 
-/// Re-encodes run one at a time, so a batch of phone clips can't starve the server.
+/// Re-encodes run one at a time, so a batch of clips can't starve the server.
 static CONVERTING: Semaphore = Semaphore::const_new(1);
 
 /// Where in the shoot's folder a file goes when the person names none.
@@ -54,7 +54,7 @@ fn default_folder(name: &str) -> &'static str {
     if uploads::has_extension(name, &PICTURES) {
         "stills"
     } else {
-        "phone"
+        "media"
     }
 }
 
@@ -299,7 +299,7 @@ mod tests {
     fn pictures_go_in_stills() {
         assert_eq!(default_folder("IMG_0001.HEIC"), "stills");
         assert_eq!(default_folder("photo.jpg"), "stills");
-        assert_eq!(default_folder("IMG_0002.MOV"), "phone");
-        assert_eq!(default_folder("voice memo.m4a"), "phone");
+        assert_eq!(default_folder("IMG_0002.MOV"), "media");
+        assert_eq!(default_folder("voice memo.m4a"), "media");
     }
 }
