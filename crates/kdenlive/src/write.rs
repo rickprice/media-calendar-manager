@@ -56,6 +56,8 @@ struct File<'a> {
     guides: String,
     folders: Vec<(u32, &'a str)>,
     document_id: u128,
+    /// Where Kdenlive keeps this project's cache: `<project folder>/<document id>`.
+    storage_folder: Option<String>,
     categories: String,
     kdenlive_version: &'a str,
     session_id: String,
@@ -304,6 +306,7 @@ pub(crate) fn write(p: &Project, ids: &mut Ids) -> Result<String, askama::Error>
     let mut folders: Vec<_> = p.folders.iter().map(|(id, n)| (*id, n.as_str())).collect();
     folders.sort_by_key(|(id, _)| *id);
 
+    let document_id = ids.document_id();
     let file = File {
         root: &p.root,
         title: &p.title,
@@ -332,7 +335,11 @@ pub(crate) fn write(p: &Project, ids: &mut Ids) -> Result<String, askama::Error>
         sequence_filters,
         guides: pretty(&guides),
         folders,
-        document_id: ids.document_id(),
+        document_id,
+        storage_folder: p
+            .project_folder
+            .as_ref()
+            .map(|f| format!("{}/{document_id}", f.trim_end_matches('/'))),
         categories: pretty(&categories),
         kdenlive_version: KDENLIVE_VERSION,
         session_id: braced(ids.uuid()),
