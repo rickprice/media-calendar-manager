@@ -10,11 +10,10 @@ name = "kdenlive-starter"
 path = "src/main.rs"
 
 [dependencies]
+roxmltree = "0.21"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_yaml_ng = "0.10"
 thiserror = "2.0"
 uuid = { version = "1", features = ["v4"] }
 
-[dev-dependencies]
-roxmltree = "0.21"

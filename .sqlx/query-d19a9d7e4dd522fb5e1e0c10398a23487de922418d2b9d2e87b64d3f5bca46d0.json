@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO segments (calendar_id, video_id, position, kind_id, title, workflow_id, state_id)\n         SELECT $1, $2, 1, (SELECT pkid FROM segment_kinds WHERE code = 'main'), 'Intro',\n                w.pkid, u.state_id\n           FROM workflows w JOIN workflow_state_usage u ON u.workflow_id = w.pkid AND u.is_initial\n          WHERE w.kind = 'segment' AND w.is_default",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d19a9d7e4dd522fb5e1e0c10398a23487de922418d2b9d2e87b64d3f5bca46d0"
+}

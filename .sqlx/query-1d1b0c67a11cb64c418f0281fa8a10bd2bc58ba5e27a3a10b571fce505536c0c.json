@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE videos SET project_problem = $2, project_problem_at = now()\n                  WHERE pkid = $1 AND project_problem IS DISTINCT FROM $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1d1b0c67a11cb64c418f0281fa8a10bd2bc58ba5e27a3a10b571fce505536c0c"
+}

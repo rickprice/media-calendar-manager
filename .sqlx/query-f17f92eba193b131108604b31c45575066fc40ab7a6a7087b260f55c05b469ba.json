@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT problem AS \"problem!\", severity AS \"severity!\", label AS \"label!\"\n             FROM schedule_problems\n            WHERE video_id = $1 AND problem IN ('outside_file', 'project_unreadable')\n            ORDER BY 1, 3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "problem!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "schedule_problems",
+            "name": "problem"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "severity!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "schedule_problems",
+            "name": "severity"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "label!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "schedule_problems",
+            "name": "label"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "f17f92eba193b131108604b31c45575066fc40ab7a6a7087b260f55c05b469ba"
+}

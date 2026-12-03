@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(a.file_path, a.name) AS \"file!\", va.from_project\n             FROM video_assets va JOIN assets a ON a.pkid = va.asset_id\n            WHERE va.video_id = $1 AND va.archived_at IS NULL ORDER BY 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "file!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "from_project",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "video_assets",
+            "name": "from_project"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      false
+    ]
+  },
+  "hash": "a8298db92d9dddb632d95254e6868b4c3e1d721b15f2dd40af5b13dda87dd72b"
+}

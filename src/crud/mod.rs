@@ -660,6 +660,11 @@ fn notice_for(code: Option<&str>) -> Option<&'static str> {
         "starter_made" => Some(
             "Starter project written in the video's project folder, with the episode's folders.",
         ),
+        "project_synced" => Some("Assets brought up to date from the Kdenlive project."),
+        "project_unreadable" => Some(
+            "Couldn't read the Kdenlive project, so its assets were left as they were: see Kdenlive project below.",
+        ),
+        "project_missing" => Some("This video has no Kdenlive project to sync from."),
         _ => None,
     }
 }

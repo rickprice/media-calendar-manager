@@ -100,7 +100,7 @@ pub fn rule_for<'a>(rules: &'a [Rule], dirs: &[&str]) -> Option<&'a Rule> {
     best.map(|(.., rule)| rule)
 }
 
-async fn load_rules(conn: &mut PgConnection) -> Result<Vec<Rule>, sqlx::Error> {
+pub async fn load_rules(conn: &mut PgConnection) -> Result<Vec<Rule>, sqlx::Error> {
     Ok(sqlx::query!(
         "SELECT folder, kind_id, auto_add FROM found_file_folders WHERE archived_at IS NULL"
     )
@@ -281,7 +281,8 @@ pub async fn scan(pool: &PgPool, meta: &RequestMeta) -> Result<Option<Scanned>, 
     Ok(Some(done))
 }
 
-/// Scans every hour while the server runs, the first a minute after it starts. A failed scan
+/// Syncs every video's Kdenlive project (`project_sync`) and then scans, every hour while
+/// the server runs, the first a minute after it starts. A failed scan
 /// is logged and the next one tries again.
 pub fn scan_every_hour(pool: PgPool) {
     tokio::spawn(async move {
@@ -289,6 +290,11 @@ pub fn scan_every_hour(pool: PgPool) {
         let mut every = tokio::time::interval(Duration::from_secs(3600));
         loop {
             every.tick().await;
+            // Projects first: a file a project uses becomes its asset, not a find.
+            match crate::project_sync::sync_all(&pool, &RequestMeta::server("project sync")).await {
+                Ok(synced) => tracing::info!(synced, "Kdenlive project sync"),
+                Err(err) => tracing::warn!("Kdenlive project sync failed: {err:?}"),
+            }
             match scan(&pool, &RequestMeta::server("file scanner")).await {
                 Ok(Some(done)) => {
                     tracing::info!(found = done.found, added = done.added, "file scan")

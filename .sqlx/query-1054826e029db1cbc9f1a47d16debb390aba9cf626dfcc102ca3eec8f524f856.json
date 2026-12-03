@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE project_outside_files SET archived_at = now()\n          WHERE video_id = $1 AND archived_at IS NULL AND path <> ALL($2::text[])",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1054826e029db1cbc9f1a47d16debb390aba9cf626dfcc102ca3eec8f524f856"
+}

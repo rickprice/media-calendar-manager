@@ -1,4 +1,5 @@
-//! Writes Kdenlive starter projects.
+//! Writes Kdenlive starter projects, and reads back which files a saved project uses
+//! ([`used_files`]).
 //!
 //! Describe the show as a [`Spec`] (from YAML with [`Spec::from_yaml`], or built in code):
 //! the profile, how many tracks, the segments in running order with the clips each one uses,
@@ -12,11 +13,13 @@
 
 mod build;
 pub mod probe;
+mod read;
 pub mod spec;
 mod time;
 mod write;
 
 pub use probe::{FfProbe, GuessProbe, MediaInfo, MediaKind, Probe};
+pub use read::{used_files, ReadError};
 pub use spec::{Asset, Clip, Segment, Spec, TrackRef, Tracks};
 pub use time::{Fps, Length, Profile};
 

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE video_assets SET archived_at = now()\n          WHERE video_id = $1 AND from_project AND archived_at IS NULL\n            AND asset_id <> ALL($2::uuid[])",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2940f89302697bbc8bb84f7c36bdcb53db4c5f046bb7b0dc94261edca8896f16"
+}

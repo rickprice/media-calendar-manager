@@ -15,6 +15,7 @@ pub mod markdown;
 pub mod models;
 pub mod password;
 pub mod planning;
+pub mod project_sync;
 pub mod shoots;
 pub mod tz;
 pub mod workflows;

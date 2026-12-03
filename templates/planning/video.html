@@ -176,7 +176,25 @@
     <input type="text" readonly value="{{ copy }}" aria-label="Full project path to copy">
     {% endif %}
     <small>Open it in Kdenlive straight from the NAS (copy the path), so the project, its proxies
-        and your edits all stay there.</small>
+        and your edits all stay there. Every hour the app reads the files on its timeline and
+        records them as this video's assets, so what you do in Kdenlive shows up here.</small>
+    {% if let Some(problem) = project_problem %}
+    <p><mark>{{ problem }}</mark> The assets stay as they were at the last good read.</p>
+    {% endif %}
+    {% if !outside_files.is_empty() %}
+    <p><mark>Used from outside the NAS file root.</mark> The app can't keep track of these: move
+        each into the video's folder (or the calendar's library), then point Kdenlive at it.</p>
+    <ul>{% for f in outside_files %}<li><code>{{ f }}</code></li>{% endfor %}</ul>
+    {% endif %}
+    {% if can_sync %}
+    <form method="post" action="{{ path }}/{{ id }}/sync-project">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="secondary">Sync from Kdenlive now</button>
+        <small>Reads the project now instead of waiting for the hourly check. Files on its timeline
+            become this video's assets (a new asset for a file that has none); assets it no
+            longer uses stop being listed, unless someone added them here by hand.</small>
+    </form>
+    {% endif %}
     {% else %}
     <p>No project yet.</p>
     {% endif %}

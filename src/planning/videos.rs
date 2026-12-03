@@ -49,6 +49,10 @@ pub fn routes() -> Router<AppState> {
             &format!("{}/{{id}}/starter-project", Videos::PATH),
             post(super::starter::make),
         )
+        .route(
+            &format!("{}/{{id}}/sync-project", Videos::PATH),
+            post(crate::project_sync::sync_now),
+        )
 }
 
 static COLUMNS: [Column; 12] = [
@@ -328,6 +332,12 @@ struct VideoPage {
     folder: Option<folders::View>,
     /// Its Kdenlive project, with the path to copy.
     project: Option<folders::View>,
+    /// Why the last sync couldn't read the project.
+    project_problem: Option<String>,
+    /// Files the project uses from outside the file root.
+    outside_files: Vec<String>,
+    /// May press "Sync from Kdenlive" (Assets insert).
+    can_sync: bool,
 }
 
 impl Resource for Videos {
@@ -564,7 +574,8 @@ impl Resource for Videos {
                       to_char(v.release_at AT TIME ZONE $2, $3) AS "release_yours!",
                       to_char(v.finish_at AT TIME ZONE $2, $3) AS "finish_yours!",
                       (SELECT folder_path FROM videos WHERE pkid = $1) AS folder_path,
-                      (SELECT project_path FROM videos WHERE pkid = $1) AS project_path
+                      (SELECT project_path FROM videos WHERE pkid = $1) AS project_path,
+                      (SELECT project_problem FROM videos WHERE pkid = $1) AS project_problem
                  FROM planned_videos v
                  JOIN series s ON s.pkid = v.series_id
                  JOIN calendars c ON c.pkid = v.calendar_id
@@ -795,6 +806,13 @@ impl Resource for Videos {
         .await?;
         let folder = folders::view(&mut conn, v.folder_path).await?;
         let project = folders::view(&mut conn, v.project_path).await?;
+        let outside_files = sqlx::query_scalar!(
+            "SELECT path FROM project_outside_files
+              WHERE video_id = $1 AND archived_at IS NULL ORDER BY path",
+            ctx.id
+        )
+        .fetch_all(&mut *conn)
+        .await?;
         render(VideoPage {
             title: ctx.record.title,
             path: Self::PATH,
@@ -824,6 +842,9 @@ impl Resource for Videos {
             can_save_template: access.allows(Screen::Templates, Permission::Insert, scope),
             folder,
             project,
+            project_problem: v.project_problem,
+            outside_files,
+            can_sync: access.allows(Screen::Assets, Permission::Insert, scope),
         })
     }
 }

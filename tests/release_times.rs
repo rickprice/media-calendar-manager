@@ -538,6 +538,11 @@ async fn no_release_moment_is_stored_so_new_zone_rules_apply_on_the_next_read(po
                 "created_at".to_string(),
                 "timestamp with time zone".to_string()
             ),
+            // When the Kdenlive sync last failed to read the project: not a release moment.
+            (
+                "project_problem_at".to_string(),
+                "timestamp with time zone".to_string()
+            ),
             (
                 "release_local".to_string(),
                 "timestamp without time zone".to_string()
