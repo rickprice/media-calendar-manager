@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE asset_talent SET talent_id = $2 WHERE pkid = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "292239c820d8dd21f2b214acc7ac8e7a73ac3446a5597a20d2134655b6fad443"
+}

@@ -1,0 +1,77 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT l.name || ', signed ' || to_char(x.signed_at AT TIME ZONE $2, 'YYYY-MM-DD')\n                        AS \"heading!\",\n                      x.location_id::text AS \"location_id!\", x.holder, x.covers,\n                      coalesce(x.file_url, '') AS \"file_url!\",\n                      to_char(x.signed_at AT TIME ZONE $2, $3) AS \"signed_at!\",\n                      coalesce(to_char(x.expires_at AT TIME ZONE $2, $3), '') AS \"expires_at!\"\n                 FROM location_releases x JOIN locations l ON l.pkid = x.location_id\n                WHERE x.pkid = $1 AND x.archived_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "heading!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "location_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "holder",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "location_releases",
+            "name": "holder"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "covers",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "location_releases",
+            "name": "covers"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "file_url!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "signed_at!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "expires_at!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      false,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "0656ba1ab488ad0d03e96b8a778073c4578b325ae52017a5daf9eebe5fb17ef8"
+}

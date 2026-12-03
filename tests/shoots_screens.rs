@@ -399,7 +399,7 @@ async fn shoot_needs_step_along_their_workflow_and_typing_a_vendor_adds_it(pool:
 }
 
 #[sqlx::test]
-async fn a_talent_release_filed_on_the_releases_screen_lets_the_video_go_out(pool: PgPool) {
+async fn a_talent_release_filed_on_the_person_lets_the_video_go_out(pool: PgPool) {
     let w = world(&pool).await;
     let (user, mut browser) = plain_browser(&pool, "dana").await;
     let mut tx = audit_tx(&pool).await;
@@ -422,16 +422,16 @@ async fn a_talent_release_filed_on_the_releases_screen_lets_the_video_go_out(poo
     .unwrap();
     let ana = add_talent(&mut tx, "Ana").await;
     let booking = book_talent(&mut tx, shoot, ana).await;
+    grant_company_wide(&mut tx, user, &["talent"]).await;
     tx.commit().await.unwrap();
 
-    // The video page lists the release as missing, linked to the booking.
+    // The video page lists the release as missing, linked to the person.
     let page = browser.get(&format!("/videos/{}", w.video)).await;
     assert!(
-        page.body.contains(&format!("/talent-bookings/{booking}")),
+        page.body.contains(&format!("/talent/{ana}")),
         "{}",
         page.body
     );
-    assert!(page.body.contains("Ana (Guest), Shoot"));
     let page = browser.get(&format!("/talent-bookings/{booking}")).await;
     assert!(
         page.body.contains("Missing: nothing signed yet"),
@@ -439,13 +439,13 @@ async fn a_talent_release_filed_on_the_releases_screen_lets_the_video_go_out(poo
         page.body
     );
 
-    let booking_id = booking.to_string();
+    let talent_id = ana.to_string();
     let page = submit(
         &mut browser,
         "/talent-releases/new",
         "/talent-releases",
         &[
-            ("booking_id", &booking_id),
+            ("talent_id", &talent_id),
             ("covers", "All media, worldwide, forever."),
             ("file_url", "https://files.example/ana.pdf"),
             ("signed_at", "2099-05-01T12:00"),
@@ -463,7 +463,7 @@ async fn a_talent_release_filed_on_the_releases_screen_lets_the_video_go_out(poo
         "/talent-releases/new",
         "/talent-releases",
         &[
-            ("booking_id", &booking_id),
+            ("talent_id", &talent_id),
             ("covers", "All media, worldwide, forever."),
             ("file_url", "https://files.example/ana.pdf"),
             ("signed_at", "2099-05-01T12:00"),

@@ -16,7 +16,10 @@
     <p>Location: {% if sees_locations %}<a href="/locations/{{ location_id }}">{{ location }}</a>{% else %}{{ location }}{% endif %}</p>
     {% endif %}
     <p>Status: <strong>{{ status }}</strong>. Due by the video's finish, {{ due }} your time ({{ your_zone }}).</p>
-    {% if let Some(f) = filed %}
+    {% if let Some((location_id, location)) = location %}
+    <p>A location release belongs to the place and covers every video shot there until it
+        expires. {% if sees_locations %}<a href="/locations/{{ location_id }}">File or see {{ location }}'s releases</a>.{% endif %}</p>
+    {% else if let Some(f) = filed %}
     <p>Signed by {{ f.holder }} on {{ f.signed }}; expires {{ f.expires }}.
         <a href="/clearances/{{ f.pkid }}">See the signed clearance</a></p>
     {% else %}
@@ -24,7 +27,7 @@
     {% endif %}
 </article>
 
-{% if can_file && filed.is_none() %}
+{% if can_file && filed.is_none() && location.is_none() %}
 <article>
     <h2>File the signed clearance</h2>
     <form method="post" action="{{ path }}/{{ id }}/clearance" enctype="multipart/form-data">
@@ -46,7 +49,7 @@
         </label>
         <label>Signed copy: a PDF, or a photo of the paper
             <input type="file" name="file" accept="application/pdf,image/*" required>
-            <small>On a phone you can take the photo now. It is kept on the NAS{% if location.is_some() %} in the location's folder{% else %} in the calendar's paperwork folder{% endif %}, named for the video.</small>
+            <small>On a phone you can take the photo now. It is kept on the NAS in the calendar's paperwork folder, named for the video.</small>
         </label>
         <button type="submit">File the signed clearance</button>
     </form>

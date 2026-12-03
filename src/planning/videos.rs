@@ -664,10 +664,10 @@ impl Resource for Videos {
                 .await?
                 .into_iter()
                 .map(|r| ReleaseRow {
-                    link: if r.code == "talent" {
-                        format!("/talent-bookings/{}", r.need_id)
-                    } else {
-                        format!("/clearance-needs/{}", r.need_id)
+                    link: match r.code.as_str() {
+                        "talent" => format!("/talent/{}", r.need_id),
+                        "location" => format!("/locations/{}", r.need_id),
+                        _ => format!("/clearance-needs/{}", r.need_id),
                     },
                     kind: r.kind,
                     label: r.label,

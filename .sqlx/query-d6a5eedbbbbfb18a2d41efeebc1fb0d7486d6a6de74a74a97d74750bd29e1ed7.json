@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO location_releases (location_id, holder, covers, file_url, signed_at)\n         VALUES ($1, 'Pat, the owner', 'Filming inside', 'https://files.example/l.pdf',\n                 now() - interval '1 day')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d6a5eedbbbbfb18a2d41efeebc1fb0d7486d6a6de74a74a97d74750bd29e1ed7"
+}

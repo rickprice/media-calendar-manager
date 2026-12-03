@@ -1,7 +1,13 @@
-//! Signed talent releases: what each person booked on a shoot signed, so the video may show
-//! them. A release row exists only once it is signed. They sit on the Releases screen with the
-//! clearances, on the shoot's calendar, and join them in `video_releases`: while any is missing
-//! or expired, none of the video's publications can be uploaded or go live.
+//! Signed releases that belong to a person or a place. A talent release is what someone on
+//! camera signed; a location release is what a place's owner signed. Either covers every shoot
+//! and video until it expires: a video needs one in force for everyone booked on its shoots and
+//! everyone and everywhere in the footage it uses (`video_releases`), and while any is missing
+//! or expired none of its publications can be uploaded or go live.
+//!
+//! Talent releases sit with the person on the company-wide Talent screen (personal data);
+//! location releases with the place on the Locations screen. A form is filed in one step, with
+//! its signed copy uploaded from a phone (a PDF or a photo of the paper) into the person's or
+//! place's own paperwork folder on the NAS.
 
 use std::collections::HashMap;
 
@@ -12,12 +18,13 @@ use axum::{
     routing::{get, post},
     Router,
 };
-use sqlx::{PgConnection, Postgres, QueryBuilder};
+use sqlx::PgConnection;
 use tower_sessions::Session;
 use uuid::Uuid;
 
+use super::company;
 use crate::{
-    access::{Access, Calendars, Permission, Scope, Screen},
+    access::{Access, Permission, Scope, Screen},
     admin::INPUT_TIME,
     audit::{self, RequestMeta},
     auth::SignedIn,
@@ -31,39 +38,21 @@ use crate::{
     csrf,
     error::{render, AppError},
     files,
-    planning::{can_add, can_open, on, viewable},
+    planning::choice,
     signed, uploads, AppState,
 };
 
-const SCREEN: Screen = Screen::Releases;
+const NO_ROOT: &str = "No file root is set, so there is nowhere to keep the signed copy. An \
+                       admin sets it under Settings.";
+
+// ===== Talent releases =====
 
 pub struct TalentReleases;
 
-static COLUMNS: [Column; 8] = [
-    Column {
-        key: "calendar",
-        label: "Calendar",
-        sql: "c.name",
-        kind: Kind::Text,
-        shown: false,
-    },
-    Column {
-        key: "video",
-        label: "Video",
-        sql: "v.working_title",
-        kind: Kind::Text,
-        shown: true,
-    },
-    Column {
-        key: "appointment",
-        label: "Shoot",
-        sql: "a.name",
-        kind: Kind::Text,
-        shown: true,
-    },
+static TALENT_COLUMNS: [Column; 4] = [
     Column {
         key: "talent",
-        label: "Talent",
+        label: "Person",
         sql: "t.name",
         kind: Kind::Text,
         shown: true,
@@ -83,47 +72,31 @@ static COLUMNS: [Column; 8] = [
         shown: true,
     },
     Column {
-        key: "file_url",
+        key: "file_path",
         label: "Signed copy",
-        sql: "x.file_url",
-        kind: Kind::Text,
-        shown: false,
-    },
-    Column {
-        key: "part",
-        label: "Part",
-        sql: "b.part",
+        sql: "coalesce(x.file_path, x.file_url)",
         kind: Kind::Text,
         shown: false,
     },
 ];
 
-static DEF: ListDef = ListDef {
+static TALENT_DEF: ListDef = ListDef {
     code: "talent_releases",
     title: "Signed talent releases",
-    from: "talent_releases x
-           JOIN appointment_talent b ON b.pkid = x.booking_id
-           JOIN talent t ON t.pkid = b.talent_id
-           JOIN appointments a ON a.pkid = b.appointment_id
-           JOIN videos v ON v.pkid = a.video_id
-           JOIN series s ON s.pkid = v.series_id
-           JOIN calendars c ON c.pkid = x.calendar_id",
+    from: "talent_releases x JOIN talent t ON t.pkid = x.talent_id",
     id: "x.pkid",
-    live: Some(
-        "x.archived_at IS NULL AND b.archived_at IS NULL AND a.archived_at IS NULL
-         AND v.archived_at IS NULL AND s.archived_at IS NULL AND c.archived_at IS NULL",
-    ),
-    columns: &COLUMNS,
-    sort: &[("expires_at", false), ("video", false)],
+    live: Some("x.archived_at IS NULL AND t.archived_at IS NULL"),
+    columns: &TALENT_COLUMNS,
+    sort: &[("talent", false), ("signed_at", true)],
 };
 
-static FIELDS: [Field; 5] = [
+static TALENT_FIELDS: [Field; 5] = [
     Field {
-        name: "booking_id",
-        label: "Talent booked",
+        name: "talent_id",
+        label: "Person",
         kind: FieldKind::Choice,
         required: true,
-        help: "One signed release per booking: to renew one, archive the old one first.",
+        help: "Whoever signed. It covers them on every shoot and video until it expires.",
     },
     Field {
         name: "covers",
@@ -138,8 +111,7 @@ static FIELDS: [Field; 5] = [
         kind: FieldKind::Text(1000),
         required: false,
         help: "A web link, if the signed copy is somewhere else. To keep it on the NAS, \
-               upload it instead: from the booking's page when filing, or on the release's \
-               page after.",
+               upload it: from the person's page when filing, or on the release's page after.",
     },
     Field {
         name: "signed_at",
@@ -159,100 +131,43 @@ static FIELDS: [Field; 5] = [
 
 impl ListResource for TalentReleases {
     const PATH: &'static str = "/talent-releases";
-    const DEF: &'static ListDef = &DEF;
+    const DEF: &'static ListDef = &TALENT_DEF;
 
     fn can_view(access: &Access) -> bool {
-        can_open(access, SCREEN)
+        company(access, Screen::Talent, Permission::View)
     }
 
     fn can_insert(access: &Access) -> bool {
-        can_add(access, SCREEN)
-    }
-
-    fn restrict(access: &Access, qb: &mut QueryBuilder<Postgres>) {
-        viewable(access, SCREEN).restrict("x.calendar_id", qb);
+        company(access, Screen::Talent, Permission::Insert)
     }
 }
 
-/// The calendar a live booking is on (its shoot, video, series and calendar live too).
-async fn booking_scope(
-    conn: &mut PgConnection,
-    booking_id: Option<Uuid>,
-) -> Result<Option<Scope>, sqlx::Error> {
-    let Some(booking_id) = booking_id else {
-        return Ok(None);
-    };
-    let appointment = sqlx::query_scalar!(
-        "SELECT appointment_id FROM appointment_talent WHERE pkid = $1 AND archived_at IS NULL",
-        booking_id
-    )
-    .fetch_optional(&mut *conn)
-    .await?;
-    super::appointment_scope(conn, appointment).await
-}
-
-/// The live talent bookings on live shoots on `calendars`.
-async fn booking_choices(
-    conn: &mut PgConnection,
-    calendars: &Calendars,
-) -> Result<Vec<Choice>, sqlx::Error> {
-    let rows = sqlx::query!(
-        r#"SELECT b.pkid, b.calendar_id,
-                  c.name || ': ' || v.working_title || ', ' || a.name || ', ' || t.name
-                    || coalesce(' (' || b.part || ')', '') AS "label!"
-             FROM appointment_talent b
-             JOIN talent t ON t.pkid = b.talent_id
-             JOIN appointments a ON a.pkid = b.appointment_id AND a.archived_at IS NULL
-             JOIN videos v ON v.pkid = a.video_id AND v.archived_at IS NULL
-             JOIN series s ON s.pkid = v.series_id AND s.archived_at IS NULL
-             JOIN calendars c ON c.pkid = b.calendar_id AND c.archived_at IS NULL
-            WHERE b.archived_at IS NULL
-            ORDER BY lower(c.name), a.starts_at, lower(t.name)"#
+/// The live people on the talent list.
+async fn talent_choices(conn: &mut PgConnection) -> Result<Vec<Choice>, sqlx::Error> {
+    Ok(sqlx::query!(
+        "SELECT pkid, name FROM talent WHERE archived_at IS NULL ORDER BY lower(name), created_at"
     )
     .fetch_all(conn)
-    .await?;
-    Ok(on(
-        calendars,
-        rows.into_iter()
-            .map(|r| (r.pkid, r.calendar_id, r.label))
-            .collect(),
-    ))
+    .await?
+    .into_iter()
+    .map(|t| choice(t.pkid, t.name))
+    .collect())
 }
 
 impl Resource for TalentReleases {
     const NOUN: &'static str = "signed talent release";
-    const FIELDS: &'static [Field] = &FIELDS;
-    const ARCHIVE: Option<&'static str> = Some("Archive (to renew or replace it)");
+    const FIELDS: &'static [Field] = &TALENT_FIELDS;
+    const ARCHIVE: Option<&'static str> = Some("Archive (replaced, or filed by mistake)");
 
     fn need(permission: Permission, scope: Scope) -> Need {
-        Need::Screen(SCREEN, permission, scope)
-    }
-
-    async fn scope(conn: &mut PgConnection, id: Uuid) -> Result<Option<Scope>, sqlx::Error> {
-        let booking = sqlx::query_scalar!(
-            "SELECT booking_id FROM talent_releases WHERE pkid = $1 AND archived_at IS NULL",
-            id
-        )
-        .fetch_optional(&mut *conn)
-        .await?;
-        booking_scope(conn, booking).await
-    }
-
-    async fn insert_scope(
-        conn: &mut PgConnection,
-        input: &Input,
-    ) -> Result<Option<Scope>, sqlx::Error> {
-        booking_scope(conn, input.id("booking_id")).await
+        Need::Screen(Screen::Talent, permission, scope)
     }
 
     async fn choices(
         conn: &mut PgConnection,
-        access: &Access,
+        _access: &Access,
     ) -> Result<HashMap<&'static str, Vec<Choice>>, sqlx::Error> {
-        Ok(HashMap::from([(
-            "booking_id",
-            booking_choices(conn, &viewable(access, SCREEN)).await?,
-        )]))
+        Ok(HashMap::from([("talent_id", talent_choices(conn).await?)]))
     }
 
     async fn load(
@@ -261,14 +176,13 @@ impl Resource for TalentReleases {
         zone: &str,
     ) -> Result<Option<Record>, sqlx::Error> {
         let row = sqlx::query!(
-            r#"SELECT t.name || ', ' || a.name AS "heading!", x.booking_id::text AS "booking_id!",
-                      x.covers, coalesce(x.file_url, '') AS "file_url!",
+            r#"SELECT t.name || ', signed ' || to_char(x.signed_at AT TIME ZONE $2, 'YYYY-MM-DD')
+                        AS "heading!",
+                      x.talent_id::text AS "talent_id!", x.covers,
+                      coalesce(x.file_url, '') AS "file_url!",
                       to_char(x.signed_at AT TIME ZONE $2, $3) AS "signed_at!",
                       coalesce(to_char(x.expires_at AT TIME ZONE $2, $3), '') AS "expires_at!"
-                 FROM talent_releases x
-                 JOIN appointment_talent b ON b.pkid = x.booking_id
-                 JOIN talent t ON t.pkid = b.talent_id
-                 JOIN appointments a ON a.pkid = b.appointment_id
+                 FROM talent_releases x JOIN talent t ON t.pkid = x.talent_id
                 WHERE x.pkid = $1 AND x.archived_at IS NULL"#,
             id,
             zone,
@@ -279,7 +193,7 @@ impl Resource for TalentReleases {
         Ok(row.map(|r| Record {
             title: r.heading,
             values: HashMap::from([
-                ("booking_id".into(), r.booking_id),
+                ("talent_id".into(), r.talent_id),
                 ("covers".into(), r.covers),
                 ("file_url".into(), r.file_url),
                 ("signed_at".into(), r.signed_at),
@@ -289,29 +203,16 @@ impl Resource for TalentReleases {
     }
 
     async fn insert(conn: &mut PgConnection, input: &Input) -> Result<Uuid, sqlx::Error> {
-        sqlx::query_scalar!(
-            "INSERT INTO talent_releases (calendar_id, booking_id, covers, file_url, signed_at,
-                                          expires_at)
-             SELECT b.calendar_id, b.pkid, $2, $3, $4, $5 FROM appointment_talent b WHERE b.pkid = $1
-             RETURNING pkid",
-            input.id("booking_id"),
-            input.text("covers"),
-            input.opt_text("file_url"),
-            input.time("signed_at"),
-            input.time("expires_at"),
-        )
-        .fetch_one(conn)
-        .await
+        insert_talent_release(conn, input, None).await
     }
 
-    /// The calendar never changes here, so the database refuses a booking on another calendar.
     async fn update(conn: &mut PgConnection, id: Uuid, input: &Input) -> Result<(), sqlx::Error> {
         sqlx::query!(
             "UPDATE talent_releases
-                SET booking_id = $2, covers = $3, file_url = $4, signed_at = $5, expires_at = $6
+                SET talent_id = $2, covers = $3, file_url = $4, signed_at = $5, expires_at = $6
               WHERE pkid = $1 AND archived_at IS NULL",
             id,
-            input.id("booking_id"),
+            input.id("talent_id"),
             input.text("covers"),
             input.opt_text("file_url"),
             input.time("signed_at"),
@@ -334,17 +235,11 @@ impl Resource for TalentReleases {
 
     fn explain(constraint: &str) -> Option<&'static str> {
         Some(match constraint {
-            "talent_releases_one_per_booking" => {
-                "That booking already has a signed release. Archive it first to file a renewal."
-            }
             "talent_releases_expiry_after_signing" => "A release expires after it is signed.",
-            "talent_releases_booking_on_calendar" => {
-                "A release can only move to a booking on its own calendar."
-            }
             "talent_releases_file_url_ok" => "Give a link or path to the signed copy.",
             "talent_releases_has_copy" => {
-                "A signed release needs its signed copy: upload it from the booking's page \
-                 (File the signed release), or give a link."
+                "A signed release needs its signed copy: upload it from the person's page \
+                 (File a signed release), or give a link."
             }
             _ => return None,
         })
@@ -353,11 +248,8 @@ impl Resource for TalentReleases {
     async fn page(ctx: PageContext<'_>) -> Result<Response, AppError> {
         let mut conn = ctx.pool.acquire().await?;
         let r = sqlx::query!(
-            "SELECT x.file_path, x.file_url, b.pkid AS booking_id, t.pkid AS talent_id,
-                    t.name AS talent
-               FROM talent_releases x
-               JOIN appointment_talent b ON b.pkid = x.booking_id
-               JOIN talent t ON t.pkid = b.talent_id
+            "SELECT x.file_path, x.file_url, t.pkid AS talent_id, t.name AS talent
+               FROM talent_releases x JOIN talent t ON t.pkid = x.talent_id
               WHERE x.pkid = $1",
             ctx.id
         )
@@ -368,160 +260,571 @@ impl Resource for TalentReleases {
         render(ReleasePage {
             title: ctx.record.title,
             path: Self::PATH,
+            list_title: "Signed talent releases",
             id: ctx.id,
             has_diagram: ctx.form.has_diagram(),
             form: ctx.form,
             notice: ctx.notice,
             csrf_token: ctx.csrf_token.to_string(),
-            booking_id: r.booking_id,
-            talent_id: r.talent_id,
-            talent: r.talent,
-            sees_talent: super::company(access, Screen::Talent, Permission::View),
+            holder_link: format!("/talent/{}", r.talent_id),
+            holder: r.talent,
             copy,
-            can_upload: access.allows(SCREEN, Permission::Modify, ctx.scope),
-            can_archive: access.allows(SCREEN, Permission::Delete, ctx.scope),
+            can_upload: company(access, Screen::Talent, Permission::Modify),
+            can_archive: company(access, Screen::Talent, Permission::Delete),
         })
     }
 
-    async fn text(
-        conn: &mut PgConnection,
-        id: Uuid,
-        field: &str,
-    ) -> Result<Option<String>, sqlx::Error> {
-        if field != "covers" {
-            return Ok(None);
-        }
-        sqlx::query_scalar!(
-            "SELECT covers FROM talent_releases WHERE pkid = $1 AND archived_at IS NULL FOR UPDATE",
-            id
-        )
-        .fetch_optional(conn)
-        .await
+    crate::crud::macros::markdown_fields!("talent_releases", "covers");
+}
+
+async fn insert_talent_release(
+    conn: &mut PgConnection,
+    input: &Input,
+    file_path: Option<&str>,
+) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar!(
+        "INSERT INTO talent_releases (talent_id, covers, file_url, signed_at, expires_at, file_path)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING pkid",
+        input.id("talent_id"),
+        input.text("covers"),
+        input.opt_text("file_url"),
+        input.time("signed_at"),
+        input.time("expires_at"),
+        file_path,
+    )
+    .fetch_one(conn)
+    .await
+}
+
+// ===== Location releases =====
+
+pub struct LocationReleases;
+
+static LOCATION_COLUMNS: [Column; 5] = [
+    Column {
+        key: "location",
+        label: "Location",
+        sql: "l.name",
+        kind: Kind::Text,
+        shown: true,
+    },
+    Column {
+        key: "holder",
+        label: "Signed by",
+        sql: "x.holder",
+        kind: Kind::Text,
+        shown: true,
+    },
+    Column {
+        key: "signed_at",
+        label: "Signed",
+        sql: "x.signed_at",
+        kind: Kind::Time,
+        shown: true,
+    },
+    Column {
+        key: "expires_at",
+        label: "Expires",
+        sql: "x.expires_at",
+        kind: Kind::Time,
+        shown: true,
+    },
+    Column {
+        key: "file_path",
+        label: "Signed copy",
+        sql: "coalesce(x.file_path, x.file_url)",
+        kind: Kind::Text,
+        shown: false,
+    },
+];
+
+static LOCATION_DEF: ListDef = ListDef {
+    code: "location_releases",
+    title: "Signed location releases",
+    from: "location_releases x JOIN locations l ON l.pkid = x.location_id",
+    id: "x.pkid",
+    live: Some("x.archived_at IS NULL AND l.archived_at IS NULL"),
+    columns: &LOCATION_COLUMNS,
+    sort: &[("location", false), ("signed_at", true)],
+};
+
+static LOCATION_FIELDS: [Field; 6] = [
+    Field {
+        name: "location_id",
+        label: "Location",
+        kind: FieldKind::Choice,
+        required: true,
+        help: "It covers every shoot and video there until it expires.",
+    },
+    Field {
+        name: "holder",
+        label: "Signed by",
+        kind: FieldKind::Text(200),
+        required: true,
+        help: "The owner or manager who granted it.",
+    },
+    Field {
+        name: "covers",
+        label: "What it covers",
+        kind: FieldKind::Markdown,
+        required: true,
+        help: "Markdown: where, what may be shown, for how long.",
+    },
+    Field {
+        name: "file_url",
+        label: "Link to the signed copy (optional)",
+        kind: FieldKind::Text(1000),
+        required: false,
+        help: "A web link, if the signed copy is somewhere else. To keep it on the NAS, \
+               upload it: from the location's page when filing, or on the release's page after.",
+    },
+    Field {
+        name: "signed_at",
+        label: "Signed",
+        kind: FieldKind::Time,
+        required: true,
+        help: "",
+    },
+    Field {
+        name: "expires_at",
+        label: "Expires (optional)",
+        kind: FieldKind::Time,
+        required: false,
+        help: "Empty: never.",
+    },
+];
+
+impl ListResource for LocationReleases {
+    const PATH: &'static str = "/location-releases";
+    const DEF: &'static ListDef = &LOCATION_DEF;
+
+    fn can_view(access: &Access) -> bool {
+        company(access, Screen::Locations, Permission::View)
     }
 
-    async fn set_text(
-        conn: &mut PgConnection,
-        id: Uuid,
-        field: &str,
-        text: &str,
-    ) -> Result<(), sqlx::Error> {
-        if field == "covers" {
-            sqlx::query!(
-                "UPDATE talent_releases SET covers = $2 WHERE pkid = $1",
-                id,
-                text
-            )
-            .execute(conn)
-            .await?;
-        }
-        Ok(())
+    fn can_insert(access: &Access) -> bool {
+        company(access, Screen::Locations, Permission::Insert)
     }
 }
 
+impl Resource for LocationReleases {
+    const NOUN: &'static str = "signed location release";
+    const FIELDS: &'static [Field] = &LOCATION_FIELDS;
+    const ARCHIVE: Option<&'static str> = Some("Archive (replaced, or filed by mistake)");
+
+    fn need(permission: Permission, scope: Scope) -> Need {
+        Need::Screen(Screen::Locations, permission, scope)
+    }
+
+    async fn choices(
+        conn: &mut PgConnection,
+        _access: &Access,
+    ) -> Result<HashMap<&'static str, Vec<Choice>>, sqlx::Error> {
+        Ok(HashMap::from([(
+            "location_id",
+            company::location_choices(conn).await?,
+        )]))
+    }
+
+    async fn load(
+        conn: &mut PgConnection,
+        id: Uuid,
+        zone: &str,
+    ) -> Result<Option<Record>, sqlx::Error> {
+        let row = sqlx::query!(
+            r#"SELECT l.name || ', signed ' || to_char(x.signed_at AT TIME ZONE $2, 'YYYY-MM-DD')
+                        AS "heading!",
+                      x.location_id::text AS "location_id!", x.holder, x.covers,
+                      coalesce(x.file_url, '') AS "file_url!",
+                      to_char(x.signed_at AT TIME ZONE $2, $3) AS "signed_at!",
+                      coalesce(to_char(x.expires_at AT TIME ZONE $2, $3), '') AS "expires_at!"
+                 FROM location_releases x JOIN locations l ON l.pkid = x.location_id
+                WHERE x.pkid = $1 AND x.archived_at IS NULL"#,
+            id,
+            zone,
+            INPUT_TIME
+        )
+        .fetch_optional(conn)
+        .await?;
+        Ok(row.map(|r| Record {
+            title: r.heading,
+            values: HashMap::from([
+                ("location_id".into(), r.location_id),
+                ("holder".into(), r.holder),
+                ("covers".into(), r.covers),
+                ("file_url".into(), r.file_url),
+                ("signed_at".into(), r.signed_at),
+                ("expires_at".into(), r.expires_at),
+            ]),
+        }))
+    }
+
+    async fn insert(conn: &mut PgConnection, input: &Input) -> Result<Uuid, sqlx::Error> {
+        insert_location_release(conn, input, None).await
+    }
+
+    async fn update(conn: &mut PgConnection, id: Uuid, input: &Input) -> Result<(), sqlx::Error> {
+        sqlx::query!(
+            "UPDATE location_releases
+                SET location_id = $2, holder = $3, covers = $4, file_url = $5, signed_at = $6,
+                    expires_at = $7
+              WHERE pkid = $1 AND archived_at IS NULL",
+            id,
+            input.id("location_id"),
+            input.text("holder"),
+            input.text("covers"),
+            input.opt_text("file_url"),
+            input.time("signed_at"),
+            input.time("expires_at"),
+        )
+        .execute(conn)
+        .await?;
+        Ok(())
+    }
+
+    async fn archive(conn: &mut PgConnection, id: Uuid) -> Result<bool, sqlx::Error> {
+        let done = sqlx::query!(
+            "UPDATE location_releases SET archived_at = now() WHERE pkid = $1 AND archived_at IS NULL",
+            id
+        )
+        .execute(conn)
+        .await?;
+        Ok(done.rows_affected() == 1)
+    }
+
+    fn explain(constraint: &str) -> Option<&'static str> {
+        Some(match constraint {
+            "location_releases_expiry_after_signing" => "A release expires after it is signed.",
+            "location_releases_file_url_ok" => "Give a link or path to the signed copy.",
+            "location_releases_has_copy" => {
+                "A signed release needs its signed copy: upload it from the location's page \
+                 (File a signed release), or give a link."
+            }
+            _ => return None,
+        })
+    }
+
+    async fn page(ctx: PageContext<'_>) -> Result<Response, AppError> {
+        let mut conn = ctx.pool.acquire().await?;
+        let r = sqlx::query!(
+            "SELECT x.file_path, x.file_url, l.pkid AS location_id, l.name AS location
+               FROM location_releases x JOIN locations l ON l.pkid = x.location_id
+              WHERE x.pkid = $1",
+            ctx.id
+        )
+        .fetch_one(&mut *conn)
+        .await?;
+        let copy = signed::copy_view(&mut conn, r.file_path, r.file_url).await?;
+        let access = &ctx.signed_in.access;
+        render(ReleasePage {
+            title: ctx.record.title,
+            path: Self::PATH,
+            list_title: "Signed location releases",
+            id: ctx.id,
+            has_diagram: ctx.form.has_diagram(),
+            form: ctx.form,
+            notice: ctx.notice,
+            csrf_token: ctx.csrf_token.to_string(),
+            holder_link: format!("/locations/{}", r.location_id),
+            holder: r.location,
+            copy,
+            can_upload: company(access, Screen::Locations, Permission::Modify),
+            can_archive: company(access, Screen::Locations, Permission::Delete),
+        })
+    }
+
+    crate::crud::macros::markdown_fields!("location_releases", "covers");
+}
+
+async fn insert_location_release(
+    conn: &mut PgConnection,
+    input: &Input,
+    file_path: Option<&str>,
+) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar!(
+        "INSERT INTO location_releases (location_id, holder, covers, file_url, signed_at,
+                                        expires_at, file_path)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING pkid",
+        input.id("location_id"),
+        input.text("holder"),
+        input.text("covers"),
+        input.opt_text("file_url"),
+        input.time("signed_at"),
+        input.time("expires_at"),
+        file_path,
+    )
+    .fetch_one(conn)
+    .await
+}
+
 #[derive(Template)]
-#[template(path = "shoots/talent_release.html")]
+#[template(path = "shoots/release.html")]
 struct ReleasePage {
     title: String,
     path: &'static str,
+    list_title: &'static str,
     id: Uuid,
     form: FormView,
     has_diagram: bool,
     notice: Option<&'static str>,
     csrf_token: String,
-    booking_id: Uuid,
-    talent_id: Uuid,
-    talent: String,
-    /// Whether the person may open the talent list (contact details are personal data).
-    sees_talent: bool,
+    /// The person's or the place's page, and its name.
+    holder_link: String,
+    holder: String,
     copy: signed::CopyView,
     can_upload: bool,
     can_archive: bool,
 }
 
+// ===== Filing and the signed copy =====
+
 pub fn routes() -> Router<AppState> {
+    let upload = || DefaultBodyLimit::disable();
     Router::new()
+        .route("/talent-releases/{id}/file", get(open_talent_copy))
+        .route("/location-releases/{id}/file", get(open_location_copy))
         .route(
-            &format!("{}/{{id}}/file", TalentReleases::PATH),
-            get(open_copy),
+            "/talent-releases/{id}/upload",
+            post(replace_talent_copy).layer(upload()),
         )
         .route(
-            &format!("{}/{{id}}/upload", TalentReleases::PATH),
-            post(replace_copy).layer(DefaultBodyLimit::disable()),
+            "/location-releases/{id}/upload",
+            post(replace_location_copy).layer(upload()),
+        )
+        .route(
+            "/talent/{id}/release",
+            post(file_for_person).layer(upload()),
         )
         .route(
             "/talent-bookings/{id}/release",
-            post(file_release).layer(DefaultBodyLimit::disable()),
+            post(file_for_booking).layer(upload()),
+        )
+        .route(
+            "/locations/{id}/release",
+            post(file_for_location).layer(upload()),
         )
 }
 
-/// Sends a release's signed copy from the NAS, to anyone who may see the release.
-async fn open_copy(
+async fn open_talent_copy(
     State(state): State<AppState>,
     signed_in: SignedIn,
     Path(id): Path<Uuid>,
     request: Request,
 ) -> Result<Response, AppError> {
-    let scope = crud::stored_scope::<TalentReleases>(&state.pool, id).await?;
-    if !signed_in.access.allows(SCREEN, Permission::View, scope) {
+    if !company(&signed_in.access, Screen::Talent, Permission::View) {
         return Err(AppError::Forbidden);
     }
     let mut conn = state.pool.acquire().await?;
-    let path = sqlx::query_scalar!("SELECT file_path FROM talent_releases WHERE pkid = $1", id)
-        .fetch_one(&mut *conn)
-        .await?
-        .ok_or(AppError::NotFound)?;
+    let path = sqlx::query_scalar!(
+        "SELECT file_path FROM talent_releases WHERE pkid = $1 AND archived_at IS NULL",
+        id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .flatten()
+    .ok_or(AppError::NotFound)?;
     files::send(&mut conn, &path, request).await
 }
 
-/// Where a booking's signed copy goes: the person's folder (suggested now if they have none)
-/// and a name from the shoot, such as `2026-12-03_sermon-studio-a_release`.
-struct Placement {
-    talent_id: Uuid,
-    folder: String,
-    name: String,
-}
-
-async fn placement(conn: &mut PgConnection, booking_id: Uuid) -> Result<Placement, sqlx::Error> {
-    let r = sqlx::query!(
-        r#"SELECT t.pkid AS talent_id,
-                  coalesce(t.folder_path, talent_folder(t.pkid)) AS "folder!",
-                  coalesce(substring(a.folder_path FROM '[^/]+$'),
-                           to_char(a.starts_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') || '_'
-                             || folder_slug(a.name)) || '_release' AS "name!"
-             FROM appointment_talent b
-             JOIN talent t ON t.pkid = b.talent_id
-             JOIN appointments a ON a.pkid = b.appointment_id
-            WHERE b.pkid = $1"#,
-        booking_id
+async fn open_location_copy(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    Path(id): Path<Uuid>,
+    request: Request,
+) -> Result<Response, AppError> {
+    if !company(&signed_in.access, Screen::Locations, Permission::View) {
+        return Err(AppError::Forbidden);
+    }
+    let mut conn = state.pool.acquire().await?;
+    let path = sqlx::query_scalar!(
+        "SELECT file_path FROM location_releases WHERE pkid = $1 AND archived_at IS NULL",
+        id
     )
-    .fetch_one(conn)
-    .await?;
-    Ok(Placement {
-        talent_id: r.talent_id,
-        folder: r.folder,
-        name: r.name,
-    })
+    .fetch_optional(&mut *conn)
+    .await?
+    .flatten()
+    .ok_or(AppError::NotFound)?;
+    files::send(&mut conn, &path, request).await
 }
 
-/// Saves the person's folder when it was only suggested, in the same transaction as the file.
-async fn keep_folder(
-    conn: &mut PgConnection,
-    talent_id: Uuid,
-    folder: &str,
-) -> Result<(), sqlx::Error> {
-    sqlx::query!(
-        "UPDATE talent SET folder_path = $2 WHERE pkid = $1 AND folder_path IS NULL",
-        talent_id,
-        folder
+/// The person's paperwork folder (named now if they have none), or None when they are gone.
+async fn talent_folder(conn: &mut PgConnection, id: Uuid) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT coalesce(folder_path, talent_folder(pkid)) AS "folder!"
+             FROM talent WHERE pkid = $1 AND archived_at IS NULL"#,
+        id
     )
-    .execute(conn)
-    .await?;
-    Ok(())
+    .fetch_optional(conn)
+    .await
 }
 
-/// Files a signed release for a booking in one step, with its signed copy uploaded from the
-/// phone or browser (a PDF, or a photo of the paper). Needs Insert on Releases there.
-async fn file_release(
+async fn location_folder(conn: &mut PgConnection, id: Uuid) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT coalesce(folder_path, location_folder(pkid)) AS "folder!"
+             FROM locations WHERE pkid = $1 AND archived_at IS NULL"#,
+        id
+    )
+    .fetch_optional(conn)
+    .await
+}
+
+/// Which kind of form a filing is for.
+#[derive(Clone, Copy)]
+enum Holder {
+    Talent(Uuid),
+    Location(Uuid),
+}
+
+/// Files a signed release with its uploaded copy, then shows it. `back` draws the page the
+/// form was on again with a message. Needs Insert on the Talent or Locations screen.
+async fn file(
+    state: &AppState,
+    signed_in: &SignedIn,
+    session: &Session,
+    meta: &RequestMeta,
+    holder: Holder,
+    form: Multipart,
+    back: impl AsyncFnOnce(String) -> Result<Response, AppError>,
+) -> Result<Response, AppError> {
+    let screen = match holder {
+        Holder::Talent(_) => Screen::Talent,
+        Holder::Location(_) => Screen::Locations,
+    };
+    if !company(&signed_in.access, screen, Permission::Insert) {
+        return Err(AppError::Forbidden);
+    }
+    let mut conn = state.pool.acquire().await?;
+    let Some(root) = files::root(&mut conn).await? else {
+        return back(NO_ROOT.into()).await;
+    };
+    let folder = match holder {
+        Holder::Talent(id) => talent_folder(&mut conn, id).await?,
+        Holder::Location(id) => location_folder(&mut conn, id).await?,
+    }
+    .ok_or(AppError::NotFound)?;
+    drop(conn);
+    let stem = signed::stem_for_today("release");
+    let (path, mut raw) = match signed::take(form, session, &root.path, &folder, &stem).await? {
+        Ok(got) => got,
+        Err(message) => return back(message).await,
+    };
+    let mut conn = state.pool.acquire().await?;
+    let (fields, choices): (&'static [Field], _) = match holder {
+        Holder::Talent(id) => {
+            raw.insert("talent_id".into(), id.to_string());
+            (
+                &TALENT_FIELDS[..],
+                TalentReleases::choices(&mut conn, &signed_in.access).await?,
+            )
+        }
+        Holder::Location(id) => {
+            raw.insert("location_id".into(), id.to_string());
+            (
+                &LOCATION_FIELDS[..],
+                LocationReleases::choices(&mut conn, &signed_in.access).await?,
+            )
+        }
+    };
+    let read = form::read(&mut conn, &signed_in.user.time_zone, fields, &raw, &choices).await?;
+    drop(conn);
+    let input = match read {
+        Ok(input) => input,
+        Err(errors) => {
+            uploads::discard_new(&root.path, &path).await;
+            let mut wrong: Vec<&str> = errors.keys().copied().collect();
+            wrong.sort_unstable();
+            return back(format!(
+                "Nothing was filed. Check {}: what it covers and when it was signed are \
+                 needed{}.",
+                wrong.join(", "),
+                match holder {
+                    Holder::Location(_) => ", and who signed",
+                    Holder::Talent(_) => "",
+                }
+            ))
+            .await;
+        }
+    };
+    let saved = async {
+        let mut tx = audit::begin(&state.pool, Some(signed_in.user.pkid), meta).await?;
+        let id = match holder {
+            Holder::Talent(talent) => {
+                sqlx::query!(
+                    "UPDATE talent SET folder_path = $2 WHERE pkid = $1 AND folder_path IS NULL",
+                    talent,
+                    folder
+                )
+                .execute(&mut *tx)
+                .await?;
+                insert_talent_release(&mut tx, &input, Some(&path)).await?
+            }
+            Holder::Location(location) => {
+                sqlx::query!(
+                    "UPDATE locations SET folder_path = $2 WHERE pkid = $1 AND folder_path IS NULL",
+                    location,
+                    folder
+                )
+                .execute(&mut *tx)
+                .await?;
+                insert_location_release(&mut tx, &input, Some(&path)).await?
+            }
+        };
+        tx.commit().await?;
+        Ok::<_, sqlx::Error>(id)
+    }
+    .await;
+    let (list, explain): (&str, fn(&str) -> Option<&'static str>) = match holder {
+        Holder::Talent(_) => (TalentReleases::PATH, TalentReleases::explain),
+        Holder::Location(_) => (LocationReleases::PATH, LocationReleases::explain),
+    };
+    match saved {
+        Ok(id) => Ok(Redirect::to(&format!("{list}/{id}?notice=uploaded")).into_response()),
+        Err(err) => {
+            uploads::discard_new(&root.path, &path).await;
+            match write::refusal_message(&err, explain) {
+                Some(message) => back(message).await,
+                None => Err(err.into()),
+            }
+        }
+    }
+}
+
+async fn file_for_person(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    session: Session,
+    meta: RequestMeta,
+    Path(id): Path<Uuid>,
+    form: Multipart,
+) -> Result<Response, AppError> {
+    let back = async |message: String| {
+        let token = csrf::token(&session).await?;
+        crud::record_page::<company::Talent>(
+            &state.pool,
+            &signed_in,
+            &token,
+            id,
+            None,
+            Some(message),
+        )
+        .await
+    };
+    file(
+        &state,
+        &signed_in,
+        &session,
+        &meta,
+        Holder::Talent(id),
+        form,
+        back,
+    )
+    .await
+}
+
+/// From a booking on a shoot: the release is the booked person's.
+async fn file_for_booking(
     State(state): State<AppState>,
     signed_in: SignedIn,
     session: Session,
@@ -531,10 +834,19 @@ async fn file_release(
 ) -> Result<Response, AppError> {
     use super::bookings::TalentBookings;
     let scope = crud::stored_scope::<TalentBookings>(&state.pool, booking_id).await?;
-    if !signed_in.access.allows(SCREEN, Permission::Insert, scope) {
+    if !signed_in
+        .access
+        .allows(Screen::Appointments, Permission::View, scope)
+    {
         return Err(AppError::Forbidden);
     }
-    let refuse = |message: String| async {
+    let talent = sqlx::query_scalar!(
+        "SELECT talent_id FROM appointment_talent WHERE pkid = $1",
+        booking_id
+    )
+    .fetch_one(&state.pool)
+    .await?;
+    let back = async |message: String| {
         let token = csrf::token(&session).await?;
         crud::record_page::<TalentBookings>(
             &state.pool,
@@ -546,89 +858,19 @@ async fn file_release(
         )
         .await
     };
-    let mut conn = state.pool.acquire().await?;
-    let Some(root) = files::root(&mut conn).await? else {
-        return refuse(
-            "No file root is set, so there is nowhere to keep the signed copy. An admin sets \
-             it under Settings."
-                .into(),
-        )
-        .await;
-    };
-    let received =
-        match uploads::receive(form, &session, &root.path, signed::pdf_or_picture).await? {
-            Ok(received) => received,
-            Err(message) => return refuse(message).await,
-        };
-    let mut raw = received.fields.clone();
-    raw.insert("booking_id".into(), booking_id.to_string());
-    let choices = TalentReleases::choices(&mut conn, &signed_in.access).await?;
-    let input = match form::read(
-        &mut conn,
-        &signed_in.user.time_zone,
-        &FIELDS,
-        &raw,
-        &choices,
+    file(
+        &state,
+        &signed_in,
+        &session,
+        &meta,
+        Holder::Talent(talent),
+        form,
+        back,
     )
-    .await?
-    {
-        Ok(input) => input,
-        Err(errors) => {
-            let mut wrong: Vec<&str> = errors.keys().copied().collect();
-            wrong.sort_unstable();
-            return refuse(format!(
-                "Nothing was filed. Check {}: what it covers and when it was signed are needed.",
-                wrong.join(", ")
-            ))
-            .await;
-        }
-    };
-    let place = placement(&mut conn, booking_id).await?;
-    drop(conn);
-    let name = format!("{}{}", place.name, received.extension());
-    let path = match received.place(&root.path, &place.folder, &name).await? {
-        Ok(path) => path,
-        Err(message) => return refuse(message).await,
-    };
-    let saved = async {
-        let mut tx = audit::begin(&state.pool, Some(signed_in.user.pkid), &meta).await?;
-        keep_folder(&mut tx, place.talent_id, &place.folder).await?;
-        let id = sqlx::query_scalar!(
-            "INSERT INTO talent_releases (calendar_id, booking_id, covers, file_url, signed_at,
-                                          expires_at, file_path)
-             SELECT b.calendar_id, b.pkid, $2, $3, $4, $5, $6
-               FROM appointment_talent b WHERE b.pkid = $1 AND b.archived_at IS NULL
-             RETURNING pkid",
-            booking_id,
-            input.text("covers"),
-            input.opt_text("file_url"),
-            input.time("signed_at"),
-            input.time("expires_at"),
-            path,
-        )
-        .fetch_one(&mut *tx)
-        .await?;
-        tx.commit().await?;
-        Ok::<_, sqlx::Error>(id)
-    }
-    .await;
-    match saved {
-        Ok(id) => Ok(
-            Redirect::to(&format!("{}/{id}?notice=uploaded", TalentReleases::PATH)).into_response(),
-        ),
-        Err(err) => {
-            uploads::discard_new(&root.path, &path).await;
-            match write::refusal_message(&err, TalentReleases::explain) {
-                Some(message) => refuse(message).await,
-                None => Err(err.into()),
-            }
-        }
-    }
+    .await
 }
 
-/// Uploads a new signed copy for a filed release (a better scan, or the paper one at last).
-/// The old file stays on the NAS. Needs Modify on Releases there.
-async fn replace_copy(
+async fn file_for_location(
     State(state): State<AppState>,
     signed_in: SignedIn,
     session: Session,
@@ -636,11 +878,139 @@ async fn replace_copy(
     Path(id): Path<Uuid>,
     form: Multipart,
 ) -> Result<Response, AppError> {
-    let scope = crud::stored_scope::<TalentReleases>(&state.pool, id).await?;
-    if !signed_in.access.allows(SCREEN, Permission::Modify, scope) {
+    let back = async |message: String| {
+        let token = csrf::token(&session).await?;
+        crud::record_page::<company::Locations>(
+            &state.pool,
+            &signed_in,
+            &token,
+            id,
+            None,
+            Some(message),
+        )
+        .await
+    };
+    file(
+        &state,
+        &signed_in,
+        &session,
+        &meta,
+        Holder::Location(id),
+        form,
+        back,
+    )
+    .await
+}
+
+/// Uploads a new signed copy for a filed release (a better scan, or the paper one at last).
+/// The old file stays on the NAS. Needs Modify on the Talent or Locations screen.
+#[allow(clippy::too_many_arguments)]
+async fn replace_copy(
+    state: &AppState,
+    signed_in: &SignedIn,
+    session: &Session,
+    meta: &RequestMeta,
+    holder: Holder,
+    release: Uuid,
+    form: Multipart,
+    back: impl AsyncFnOnce(String) -> Result<Response, AppError>,
+) -> Result<Response, AppError> {
+    let screen = match holder {
+        Holder::Talent(_) => Screen::Talent,
+        Holder::Location(_) => Screen::Locations,
+    };
+    if !company(&signed_in.access, screen, Permission::Modify) {
         return Err(AppError::Forbidden);
     }
-    let refuse = |message: String| async {
+    let mut conn = state.pool.acquire().await?;
+    let Some(root) = files::root(&mut conn).await? else {
+        return back(NO_ROOT.into()).await;
+    };
+    let folder = match holder {
+        Holder::Talent(id) => talent_folder(&mut conn, id).await?,
+        Holder::Location(id) => location_folder(&mut conn, id).await?,
+    }
+    .ok_or(AppError::NotFound)?;
+    drop(conn);
+    let stem = signed::stem_for_today("release");
+    let path = match signed::take(form, session, &root.path, &folder, &stem).await? {
+        Ok((path, _)) => path,
+        Err(message) => return back(message).await,
+    };
+    let saved = async {
+        let mut tx = audit::begin(&state.pool, Some(signed_in.user.pkid), meta).await?;
+        let done = match holder {
+            Holder::Talent(talent) => {
+                sqlx::query!(
+                    "UPDATE talent SET folder_path = $2 WHERE pkid = $1 AND folder_path IS NULL",
+                    talent,
+                    folder
+                )
+                .execute(&mut *tx)
+                .await?;
+                sqlx::query!(
+                    "UPDATE talent_releases SET file_path = $2 WHERE pkid = $1 AND archived_at IS NULL",
+                    release,
+                    path
+                )
+                .execute(&mut *tx)
+                .await?
+            }
+            Holder::Location(location) => {
+                sqlx::query!(
+                    "UPDATE locations SET folder_path = $2 WHERE pkid = $1 AND folder_path IS NULL",
+                    location,
+                    folder
+                )
+                .execute(&mut *tx)
+                .await?;
+                sqlx::query!(
+                    "UPDATE location_releases SET file_path = $2
+                      WHERE pkid = $1 AND archived_at IS NULL",
+                    release,
+                    path
+                )
+                .execute(&mut *tx)
+                .await?
+            }
+        };
+        tx.commit().await?;
+        Ok::<_, sqlx::Error>(done.rows_affected() == 1)
+    }
+    .await;
+    let list = match holder {
+        Holder::Talent(_) => TalentReleases::PATH,
+        Holder::Location(_) => LocationReleases::PATH,
+    };
+    match saved {
+        Ok(true) => Ok(Redirect::to(&format!("{list}/{release}?notice=uploaded")).into_response()),
+        Ok(false) => {
+            uploads::discard_new(&root.path, &path).await;
+            Err(AppError::NotFound)
+        }
+        Err(err) => {
+            uploads::discard_new(&root.path, &path).await;
+            Err(err.into())
+        }
+    }
+}
+
+async fn replace_talent_copy(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    session: Session,
+    meta: RequestMeta,
+    Path(id): Path<Uuid>,
+    form: Multipart,
+) -> Result<Response, AppError> {
+    let talent = sqlx::query_scalar!(
+        "SELECT talent_id FROM talent_releases WHERE pkid = $1 AND archived_at IS NULL",
+        id
+    )
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(AppError::NotFound)?;
+    let back = async |message: String| {
         let token = csrf::token(&session).await?;
         crud::record_page::<TalentReleases>(
             &state.pool,
@@ -652,59 +1022,66 @@ async fn replace_copy(
         )
         .await
     };
-    let mut conn = state.pool.acquire().await?;
-    let Some(root) = files::root(&mut conn).await? else {
-        return refuse(
-            "No file root is set, so there is nowhere to keep the signed copy. An admin sets \
-             it under Settings."
-                .into(),
-        )
-        .await;
-    };
-    let booking_id =
-        sqlx::query_scalar!("SELECT booking_id FROM talent_releases WHERE pkid = $1", id)
-            .fetch_one(&mut *conn)
-            .await?;
-    let place = placement(&mut conn, booking_id).await?;
-    drop(conn);
-    let received =
-        match uploads::receive(form, &session, &root.path, signed::pdf_or_picture).await? {
-            Ok(received) => received,
-            Err(message) => return refuse(message).await,
-        };
-    let name = format!("{}{}", place.name, received.extension());
-    let path = match received.place(&root.path, &place.folder, &name).await? {
-        Ok(path) => path,
-        Err(message) => return refuse(message).await,
-    };
-    let saved = async {
-        let mut tx = audit::begin(&state.pool, Some(signed_in.user.pkid), &meta).await?;
-        keep_folder(&mut tx, place.talent_id, &place.folder).await?;
-        let done = sqlx::query!(
-            "UPDATE talent_releases SET file_path = $2 WHERE pkid = $1 AND archived_at IS NULL",
+    replace_copy(
+        &state,
+        &signed_in,
+        &session,
+        &meta,
+        Holder::Talent(talent),
+        id,
+        form,
+        back,
+    )
+    .await
+}
+
+async fn replace_location_copy(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    session: Session,
+    meta: RequestMeta,
+    Path(id): Path<Uuid>,
+    form: Multipart,
+) -> Result<Response, AppError> {
+    let location = sqlx::query_scalar!(
+        "SELECT location_id FROM location_releases WHERE pkid = $1 AND archived_at IS NULL",
+        id
+    )
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(AppError::NotFound)?;
+    let back = async |message: String| {
+        let token = csrf::token(&session).await?;
+        crud::record_page::<LocationReleases>(
+            &state.pool,
+            &signed_in,
+            &token,
             id,
-            path
+            None,
+            Some(message),
         )
-        .execute(&mut *tx)
-        .await?;
-        tx.commit().await?;
-        Ok::<_, sqlx::Error>(done.rows_affected() == 1)
-    }
-    .await;
-    match saved {
-        Ok(true) => Ok(
-            Redirect::to(&format!("{}/{id}?notice=uploaded", TalentReleases::PATH)).into_response(),
-        ),
-        Ok(false) => {
-            uploads::discard_new(&root.path, &path).await;
-            Err(AppError::NotFound)
-        }
-        Err(err) => {
-            uploads::discard_new(&root.path, &path).await;
-            match write::refusal_message(&err, TalentReleases::explain) {
-                Some(message) => refuse(message).await,
-                None => Err(err.into()),
-            }
-        }
-    }
+        .await
+    };
+    replace_copy(
+        &state,
+        &signed_in,
+        &session,
+        &meta,
+        Holder::Location(location),
+        id,
+        form,
+        back,
+    )
+    .await
+}
+
+/// A filing form's default "Signed" time: now, in the viewer's zone, as the input wants it.
+pub async fn now_local(conn: &mut PgConnection, zone: &str) -> Result<String, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT to_char(now() AT TIME ZONE $1, $2) AS "now!""#,
+        zone,
+        INPUT_TIME
+    )
+    .fetch_one(conn)
+    .await
 }

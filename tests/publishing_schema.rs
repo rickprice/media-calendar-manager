@@ -81,7 +81,7 @@ async fn changes_are_logged_on_the_calendar_they_belong_to(pool: PgPool) {
     let (calendar, channel, series) = setup(&mut tx, "Main").await;
     let video = add_video(&mut tx, series, "Ep", "2026-06-10 10:00").await;
     let asset = add_asset(&mut tx, calendar, "Logo", "graphic").await;
-    let need = add_clearance_need(&mut tx, video, "Cafe", "location").await;
+    let need = add_clearance_need(&mut tx, video, "Chapter 1", "content").await;
     file_clearance(&mut tx, need, None).await.unwrap();
     let on_youtube = publication(&mut tx, video, channel).await;
     tx.commit().await.unwrap();
@@ -375,13 +375,19 @@ async fn one_signed_clearance_per_need_signed_before_it_expires_on_its_calendar(
     let (_, _, series) = setup(&mut tx, "Main").await;
     let (other, _, _) = setup(&mut tx, "Other").await;
     let video = add_video(&mut tx, series, "Ep", "2026-06-10 10:00").await;
-    let need = add_clearance_need(&mut tx, video, "Cafe", "location").await;
+    let need = add_clearance_need(&mut tx, video, "Chapter 1", "content").await;
     file_clearance(&mut tx, need, None).await.unwrap();
     tx.commit().await.unwrap();
 
     let mut tx = audit_tx(&pool).await;
     let refused = refusal(file_clearance(&mut tx, need, None).await);
     assert!(refused.contains("clearances_one_per_need"), "{refused}");
+
+    // A place's release is filed on the place, never as a clearance of one video.
+    let mut tx = audit_tx(&pool).await;
+    let cafe = add_clearance_need(&mut tx, video, "Cafe", "location").await;
+    let refused = refusal(file_clearance(&mut tx, cafe, None).await);
+    assert!(refused.contains("clearances_need_kind"), "{refused}");
 
     let mut tx = audit_tx(&pool).await;
     let refused = refusal(

@@ -1,0 +1,72 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT pkid, '' AS \"holder!\",\n                      to_char(signed_at AT TIME ZONE $2, $3) AS \"signed!\",\n                      coalesce(to_char(expires_at AT TIME ZONE $2, $3), 'never') AS \"expires!\",\n                      expires_at IS NOT NULL AND expires_at <= now() AS \"expired!\",\n                      file_path IS NOT NULL AS \"has_file!\", file_url IS NOT NULL AS \"has_link!\"\n                 FROM talent_releases\n                WHERE talent_id = $1 AND archived_at IS NULL\n                ORDER BY signed_at DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "talent_releases",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "holder!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "signed!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "expires!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "expired!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "has_file!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "has_link!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "6c787a495ec2c906affc13b01ba163b73319c005a2e8205e60e88b1bd76ef593"
+}

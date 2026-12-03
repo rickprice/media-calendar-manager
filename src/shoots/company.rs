@@ -749,103 +749,11 @@ impl Resource for Talent {
 
     markdown_fields!("talent", "contact", "notes");
 
-    /// The person's page lists every release they signed, on the calendars whose releases the
-    /// viewer may see, and their paperwork folder on the NAS.
+    /// The person's page: their signed releases and paperwork folder, filing a new one, and
+    /// the videos that need them, on calendars whose releases the viewer may see.
     async fn page(ctx: PageContext<'_>) -> Result<Response, AppError> {
-        let mut conn = ctx.pool.acquire().await?;
-        let zone = ctx.signed_in.user.time_zone.as_str();
-        let folder_path =
-            sqlx::query_scalar!("SELECT folder_path FROM talent WHERE pkid = $1", ctx.id)
-                .fetch_one(&mut *conn)
-                .await?;
-        let calendars = viewable(&ctx.signed_in.access, Screen::Releases);
-        let releases = sqlx::query!(
-            r#"SELECT x.pkid, x.calendar_id, c.name AS calendar, v.working_title AS video,
-                      a.name AS shoot, b.pkid AS booking_id,
-                      to_char(x.signed_at AT TIME ZONE $2, $3) AS "signed!",
-                      coalesce(to_char(x.expires_at AT TIME ZONE $2, $3), 'never') AS "expires!",
-                      x.expires_at IS NOT NULL AND x.expires_at <= now() AS "expired!",
-                      x.file_path IS NOT NULL AS "has_file!", x.file_url IS NOT NULL AS "has_link!"
-                 FROM talent_releases x
-                 JOIN appointment_talent b ON b.pkid = x.booking_id
-                 JOIN appointments a ON a.pkid = b.appointment_id
-                 JOIN videos v ON v.pkid = a.video_id
-                 JOIN calendars c ON c.pkid = x.calendar_id
-                WHERE b.talent_id = $1 AND x.archived_at IS NULL
-                ORDER BY x.signed_at DESC"#,
-            ctx.id,
-            zone,
-            SHOW_TIME
-        )
-        .fetch_all(&mut *conn)
-        .await?
-        .into_iter()
-        .filter(|r| calendars.contains(r.calendar_id))
-        .map(|r| SignedRow {
-            release_id: r.pkid,
-            calendar: r.calendar,
-            video: r.video,
-            shoot: r.shoot,
-            booking_id: r.booking_id,
-            signed: r.signed,
-            expires: r.expires,
-            expired: r.expired,
-            has_file: r.has_file,
-            has_link: r.has_link,
-        })
-        .collect();
-        let folder = folders::view(&mut conn, folder_path).await?;
-        render(TalentPage {
-            title: ctx.record.title,
-            path: Self::PATH,
-            id: ctx.id,
-            has_diagram: ctx.form.has_diagram(),
-            form: ctx.form,
-            notice: ctx.notice,
-            csrf_token: ctx.csrf_token.to_string(),
-            folder,
-            sees_releases: !calendars.is_empty(),
-            releases,
-            your_zone: zone.to_string(),
-            can_archive: ctx
-                .signed_in
-                .access
-                .allows(Screen::Talent, Permission::Delete, ctx.scope),
-        })
+        holder_page(ctx, Kind2::Talent).await
     }
-}
-
-/// One signed release on a person's page.
-struct SignedRow {
-    release_id: Uuid,
-    calendar: String,
-    video: String,
-    shoot: String,
-    booking_id: Uuid,
-    signed: String,
-    expires: String,
-    expired: bool,
-    has_file: bool,
-    has_link: bool,
-}
-
-#[derive(Template)]
-#[template(path = "shoots/talent.html")]
-struct TalentPage {
-    title: String,
-    path: &'static str,
-    id: Uuid,
-    form: FormView,
-    has_diagram: bool,
-    notice: Option<&'static str>,
-    csrf_token: String,
-    /// Their paperwork folder on the NAS, with the full path to copy.
-    folder: Option<folders::View>,
-    /// Whether the viewer sees releases on any calendar.
-    sees_releases: bool,
-    releases: Vec<SignedRow>,
-    your_zone: String,
-    can_archive: bool,
 }
 
 // ===== Locations =====
@@ -1006,101 +914,11 @@ impl Resource for Locations {
 
     markdown_fields!("locations", "address", "contact", "notes");
 
-    /// The location's page lists every location release signed for it, on the calendars
-    /// whose releases the viewer may see, and its paperwork folder on the NAS.
+    /// The location's page: its signed releases and paperwork folder, filing a new one, and
+    /// the videos that need it, on calendars whose releases the viewer may see.
     async fn page(ctx: PageContext<'_>) -> Result<Response, AppError> {
-        let mut conn = ctx.pool.acquire().await?;
-        let zone = ctx.signed_in.user.time_zone.as_str();
-        let folder_path =
-            sqlx::query_scalar!("SELECT folder_path FROM locations WHERE pkid = $1", ctx.id)
-                .fetch_one(&mut *conn)
-                .await?;
-        let calendars = viewable(&ctx.signed_in.access, Screen::Releases);
-        let releases = sqlx::query!(
-            r#"SELECT c.pkid, c.calendar_id, cal.name AS calendar, v.working_title AS video,
-                      n.pkid AS need_id, c.holder,
-                      to_char(c.signed_at AT TIME ZONE $2, $3) AS "signed!",
-                      coalesce(to_char(c.expires_at AT TIME ZONE $2, $3), 'never') AS "expires!",
-                      c.expires_at IS NOT NULL AND c.expires_at <= now() AS "expired!",
-                      c.file_path IS NOT NULL AS "has_file!", c.file_url IS NOT NULL AS "has_link!"
-                 FROM clearances c
-                 JOIN clearance_needs n ON n.pkid = c.need_id
-                 JOIN videos v ON v.pkid = n.video_id
-                 JOIN calendars cal ON cal.pkid = c.calendar_id
-                WHERE n.location_id = $1 AND c.archived_at IS NULL
-                ORDER BY c.signed_at DESC"#,
-            ctx.id,
-            zone,
-            SHOW_TIME
-        )
-        .fetch_all(&mut *conn)
-        .await?
-        .into_iter()
-        .filter(|r| calendars.contains(r.calendar_id))
-        .map(|r| LocationRelease {
-            clearance_id: r.pkid,
-            calendar: r.calendar,
-            video: r.video,
-            need_id: r.need_id,
-            holder: r.holder,
-            signed: r.signed,
-            expires: r.expires,
-            expired: r.expired,
-            has_file: r.has_file,
-            has_link: r.has_link,
-        })
-        .collect();
-        let folder = folders::view(&mut conn, folder_path).await?;
-        render(LocationPage {
-            title: ctx.record.title,
-            path: Self::PATH,
-            id: ctx.id,
-            has_diagram: ctx.form.has_diagram(),
-            form: ctx.form,
-            notice: ctx.notice,
-            csrf_token: ctx.csrf_token.to_string(),
-            folder,
-            sees_releases: !calendars.is_empty(),
-            releases,
-            your_zone: zone.to_string(),
-            can_archive: ctx.signed_in.access.allows(
-                Screen::Locations,
-                Permission::Delete,
-                ctx.scope,
-            ),
-        })
+        holder_page(ctx, Kind2::Location).await
     }
-}
-
-/// One signed location release on a location's page.
-struct LocationRelease {
-    clearance_id: Uuid,
-    calendar: String,
-    video: String,
-    need_id: Uuid,
-    holder: String,
-    signed: String,
-    expires: String,
-    expired: bool,
-    has_file: bool,
-    has_link: bool,
-}
-
-#[derive(Template)]
-#[template(path = "shoots/location.html")]
-struct LocationPage {
-    title: String,
-    path: &'static str,
-    id: Uuid,
-    form: FormView,
-    has_diagram: bool,
-    notice: Option<&'static str>,
-    csrf_token: String,
-    folder: Option<folders::View>,
-    sees_releases: bool,
-    releases: Vec<LocationRelease>,
-    your_zone: String,
-    can_archive: bool,
 }
 
 /// The live locations, by name, for a location release to point at.
@@ -1113,4 +931,199 @@ pub async fn location_choices(conn: &mut PgConnection) -> Result<Vec<Choice>, sq
     .into_iter()
     .map(|l| choice(l.pkid, l.name))
     .collect())
+}
+
+// ===== A person's or a place's page =====
+
+/// Whose page: a person on the talent list, or a location.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind2 {
+    Talent,
+    Location,
+}
+
+/// One signed form on the page.
+struct FormRow {
+    pkid: Uuid,
+    holder: String,
+    signed: String,
+    expires: String,
+    expired: bool,
+    has_file: bool,
+    has_link: bool,
+}
+
+/// One video that needs this person or place.
+struct NeededRow {
+    video_id: Uuid,
+    video: String,
+    calendar: String,
+    due: String,
+    status: &'static str,
+}
+
+#[derive(Template)]
+#[template(path = "shoots/holder.html")]
+struct HolderPage {
+    title: String,
+    path: &'static str,
+    list_title: &'static str,
+    id: Uuid,
+    form: FormView,
+    has_diagram: bool,
+    notice: Option<&'static str>,
+    csrf_token: String,
+    /// The paperwork folder on the NAS, with the full path to copy.
+    folder: Option<folders::View>,
+    forms: Vec<FormRow>,
+    forms_path: &'static str,
+    needed: Vec<NeededRow>,
+    sees_needed: bool,
+    can_file: bool,
+    file_action: String,
+    ask_holder: bool,
+    now_local: String,
+    your_zone: String,
+    can_archive: bool,
+}
+
+async fn holder_page(ctx: PageContext<'_>, kind: Kind2) -> Result<Response, AppError> {
+    let mut conn = ctx.pool.acquire().await?;
+    let zone = ctx.signed_in.user.time_zone.as_str();
+    let access = &ctx.signed_in.access;
+    let (screen, path, list_title, forms_path) = match kind {
+        Kind2::Talent => (Screen::Talent, "/talent", "Talent", "/talent-releases"),
+        Kind2::Location => (
+            Screen::Locations,
+            "/locations",
+            "Locations",
+            "/location-releases",
+        ),
+    };
+    let folder_path = match kind {
+        Kind2::Talent => {
+            sqlx::query_scalar!("SELECT folder_path FROM talent WHERE pkid = $1", ctx.id)
+                .fetch_one(&mut *conn)
+                .await?
+        }
+        Kind2::Location => {
+            sqlx::query_scalar!("SELECT folder_path FROM locations WHERE pkid = $1", ctx.id)
+                .fetch_one(&mut *conn)
+                .await?
+        }
+    };
+    let forms = match kind {
+        Kind2::Talent => sqlx::query!(
+            r#"SELECT pkid, '' AS "holder!",
+                      to_char(signed_at AT TIME ZONE $2, $3) AS "signed!",
+                      coalesce(to_char(expires_at AT TIME ZONE $2, $3), 'never') AS "expires!",
+                      expires_at IS NOT NULL AND expires_at <= now() AS "expired!",
+                      file_path IS NOT NULL AS "has_file!", file_url IS NOT NULL AS "has_link!"
+                 FROM talent_releases
+                WHERE talent_id = $1 AND archived_at IS NULL
+                ORDER BY signed_at DESC"#,
+            ctx.id,
+            zone,
+            SHOW_TIME
+        )
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .map(|r| FormRow {
+            pkid: r.pkid,
+            holder: r.holder,
+            signed: r.signed,
+            expires: r.expires,
+            expired: r.expired,
+            has_file: r.has_file,
+            has_link: r.has_link,
+        })
+        .collect(),
+        Kind2::Location => sqlx::query!(
+            r#"SELECT pkid, holder,
+                      to_char(signed_at AT TIME ZONE $2, $3) AS "signed!",
+                      coalesce(to_char(expires_at AT TIME ZONE $2, $3), 'never') AS "expires!",
+                      expires_at IS NOT NULL AND expires_at <= now() AS "expired!",
+                      file_path IS NOT NULL AS "has_file!", file_url IS NOT NULL AS "has_link!"
+                 FROM location_releases
+                WHERE location_id = $1 AND archived_at IS NULL
+                ORDER BY signed_at DESC"#,
+            ctx.id,
+            zone,
+            SHOW_TIME
+        )
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .map(|r| FormRow {
+            pkid: r.pkid,
+            holder: r.holder,
+            signed: r.signed,
+            expires: r.expires,
+            expired: r.expired,
+            has_file: r.has_file,
+            has_link: r.has_link,
+        })
+        .collect(),
+    };
+    // Videos that need them: the person's or the place's rows in video_releases (a place
+    // listed on a video by hand comes as that clearance need).
+    let calendars = viewable(access, Screen::Releases);
+    let needed = sqlx::query!(
+        r#"SELECT r.video_id AS "video_id!", v.working_title AS video, c.name AS calendar,
+                  r.calendar_id AS "calendar_id!", r.status AS "status!",
+                  to_char(r.due_at AT TIME ZONE $3, $4) AS "due!"
+             FROM video_releases r
+             JOIN videos v ON v.pkid = r.video_id
+             JOIN calendars c ON c.pkid = r.calendar_id
+             LEFT JOIN clearance_needs n ON n.pkid = r.need_id
+            WHERE (r.kind = $2 AND r.need_id = $1) OR n.location_id = $1
+            ORDER BY r.due_at"#,
+        ctx.id,
+        match kind {
+            Kind2::Talent => "talent",
+            Kind2::Location => "location",
+        },
+        zone,
+        SHOW_TIME
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .filter(|r| calendars.contains(r.calendar_id))
+    .map(|r| NeededRow {
+        video_id: r.video_id,
+        video: r.video,
+        calendar: r.calendar,
+        due: r.due,
+        status: match r.status.as_str() {
+            "ok" => "In hand",
+            "expired" => "Expired",
+            _ => "Missing",
+        },
+    })
+    .collect();
+    let folder = folders::view(&mut conn, folder_path).await?;
+    let now_local = super::releases::now_local(&mut conn, zone).await?;
+    render(HolderPage {
+        title: ctx.record.title,
+        path,
+        list_title,
+        id: ctx.id,
+        has_diagram: ctx.form.has_diagram(),
+        form: ctx.form,
+        notice: ctx.notice,
+        csrf_token: ctx.csrf_token.to_string(),
+        folder,
+        forms,
+        forms_path,
+        needed,
+        sees_needed: !calendars.is_empty(),
+        can_file: company(access, screen, Permission::Insert),
+        file_action: format!("{path}/{}/release", ctx.id),
+        ask_holder: kind == Kind2::Location,
+        now_local,
+        your_zone: zone.to_string(),
+        can_archive: access.allows(screen, Permission::Delete, ctx.scope),
+    })
 }
