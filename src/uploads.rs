@@ -113,6 +113,29 @@ pub struct Received {
 }
 
 impl Received {
+    /// Where the finished file waits, to read it before it is placed.
+    pub fn staged(&self) -> &Path {
+        &self.temp
+    }
+
+    /// A new hidden name beside the staged file, for a file made from it (a re-encode).
+    pub fn sibling(&self) -> PathBuf {
+        self.temp.with_file_name(format!("{}.part", Uuid::new_v4()))
+    }
+
+    /// Puts `made` (a file made from this one, at a [`Received::sibling`] name) in its place
+    /// under the name `name`; the file as sent is removed.
+    pub fn replace(&mut self, made: PathBuf, name: &str) {
+        let _ = std::fs::remove_file(&self.temp);
+        self.temp = made;
+        self.name = safe_name(name);
+    }
+
+    /// The name with its extension swapped for `extension` (no dot): "clip.MOV" to "clip.mp4".
+    pub fn renamed(&self, extension: &str) -> String {
+        format!("{}.{extension}", split(&self.name).0)
+    }
+
     /// The extension of the sent file, lower case, with its dot (".jpg"), or "".
     pub fn extension(&self) -> String {
         match split(&self.name) {
@@ -158,18 +181,45 @@ impl Drop for Received {
 /// is a message for the person: no file, an empty one, one over the limit, or one `check`
 /// refuses by its cleaned name before anything is written.
 pub async fn receive(
-    mut form: Multipart,
+    form: Multipart,
     session: &Session,
     root: &str,
     check: impl Fn(&str) -> Option<String>,
 ) -> Result<Result<Received, String>, AppError> {
+    Ok(receive_up_to(form, session, root, check, 1)
+        .await?
+        .map(|mut all| all.remove(0)))
+}
+
+/// Like [`receive`], for a form whose `file` input takes several files (`multiple`): every file
+/// sent, each with a copy of the form's fields, at most [`MAX_FILES`]. Refused as a whole when
+/// any one is, so nothing is placed.
+pub async fn receive_all(
+    form: Multipart,
+    session: &Session,
+    root: &str,
+    check: impl Fn(&str) -> Option<String>,
+) -> Result<Result<Vec<Received>, String>, AppError> {
+    receive_up_to(form, session, root, check, MAX_FILES).await
+}
+
+/// The most files one upload may carry.
+pub const MAX_FILES: usize = 50;
+
+async fn receive_up_to(
+    mut form: Multipart,
+    session: &Session,
+    root: &str,
+    check: impl Fn(&str) -> Option<String>,
+    most: usize,
+) -> Result<Result<Vec<Received>, String>, AppError> {
     let token = match form.next_field().await {
         Ok(Some(field)) if field.name() == Some("csrf_token") => text_of(field).await?,
         _ => return Err(AppError::Forbidden),
     };
     csrf::verify(session, &token).await?;
     let mut fields = HashMap::new();
-    let mut received = None;
+    let mut received = Vec::new();
     while let Some(mut field) = form.next_field().await.map_err(|_| AppError::BadRequest)? {
         let field_name = field.name().unwrap_or_default().to_string();
         if field_name != "file" {
@@ -178,8 +228,14 @@ pub async fn receive(
             continue;
         }
         let sent = field.file_name().unwrap_or_default().to_string();
-        if sent.trim().is_empty() || received.is_some() {
+        if sent.trim().is_empty() {
             continue;
+        }
+        if received.len() >= most {
+            if most == 1 {
+                continue;
+            }
+            return Ok(Err(format!("Send at most {most} files at once.")));
         }
         let name = safe_name(&sent);
         if let Some(message) = check(&name) {
@@ -197,17 +253,17 @@ pub async fn receive(
             temp: dir.join(format!("{}.part", Uuid::new_v4())),
         };
         match write(&mut field, &staged.temp).await? {
-            Ok(()) => received = Some(staged),
+            Ok(()) => received.push(staged),
             Err(message) => return Ok(Err(message)),
         }
     }
-    Ok(match received {
-        Some(mut staged) => {
-            staged.fields = fields;
-            Ok(staged)
-        }
-        None => Err("Pick a file to upload.".into()),
-    })
+    if received.is_empty() {
+        return Ok(Err("Pick a file to upload.".into()));
+    }
+    for staged in &mut received {
+        staged.fields = fields.clone();
+    }
+    Ok(Ok(received))
 }
 
 /// A text field, refused when it is longer than any form needs.

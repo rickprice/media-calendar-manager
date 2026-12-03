@@ -658,6 +658,17 @@ fn notice_for(code: Option<&str>) -> Option<&'static str> {
         "view_archived" => Some("View removed."),
         "taken" => Some("You already have a view with that name here; pick another."),
         "uploaded" => Some("Uploaded to the NAS."),
+        "shoot_uploaded" => Some(
+            "Uploaded to the shoot's folder. Add them as assets from Found files.",
+        ),
+        "shoot_converting" => Some(
+            "Received. The video has a variable frame rate, so it is being made constant for \
+             Kdenlive; it appears in the shoot's folder as an MP4 when that is done.",
+        ),
+        "shoot_some_converting" => Some(
+            "Uploaded to the shoot's folder. Some video has a variable frame rate and is being \
+             made constant for Kdenlive; it appears there as an MP4 when that is done.",
+        ),
         "starter_made" => Some(
             "Starter project written in the video's project folder, with the episode's folders.",
         ),

@@ -34,7 +34,8 @@ The app both reads and writes there:
   reading each calendar's folder to list files no asset has yet. It only reads.
 - It **writes** new things into the file root: an episode's folders, a new Kdenlive
   starter project made from a video's rundown ("Make starter project" on a video), and files
-  people upload from their browser or phone ("Upload" on an asset or an equipment model). An
+  people upload from their browser or phone ("Upload" on an asset or an equipment model, or
+  "Upload to the shoot" on an appointment, which takes several files at once). An
   upload streams straight to disk under a hidden name and gets its real name once complete,
   in the folder of the record's current file (else its suggested folder).
 - It **never deletes, moves or overwrites** a file. A starter project or an upload is written
@@ -46,9 +47,12 @@ and `proxy_request_buffering off;` so the file streams to the app instead of to 
 own disk first. Caddy has no limit unless you set one. Keep the proxy's limit at or above
 `UPLOAD_LIMIT_MB`.
 
-Install `ffprobe` (part of FFmpeg; on NixOS, `pkgs.ffmpeg` in the service's `path`) so
-starter projects know each clip's length; without it, clips run for their segment's planned
-length.
+Install FFmpeg (`ffprobe` and `ffmpeg`; on NixOS, `pkgs.ffmpeg` in the service's `path`) so
+starter projects know each clip's length (without it, clips run for their segment's planned
+length), and so video uploaded to a shoot with a variable frame rate (most phones) is
+re-encoded at a constant one for Kdenlive. Without it such video is saved as sent. The
+re-encode runs one file at a time, after the upload has answered, and takes about as long as
+the clip runs; it is staged in `.uploads` at the top of the file root, so leave room there.
 
 So the account the app runs as needs write access to the file root, and what it creates
 should be editable by the people who edit: give the share a group the editors and the app

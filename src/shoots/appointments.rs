@@ -271,6 +271,8 @@ struct AppointmentPage {
     crews: Vec<Choice>,
     can_book: bool,
     can_archive: bool,
+    /// May send footage to the shoot's folder (Modify on Appointments).
+    can_upload: bool,
     /// Its folder on the NAS (the shoot's footage), with the path to copy.
     folder: Option<folders::View>,
 }
@@ -635,6 +637,7 @@ impl Resource for Appointments {
                 access,
                 Need::Screen(SCREEN, Permission::Delete, ctx.scope),
             ),
+            can_upload: write::allowed(access, Need::Screen(SCREEN, Permission::Modify, ctx.scope)),
         })
     }
 }
