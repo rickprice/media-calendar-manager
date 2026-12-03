@@ -326,3 +326,51 @@ async fn admins_say_which_folder_holds_which_kind(pool: PgPool) {
         StatusCode::FORBIDDEN
     );
 }
+
+/// A copied MXF card lists its clips (as A-roll, from `shoots`) and none of the camera's
+/// metadata, thumbnails, proxies or voice memos.
+#[sqlx::test]
+async fn mxf_cards_list_only_their_clips(pool: PgPool) {
+    use media_calendar_manager::found_files::{load_rules, walk};
+
+    let root = std::env::temp_dir().join(format!("mcm-mxf-{}", Uuid::new_v4()));
+    let roll = "main-brand/shoots/2026/2026-12-05_interview/A-cam";
+    for file in [
+        "A001/XDROOT/Clip/C0001.MXF",
+        "A001/XDROOT/General/Sony/index.xml",
+        "A001/XDROOT/Sub/C0001S03.MXF",
+        "A001/XDROOT/Thmbnl/C0001T01.JPG",
+        "A001/XDROOT/Edit/E0001E01.SMI",
+        "A001/XDROOT/Take/T0001.SMI",
+        "A002/CONTENTS/VIDEO/0001AB.MXF",
+        "A002/CONTENTS/AUDIO/0001AB00.MXF",
+        "A002/CONTENTS/CLIP/0001AB.XML",
+        "A002/CONTENTS/ICON/0001AB.BMP",
+        "A002/CONTENTS/PROXY/0001AB.MP4",
+        "A002/CONTENTS/VOICE/0001AB00.WAV",
+    ] {
+        put(&root, &format!("{roll}/{file}"), b"mxf");
+    }
+
+    let mut conn = pool.acquire().await.unwrap();
+    let rules = load_rules(&mut conn).await.unwrap();
+    let a_roll = sqlx::query_scalar!("SELECT pkid FROM asset_kinds WHERE code = 'a_roll'")
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+    let mut seen = walk(&root, "main-brand", &rules);
+    seen.sort_by(|a, b| a.path.cmp(&b.path));
+    let listed: Vec<(&str, Option<Uuid>)> = seen
+        .iter()
+        .map(|s| (s.path.strip_prefix(roll).unwrap(), s.kind_id))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("/A001/XDROOT/Clip/C0001.MXF", Some(a_roll)),
+            ("/A002/CONTENTS/AUDIO/0001AB00.MXF", Some(a_roll)),
+            ("/A002/CONTENTS/VIDEO/0001AB.MXF", Some(a_roll)),
+        ]
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -185,6 +185,26 @@ mod tests {
                 seconds: None
             }
         );
+        // A Sony XDCAM card clip: picture and four sound channels in one MXF.
+        let xdcam = parse(
+            r#"{"streams":[{"codec_type":"video"},{"codec_type":"audio"},{"codec_type":"audio"},{"codec_type":"audio"},{"codec_type":"audio"}],"format":{"format_name":"mxf","duration":"61.04"}}"#,
+        );
+        assert_eq!(
+            xdcam,
+            MediaInfo {
+                kind: MediaKind::AudioVideo,
+                seconds: Some(61.04)
+            }
+        );
+        // Panasonic P2 keeps picture and sound in separate MXF files.
+        let p2 = parse(
+            r#"{"streams":[{"codec_type":"video"}],"format":{"format_name":"mxf","duration":"8"}}"#,
+        );
+        assert_eq!(p2.kind, MediaKind::Video);
+        let p2_sound = parse(
+            r#"{"streams":[{"codec_type":"audio"}],"format":{"format_name":"mxf","duration":"8"}}"#,
+        );
+        assert_eq!(p2_sound.kind, MediaKind::Audio);
     }
 
     #[test]
@@ -193,6 +213,10 @@ mod tests {
         assert_eq!(kind_from_name(Path::new("logo.png")), MediaKind::Image);
         assert_eq!(
             kind_from_name(Path::new("cam_a.mov")),
+            MediaKind::AudioVideo
+        );
+        assert_eq!(
+            kind_from_name(Path::new("XDROOT/Clip/C0001.MXF")),
             MediaKind::AudioVideo
         );
     }

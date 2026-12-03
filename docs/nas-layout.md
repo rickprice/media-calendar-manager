@@ -206,6 +206,24 @@ Renaming them breaks the camera's own metadata and the link back to camera repor
 4. Add the clips the edit will use as assets in the app, with their path below the file
    root. The asset's path points into whichever `shoots/` holds the card; nothing is copied.
 
+### MXF cards
+
+Pro cameras (Sony XDCAM and XAVC, Panasonic P2, Canon XF) record MXF files inside the card's
+own folder layout. Copy the card whole like any other, and add the clips as assets:
+
+- **Sony:** the clips are `XDROOT/Clip/*.MXF`. Picture and sound are in one file.
+- **Panasonic P2:** the picture is `CONTENTS/VIDEO/*.MXF` and each sound channel is its own
+  file in `CONTENTS/AUDIO/`. Add the sound files too when the edit uses the camera's sound.
+- **Canon XF:** the clips are `CONTENTS/CLIPS001/<clip>/*.MXF`; a long take is split across
+  several numbered files in the same folder.
+
+The scanner skips the card folders that hold no footage (camera metadata, thumbnails,
+low-resolution proxies, voice memos), so a card lists its clips, as A-roll like any shoot.
+The metadata files cameras keep beside each clip (Sony's `C0001M01.XML`, Canon's `.XML`,
+`.CIF`, `.CPF`) are still listed: tick them all and ignore them. Kdenlive opens MXF directly.
+Browsers can't play MXF, so the app offers no preview for it, only the path to open it from
+the NAS (the same goes for AVCHD `.MTS`, `.mkv` and `.avi`).
+
 ## How the app derives paths
 
 Everything the app stores is a path below the file root, so for the example above:
@@ -286,6 +304,7 @@ works out each new file from where it sits:
 | `library/other/` | Other |
 | `exports/<channel>/`, `exports/master/` | Not an asset: the file for that channel's publication, or the master |
 | `exports/review/`, `project/`, `project/cache/`, `shoots/…/reports/` | Ignored |
+| Camera card folders that hold no footage: `XDROOT/General`, `Sub`, `Edit`, `Take`, `Thmbnl` (Sony); `CONTENTS/CLIP`, `ICON`, `PROXY`, `VOICE` (Panasonic P2) | Ignored (see "MXF cards" below) |
 | `inbox/`, or any folder not in this list | Listed for a person to file; never imported |
 
 A shoot's cards are found as whole rolls, not clip by clip: the scanner reports "new roll
