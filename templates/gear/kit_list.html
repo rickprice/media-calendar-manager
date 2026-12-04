@@ -24,7 +24,7 @@
         </tbody>
     </table>
     {% endif %}
-    <p><a href="/kit-list-items/new">Add a line</a></p>
+    <p><a href="/kit-list-items/new?package_template_id={{ id }}">Add a line</a></p>
     {% if !kits.is_empty() %}
     <p>Kits that should hold this:
     {% for (kit_id, kit) in kits %}<a href="/kits/{{ kit_id }}">{{ kit }}</a>{% if !loop.last %}, {% endif %}{% endfor %}</p>

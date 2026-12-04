@@ -30,7 +30,7 @@
         </tbody>
     </table>
     {% endif %}
-    {% if can_add %}<p><a href="/package-needs/new">Add a need</a></p>{% endif %}
+    {% if can_add %}<p><a href="/package-needs/new?package_id={{ id }}">Add a need</a></p>{% endif %}
 </article>
 
 <article>
@@ -114,7 +114,7 @@
         {% endfor %}
     </ul>
     {% endif %}
-    {% if can_add %}<p><a href="/package-supplies/new">Add supplies</a></p>{% endif %}
+    {% if can_add %}<p><a href="/package-supplies/new?package_id={{ id }}">Add supplies</a></p>{% endif %}
     <p><small>Batteries, tape and other consumables are counted, not tagged, and not checked back in.</small></p>
 </article>
 

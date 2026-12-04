@@ -272,6 +272,8 @@ pub struct FormView {
     /// A message for the whole form, such as a database rule that said no.
     pub error: Option<String>,
     pub csrf_token: String,
+    /// Shows a second button that saves and opens a fresh form, for adding several in a row.
+    pub add_another: bool,
 }
 
 impl FormView {
@@ -356,6 +358,7 @@ pub fn view(
         fields,
         error: None,
         csrf_token: csrf_token.to_string(),
+        add_another: false,
     }
 }
 

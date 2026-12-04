@@ -20,7 +20,7 @@
     {% if assets.is_empty() %}<p>None.</p>{% else %}
     <ul>{% for a in assets %}<li><a href="/segment-template-assets/{{ a.pkid }}">{{ a.name }}</a>, {{ a.needed_before }} before finish</li>{% endfor %}</ul>
     {% endif %}
-    <p><a href="/segment-template-assets/new">Add an asset</a></p>
+    <p><a href="/segment-template-assets/new?segment_template_id={{ id }}">Add an asset</a></p>
 </article>
 
 {% if let Some(videos) = videos %}
