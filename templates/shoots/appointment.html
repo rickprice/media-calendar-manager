@@ -60,7 +60,7 @@
     </ul>
     {% endif %}
     {% if can_book %}
-    <p><a href="/appointment-people/new">Book a person</a></p>
+    <p><a href="/appointment-people/new?appointment_id={{ id }}">Book a person</a></p>
     {% if !crews.is_empty() %}
     <form method="post" action="{{ path }}/{{ id }}/book-crew">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -89,7 +89,7 @@
         {% endfor %}
     </ul>
     {% endif %}
-    {% if can_book %}<p><a href="/appointment-resources/new">Book a room</a></p>{% endif %}
+    {% if can_book %}<p><a href="/appointment-resources/new?appointment_id={{ id }}">Book a room</a></p>{% endif %}
 </article>
 
 <article>
@@ -107,7 +107,7 @@
     </table>
     <p><small>Everyone booked needs a signed talent release before the video can be uploaded or go live.</small></p>
     {% endif %}
-    {% if can_book %}<p><a href="/talent-bookings/new">Book talent</a></p>{% endif %}
+    {% if can_book %}<p><a href="/talent-bookings/new?appointment_id={{ id }}">Book talent</a></p>{% endif %}
 </article>
 
 {% if let Some(needs) = needs %}
@@ -130,7 +130,7 @@
         </tbody>
     </table>
     {% endif %}
-    <p><a href="/shoot-needs/new">Add a need</a></p>
+    <p><a href="/shoot-needs/new?appointment_id={{ id }}">Add a need</a></p>
 </article>
 {% endif %}
 
@@ -146,7 +146,7 @@
         {% endfor %}
     </ul>
     {% endif %}
-    <p><a href="/packages/new">Pack a package or book a kit</a></p>
+    <p><a href="/packages/new?appointment_id={{ id }}">Pack a package or book a kit</a></p>
 </article>
 {% endif %}
 

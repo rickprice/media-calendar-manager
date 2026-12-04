@@ -38,5 +38,12 @@
     {% if let Some(error) = field.error %}<small>{{ error }}</small>
     {% elif !field.help.is_empty() %}<small>{{ field.help }}</small>{% endif %}
     {% endfor %}
+    {% if form.add_another %}
+    <div role="group">
+        <button type="submit">{{ form.submit }}</button>
+        <button type="submit" class="secondary" name="add_another" value="true">{{ form.submit }} and add another</button>
+    </div>
+    {% else %}
     <button type="submit">{{ form.submit }}</button>
+    {% endif %}
 </form>

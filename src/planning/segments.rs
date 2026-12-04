@@ -264,6 +264,28 @@ impl Resource for Segments {
         ]))
     }
 
+    /// A new segment goes after the video's last one.
+    async fn follow_on(
+        conn: &mut PgConnection,
+        values: &mut HashMap<String, String>,
+    ) -> Result<(), sqlx::Error> {
+        let Some(video) = values.get("video_id").and_then(|v| v.parse::<Uuid>().ok()) else {
+            return Ok(());
+        };
+        if values.get("position").is_some_and(|p| !p.is_empty()) {
+            return Ok(());
+        }
+        let next = sqlx::query_scalar!(
+            r#"SELECT coalesce(max(position), 0) + 1 AS "next!"
+                 FROM segments WHERE video_id = $1 AND archived_at IS NULL"#,
+            video
+        )
+        .fetch_one(conn)
+        .await?;
+        values.insert("position".into(), next.to_string());
+        Ok(())
+    }
+
     async fn load(
         conn: &mut PgConnection,
         id: Uuid,

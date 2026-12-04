@@ -20,7 +20,7 @@
 <article>
     <h2>Episodes</h2>
     {% if episodes.is_empty() %}
-    <p>No videos yet. <a href="/videos/new">Add one</a>.</p>
+    <p>No videos yet. <a href="/videos/new?series_id={{ id }}">Add one</a>.</p>
     {% else %}
     <table>
         <thead><tr><th>#</th><th>Working title</th><th>Release ({{ time_zone }})</th><th>Stage</th></tr></thead>

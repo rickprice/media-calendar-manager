@@ -57,7 +57,7 @@
     </table>
     <p><small>While any is missing or expired, no publication of this video can be uploaded or go live.</small></p>
     {% endif %}
-    <p><a href="/clearance-needs/new">List a clearance it needs</a></p>
+    <p><a href="/clearance-needs/new?video_id={{ id }}">List a clearance it needs</a></p>
 </article>
 {% endif %}
 
@@ -82,7 +82,7 @@
         </tbody>
     </table>
     {% endif %}
-    <p><a href="/video-assets/new">Use an asset in this video</a></p>
+    <p><a href="/video-assets/new?video_id={{ id }}">Use an asset in this video</a></p>
 </article>
 {% endif %}
 
@@ -112,7 +112,7 @@
         </tbody>
     </table>
     {% endif %}
-    <p><a href="/segments/new">Add a segment</a></p>
+    <p><a href="/segments/new?video_id={{ id }}">Add a segment</a></p>
 </article>
 {% endif %}
 
@@ -135,7 +135,7 @@
         </tbody>
     </table>
     {% endif %}
-    <p><a href="/milestones/new">Add a milestone</a></p>
+    <p><a href="/milestones/new?video_id={{ id }}">Add a milestone</a></p>
 </article>
 {% endif %}
 
@@ -158,7 +158,7 @@
         </tbody>
     </table>
     {% endif %}
-    <p><a href="/appointments/new">Add an appointment</a></p>
+    <p><a href="/appointments/new?video_id={{ id }}">Add an appointment</a></p>
 </article>
 {% endif %}
 
@@ -167,7 +167,7 @@
     {% if kits.is_empty() %}<p>No kit lists yet.</p>{% else %}
     <ul>{% for k in kits %}<li><a href="/video-kits/{{ k.pkid }}">{{ k.name }}</a></li>{% endfor %}</ul>
     {% endif %}
-    <p><a href="/video-kits/new">Add a kit list</a></p>
+    <p><a href="/video-kits/new?video_id={{ id }}">Add a kit list</a></p>
 </article>
 
 <article>

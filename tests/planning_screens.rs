@@ -471,3 +471,87 @@ async fn the_problems_report_lists_late_videos_and_links_to_them(pool: PgPool) {
     assert_eq!(plain.get("/problems").await.status, StatusCode::FORBIDDEN);
     assert_eq!(plain.get("/calendar").await.status, StatusCode::FORBIDDEN);
 }
+
+#[sqlx::test]
+async fn segments_are_added_one_after_another_from_a_video(pool: PgPool) {
+    let (mut sam, main_series, _, other_video) = two_calendars(&pool).await;
+    let video = {
+        let mut tx = audit_tx(&pool).await;
+        let video = add_video(&mut tx, main_series, "Pilot", "2026-11-03 10:00").await;
+        tx.commit().await.unwrap();
+        video
+    };
+    let main_kind = lookup(
+        &pool,
+        "SELECT pkid::text FROM segment_kinds WHERE code = $1",
+        "main",
+    )
+    .await;
+
+    // The video's page links to a new segment on that video, first in its rundown.
+    let page = sam.get(&format!("/videos/{video}")).await;
+    let link = format!("/segments/new?video_id={video}");
+    assert!(page.body.contains(&link), "{}", page.body);
+    let page = sam.get(&link).await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(
+        page.body
+            .contains(&format!("<option value=\"{video}\" selected>")),
+        "{}",
+        page.body
+    );
+    assert!(page.body.contains("name=\"position\" value=\"1\""));
+    assert!(page.body.contains("Add and add another"));
+
+    // "Add and add another" saves, then opens a fresh form on the same video, next in line.
+    let page = submit(
+        &mut sam,
+        &link,
+        "/segments",
+        &[
+            ("video_id", &video.to_string()),
+            ("position", "1"),
+            ("title", "Cold open"),
+            ("kind_id", &main_kind),
+            ("add_another", "true"),
+        ],
+    )
+    .await;
+    assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
+    let next = page.location.unwrap();
+    assert!(next.starts_with("/segments/new?"), "{next}");
+    let page = sam.get(&next).await;
+    assert!(page.body.contains("Added. Fill in the next one."));
+    assert!(page
+        .body
+        .contains(&format!("<option value=\"{video}\" selected>")));
+    assert!(page
+        .body
+        .contains(&format!("<option value=\"{main_kind}\" selected>")));
+    assert!(page.body.contains("name=\"position\" value=\"2\""));
+    assert!(!page.body.contains("value=\"Cold open\""), "{}", page.body);
+
+    // The plain button still opens the segment just added.
+    let page = submit(
+        &mut sam,
+        &next,
+        "/segments",
+        &[
+            ("video_id", &video.to_string()),
+            ("position", "2"),
+            ("title", "Intro"),
+            ("kind_id", &main_kind),
+        ],
+    )
+    .await;
+    assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
+    assert!(page.location.unwrap().contains("notice=created"));
+
+    // A link can't pick a video Sam can't see, nor learn anything about its rundown.
+    let page = sam
+        .get(&format!("/segments/new?video_id={other_video}&position="))
+        .await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(!page.body.contains(&other_video.to_string()));
+    assert!(page.body.contains("name=\"position\" value=\"\""));
+}

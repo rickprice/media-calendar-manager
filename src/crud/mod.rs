@@ -152,6 +152,16 @@ pub trait Resource: ListResource {
         async { Ok(HashMap::new()) }
     }
 
+    /// Fills in what follows from the values a new form already has (from [`Resource::new_values`],
+    /// the link that opened it, or the row just added), such as the next position in the
+    /// picked video. Any picked choice is one this person may see.
+    fn follow_on(
+        _conn: &mut PgConnection,
+        _values: &mut HashMap<String, String>,
+    ) -> impl Future<Output = Result<(), sqlx::Error>> + Send {
+        async { Ok(()) }
+    }
+
     /// One live row, or None (missing or archived). Times in `zone`.
     fn load(
         conn: &mut PgConnection,
@@ -328,6 +338,7 @@ struct NewPage {
     list_title: &'static str,
     noun: &'static str,
     form: FormView,
+    notice: Option<&'static str>,
     csrf_token: String,
 }
 
@@ -649,6 +660,7 @@ fn notice_for(code: Option<&str>) -> Option<&'static str> {
     match code? {
         "saved" => Some("Saved."),
         "created" => Some("Added."),
+        "added_another" => Some("Added. Fill in the next one."),
         "archived" => Some("Archived."),
         "ended" => Some("Ended."),
         "nothing" => Some("There was nothing to change."),
@@ -1334,35 +1346,78 @@ async fn change_view<R: ListResource>(
 
 // ===== Records =====
 
+/// The new form. The link that opens it may fill in fields by name, such as
+/// `/segments/new?video_id=<id>` from a video's page; a pick that isn't one of this person's
+/// choices is left empty. Nothing here is trusted: saving checks access again.
 async fn new_page<R: Resource>(
     State(state): State<AppState>,
     signed_in: SignedIn,
     session: Session,
+    RawQuery(raw): RawQuery,
 ) -> Result<Response, AppError> {
     if !R::can_insert(&signed_in.access) {
         return Err(AppError::Forbidden);
     }
+    let pairs = query_pairs(raw.as_deref());
     let mut conn = state.pool.acquire().await?;
     let choices = R::choices(&mut conn, &signed_in.access).await?;
-    let values = R::new_values(&mut conn, &signed_in).await?;
+    let mut values = R::new_values(&mut conn, &signed_in).await?;
+    values.extend(prefill(R::FIELDS, &choices, &pairs));
+    R::follow_on(&mut conn, &mut values).await?;
     drop(conn);
     let csrf_token = csrf::token(&session).await?;
+    let mut form = form::view(
+        R::FIELDS,
+        &values,
+        &FieldErrors::new(),
+        &choices,
+        R::PATH.to_string(),
+        "Add",
+        &csrf_token,
+        None,
+    );
+    form.add_another = true;
     render(NewPage {
         path: R::PATH,
         list_title: R::DEF.title,
         noun: R::NOUN,
-        form: form::view(
-            R::FIELDS,
-            &values,
-            &FieldErrors::new(),
-            &choices,
-            R::PATH.to_string(),
-            "Add",
-            &csrf_token,
-            None,
-        ),
+        form,
+        notice: notice_for(first(&pairs, "notice")),
         csrf_token,
     })
+}
+
+/// The values in a new form's link that name one of its fields. A pick must be one of the
+/// choices offered, so a link can't put anything on the form that the person couldn't pick.
+fn prefill(
+    fields: &[Field],
+    choices: &HashMap<&'static str, Vec<Choice>>,
+    pairs: &[(String, String)],
+) -> Vec<(String, String)> {
+    fields
+        .iter()
+        .filter_map(|field| {
+            let value = first(pairs, field.name)?;
+            let allowed = field.kind != form::FieldKind::Choice
+                || choices
+                    .get(field.name)
+                    .is_some_and(|list| list.iter().any(|c| c.value == value));
+            allowed.then(|| (field.name.to_string(), value.to_string()))
+        })
+        .collect()
+}
+
+/// Where "Add and add another" goes: a fresh new form that keeps the picks just made (the
+/// video, the kind), so the next one only needs its own details.
+fn add_another_url(path: &str, fields: &[Field], raw: &HashMap<String, String>) -> String {
+    let mut query = form_urlencoded::Serializer::new(String::new());
+    for field in fields.iter().filter(|f| f.kind == form::FieldKind::Choice) {
+        if let Some(value) = raw.get(field.name).filter(|v| !v.is_empty()) {
+            query.append_pair(field.name, value);
+        }
+    }
+    query.append_pair("notice", "added_another");
+    format!("{path}/new?{}", query.finish())
 }
 
 /// Reads a posted form; Err is the form to show again.
@@ -1415,11 +1470,13 @@ async fn create<R: Resource>(
             None,
         );
         form.error = message;
+        form.add_another = true;
         render(NewPage {
             path: R::PATH,
             list_title: R::DEF.title,
             noun: R::NOUN,
             form,
+            notice: None,
             csrf_token: token.clone(),
         })
     };
@@ -1453,6 +1510,9 @@ async fn create<R: Resource>(
     }
     .await;
     match result {
+        Ok(_) if raw.get("add_another").is_some_and(|v| v == "true") => {
+            Ok(Redirect::to(&add_another_url(R::PATH, R::FIELDS, &raw)).into_response())
+        }
         Ok(id) => Ok(Redirect::to(&format!("{}/{id}?notice=created", R::PATH)).into_response()),
         Err(err) => match write::refusal_message(&err, R::explain) {
             Some(message) => again(FieldErrors::new(), Some(message)),
