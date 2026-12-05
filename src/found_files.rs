@@ -53,6 +53,7 @@ pub fn routes() -> Router<AppState> {
         .route(&format!("{PATH}/{{id}}/add"), post(add_one))
         .route(&format!("{PATH}/{{id}}/match"), post(match_one))
         .route(&format!("{PATH}/{{id}}/ignore"), post(ignore_one))
+        .route(&format!("{PATH}/{{id}}/file-into-shoot"), post(file_one))
 }
 
 // ===== Folder rules =====
@@ -278,6 +279,8 @@ pub async fn scan(pool: &PgPool, meta: &RequestMeta) -> Result<Option<Scanned>, 
         }
     }
     tx.commit().await?;
+    // Read the new finds' slates, off this request: video can take a while.
+    crate::slates::read_soon(pool.clone());
     Ok(Some(done))
 }
 
@@ -337,15 +340,22 @@ pub async fn add_asset(
     let at = workflow::start(&mut *conn, &assets::KIND, None, None)
         .await
         .map_err(database_error)?;
+    // The shoot its slate names, when that shoot is on the same calendar.
     let asset = sqlx::query_scalar!(
-        "INSERT INTO assets (calendar_id, kind_id, name, workflow_id, state_id, file_path)
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING pkid",
+        "INSERT INTO assets (calendar_id, kind_id, name, workflow_id, state_id, file_path,
+                             appointment_id)
+         VALUES ($1, $2, $3, $4, $5, $6,
+                 (SELECT a.pkid FROM found_file_shoots s
+                    JOIN appointments a ON a.pkid = s.appointment_id
+                   WHERE s.found_file_id = $7 AND a.calendar_id = $1 AND a.archived_at IS NULL))
+         RETURNING pkid",
         found.calendar_id,
         kind_id,
         name,
         at.workflow_id,
         at.state_id,
         found.path,
+        found_id,
     )
     .fetch_one(&mut *conn)
     .await?;
@@ -412,6 +422,8 @@ fn size_text(bytes: i64) -> String {
 struct ListRow {
     id: Uuid,
     path: String,
+    /// The shoot its slate names, and whether it only follows a slate before it.
+    shoot: Option<(String, bool)>,
     calendar: String,
     video: Option<String>,
     kind: Option<String>,
@@ -440,8 +452,12 @@ struct ListQuery {
     found: Option<usize>,
     added: Option<usize>,
     ignored: Option<usize>,
+    filed: Option<usize>,
     error: Option<String>,
 }
+
+const NONE_TO_FILE: &str = "None of the ticked files can be moved by its slate: only files in an \
+    inbox folder whose slate names a shoot with a folder on the NAS can.";
 
 const NO_ROOT: &str = "There is no file root yet: an admin sets it under Admin > Settings.";
 
@@ -464,11 +480,16 @@ async fn list(
         }),
         (None, Some(added), _) => Some(format!("Added {added} as new assets.")),
         (None, None, Some(ignored)) => Some(format!("Ignored {ignored}.")),
+        _ if query.filed.is_some() => Some(format!(
+            "Moved {} into their shoots' folders.",
+            query.filed.unwrap_or(0)
+        )),
         _ => None,
     };
     let error = match query.error.as_deref() {
         Some("no_root") => Some(NO_ROOT.to_string()),
         Some("none_ticked") => Some("Tick at least one file first.".to_string()),
+        Some("none_to_file") => Some(NONE_TO_FILE.to_string()),
         Some("no_kind") => Some(
             "Some ticked files have no kind guessed. Pick a kind for them under \"Kind\", \
              or add them one at a time."
@@ -494,12 +515,14 @@ async fn render_list(
     let mut conn = state.pool.acquire().await?;
     let rows = sqlx::query!(
         r#"SELECT f.pkid, f.path, c.name AS calendar, v.working_title AS "video?",
-                  k.label AS "kind?", f.size_bytes,
+                  k.label AS "kind?", f.size_bytes, ap.name AS "shoot?", s.follows AS "follows?",
                   to_char(f.modified_at AT TIME ZONE $3, 'YYYY-MM-DD HH24:MI') AS "modified!"
              FROM found_files f
              JOIN calendars c ON c.pkid = f.calendar_id AND c.archived_at IS NULL
              LEFT JOIN videos v ON v.pkid = f.video_id
              LEFT JOIN asset_kinds k ON k.pkid = f.kind_id
+             LEFT JOIN found_file_shoots s ON s.found_file_id = f.pkid
+             LEFT JOIN appointments ap ON ap.pkid = s.appointment_id
             WHERE f.asset_id IS NULL AND f.ignored_at IS NULL
               AND ($1 OR f.calendar_id = ANY($2))
             ORDER BY f.found_at DESC, f.path
@@ -514,6 +537,7 @@ async fn render_list(
     .map(|r| ListRow {
         id: r.pkid,
         path: r.path,
+        shoot: r.shoot.map(|name| (name, r.follows.unwrap_or(false))),
         calendar: r.calendar,
         video: r.video,
         kind: r.kind,
@@ -603,6 +627,20 @@ async fn bulk(
     let adding = match field("action") {
         "add" => true,
         "ignore" => false,
+        "file" => {
+            if ids.is_empty() {
+                return Ok(Redirect::to(&format!("{PATH}?error=none_ticked")).into_response());
+            }
+            return file_many(
+                &state,
+                &signed_in,
+                &session,
+                &meta,
+                field("csrf_token"),
+                &ids,
+            )
+            .await;
+        }
         _ => return Err(AppError::BadRequest),
     };
     if ids.is_empty() {
@@ -685,6 +723,19 @@ async fn bulk(
     Ok(Redirect::to(&format!("{PATH}?{what}={done}")).into_response())
 }
 
+/// A label as people read it: "Main brand · Advent hope · Studio A · slate 42 · Sermon".
+fn slate_text(label: &serde_json::Value) -> String {
+    ["client", "project", "location", "id", "name"]
+        .iter()
+        .filter_map(|key| match label.get(key)? {
+            serde_json::Value::String(text) if !text.trim().is_empty() => Some(text.clone()),
+            serde_json::Value::Number(n) => Some(format!("slate {n}")),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
 fn refusal(err: &sqlx::Error) -> Option<String> {
     write::refusal_message(err, |name| match name {
         "found_files_video_on_calendar" | "video_assets_video_on_calendar" => {
@@ -733,7 +784,29 @@ struct ShowPage {
     kinds: Vec<KindChoice>,
     videos: Vec<VideoChoice>,
     planned: Vec<AssetChoice>,
+    shoot: Option<ShootView>,
+    slate: SlateView,
+    /// May move it into its shoot's folder (an inbox find with a shoot by slate).
+    can_file: bool,
     error: Option<String>,
+}
+
+/// What the find's slate says, on its page.
+enum SlateView {
+    /// Not read yet: video and sound wait for ffmpeg, and reading takes a while.
+    Unread,
+    /// Read, and it carries no slate of its own.
+    None,
+    /// Its own slate: from a QR code or from timecode, and what it says.
+    Own { from_qr: bool, text: String },
+}
+
+/// The shoot a find is filed under by slate.
+struct ShootView {
+    id: Uuid,
+    name: String,
+    /// The QR slate before it in its folder, when it has no slate of its own.
+    after: Option<String>,
 }
 
 async fn show(
@@ -833,8 +906,47 @@ async fn show_page(
     } else {
         Vec::new()
     };
+    let read = sqlx::query!(
+        "SELECT from_qr, label FROM found_file_slates WHERE found_file_id = $1",
+        id
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    let slate = match read {
+        None => SlateView::Unread,
+        Some(r) => match (r.from_qr, r.label) {
+            (Some(from_qr), Some(label)) => SlateView::Own {
+                from_qr,
+                text: slate_text(&label),
+            },
+            _ => SlateView::None,
+        },
+    };
+    let shoot = sqlx::query!(
+        "SELECT a.pkid, a.name, s.follows, s.slate_path
+           FROM found_file_shoots s JOIN appointments a ON a.pkid = s.appointment_id
+          WHERE s.found_file_id = $1",
+        id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .map(|r| ShootView {
+        id: r.pkid,
+        name: r.name,
+        after: r.follows.unwrap_or(false).then_some(r.slate_path).flatten(),
+    });
+    let can_file = open
+        && to_file(&mut conn, &[id]).await?.first().is_some_and(|f| {
+            f.shoot_folder.is_some()
+                && [f.calendar_id, f.shoot_calendar_id].iter().all(|c| {
+                    access.allows(Screen::FoundFiles, Permission::Modify, Scope::Calendar(*c))
+                })
+        });
     let root = files::root(&mut conn).await?;
     render(ShowPage {
+        shoot,
+        slate,
+        can_file,
         csrf_token: csrf::token(session).await?,
         id,
         copy_path: root.map(|r| files::full_path(&r.path, &f.path)),
@@ -1034,6 +1146,171 @@ async fn ignore_one(
     .rows_affected();
     tx.commit().await?;
     Ok(Redirect::to(&format!("{PATH}?ignored={done}")).into_response())
+}
+
+// ===== Filing inbox finds by their slates =====
+
+/// An open find, its shoot by slate, and where that shoot keeps its footage.
+struct ToFile {
+    id: Uuid,
+    path: String,
+    calendar_id: Uuid,
+    shoot_calendar_id: Uuid,
+    shoot_video_id: Uuid,
+    shoot_folder: Option<String>,
+}
+
+/// The finds among `ids` that are still open, in an `inbox/` folder, and whose slate names a
+/// live shoot.
+async fn to_file(conn: &mut PgConnection, ids: &[Uuid]) -> Result<Vec<ToFile>, sqlx::Error> {
+    Ok(sqlx::query!(
+        "SELECT f.pkid, f.path, f.calendar_id, a.calendar_id AS shoot_calendar_id,
+                a.video_id, a.folder_path
+           FROM found_files f
+           JOIN found_file_shoots s ON s.found_file_id = f.pkid
+           JOIN appointments a ON a.pkid = s.appointment_id AND a.archived_at IS NULL
+          WHERE f.pkid = ANY($1) AND f.asset_id IS NULL AND f.ignored_at IS NULL
+          ORDER BY f.path",
+        ids
+    )
+    .fetch_all(conn)
+    .await?
+    .into_iter()
+    .filter(|r| crate::slates::in_inbox(&r.path))
+    .map(|r| ToFile {
+        id: r.pkid,
+        path: r.path,
+        calendar_id: r.calendar_id,
+        shoot_calendar_id: r.shoot_calendar_id,
+        shoot_video_id: r.video_id,
+        shoot_folder: r.folder_path,
+    })
+    .collect())
+}
+
+/// Moving a find into its shoot takes Found files modify where it is and where it goes.
+fn require_filing(access: &Access, find: &ToFile) -> Result<(), AppError> {
+    for calendar in [find.calendar_id, find.shoot_calendar_id] {
+        access.require(
+            Screen::FoundFiles,
+            Permission::Modify,
+            Scope::Calendar(calendar),
+        )?;
+    }
+    Ok(())
+}
+
+/// "Move into the shoot's folder": an inbox find whose slate names a shoot goes into that
+/// shoot's `media/` (or `stills/` for a photo), and is then on the shoot's calendar and video.
+async fn file_one(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    session: Session,
+    meta: RequestMeta,
+    Path(id): Path<Uuid>,
+    Form(form): Form<CsrfForm>,
+) -> Result<Response, AppError> {
+    let scope = stored_scope(&state.pool, id).await?;
+    let mut conn = state.pool.acquire().await?;
+    let Some(find) = to_file(&mut conn, &[id]).await?.pop() else {
+        drop(conn);
+        return show_page(&state, &signed_in, &session, id, Some(NONE_TO_FILE.into())).await;
+    };
+    drop(conn);
+    require_filing(&signed_in.access, &find)?;
+    let mut tx = write::begin(
+        &state.pool,
+        &signed_in,
+        &session,
+        &meta,
+        &form.csrf_token,
+        Need::Screen(Screen::FoundFiles, Permission::Modify, scope),
+    )
+    .await?;
+    let (Some(root), Some(folder)) = (files::root(&mut tx).await?, find.shoot_folder.as_deref())
+    else {
+        drop(tx);
+        let message = "The shoot has no folder on the NAS yet, or there is no file root.";
+        return show_page(&state, &signed_in, &session, id, Some(message.into())).await;
+    };
+    let filed = crate::slates::file_into_shoot(
+        &mut tx,
+        &root.path,
+        id,
+        &find.path,
+        folder,
+        find.shoot_calendar_id,
+        find.shoot_video_id,
+    )
+    .await?;
+    match filed {
+        Ok(_) => {
+            tx.commit().await?;
+            Ok(Redirect::to(&format!("{PATH}/{id}")).into_response())
+        }
+        Err(message) => {
+            drop(tx);
+            show_page(&state, &signed_in, &session, id, Some(message)).await
+        }
+    }
+}
+
+/// The ticked finds that can be moved into their shoots, all at once. Refused as a whole when
+/// the person may not move one of them.
+async fn file_many(
+    state: &AppState,
+    signed_in: &SignedIn,
+    session: &Session,
+    meta: &RequestMeta,
+    csrf_token: &str,
+    ids: &[Uuid],
+) -> Result<Response, AppError> {
+    let mut conn = state.pool.acquire().await?;
+    let finds: Vec<ToFile> = to_file(&mut conn, ids)
+        .await?
+        .into_iter()
+        .filter(|f| f.shoot_folder.is_some())
+        .collect();
+    drop(conn);
+    for find in &finds {
+        require_filing(&signed_in.access, find)?;
+    }
+    let Some(first) = finds.first() else {
+        return Ok(Redirect::to(&format!("{PATH}?error=none_to_file")).into_response());
+    };
+    let need = Need::Screen(
+        Screen::FoundFiles,
+        Permission::Modify,
+        Scope::Calendar(first.calendar_id),
+    );
+    let mut tx = write::begin(&state.pool, signed_in, session, meta, csrf_token, need).await?;
+    let Some(root) = files::root(&mut tx).await? else {
+        return Ok(Redirect::to(&format!("{PATH}?error=no_root")).into_response());
+    };
+    let mut done = 0;
+    for find in &finds {
+        let Some(folder) = find.shoot_folder.as_deref() else {
+            continue;
+        };
+        let filed = crate::slates::file_into_shoot(
+            &mut tx,
+            &root.path,
+            find.id,
+            &find.path,
+            folder,
+            find.shoot_calendar_id,
+            find.shoot_video_id,
+        )
+        .await?;
+        if let Err(message) = filed {
+            // The ones already moved stay filed.
+            tx.commit().await?;
+            return render_list(state, signed_in, session, None, Some(message)).await;
+        }
+        done += 1;
+    }
+    tx.commit().await?;
+    Ok(Redirect::to(&format!("{PATH}?filed={done}")).into_response())
 }
 
 #[cfg(test)]

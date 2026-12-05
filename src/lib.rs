@@ -19,6 +19,7 @@ pub mod planning;
 pub mod project_sync;
 pub mod shoots;
 pub mod signed;
+pub mod slates;
 pub mod tz;
 pub mod uploads;
 pub mod workflows;
@@ -383,6 +384,7 @@ pub async fn build_router(pool: sqlx::PgPool, secure_cookies: bool) -> Result<Ro
         .merge(gear::router())
         .merge(library::router())
         .merge(found_files::routes())
+        .merge(slates::routes())
         .route("/", get(root))
         .with_state(state)
         .layer(auth_layer)

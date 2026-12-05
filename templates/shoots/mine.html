@@ -12,7 +12,7 @@
     <p>You aren't booked on anything ahead.</p>
     {% else %}
     <table>
-        <thead><tr><th>Starts</th><th>Ends</th><th>Appointment</th><th>Location</th><th>Video</th></tr></thead>
+        <thead><tr><th>Starts</th><th>Ends</th><th>Appointment</th><th>Location</th><th>Video</th><th>Slate</th></tr></thead>
         <tbody>
         {% for r in mine %}
         <tr>
@@ -21,6 +21,7 @@
             <td>{% if let Some(link) = r.link %}<a href="/appointments/{{ link }}">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}</td>
             <td>{{ r.location }}</td>
             <td>{{ r.video }}</td>
+            <td>{% if let Some(link) = r.link %}<a href="/appointments/{{ link }}/slate">Slate</a>{% endif %}</td>
         </tr>
         {% endfor %}
         </tbody>

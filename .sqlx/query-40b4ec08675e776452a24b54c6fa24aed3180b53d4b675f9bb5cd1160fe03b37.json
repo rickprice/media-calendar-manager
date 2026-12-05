@@ -1,0 +1,68 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.pkid, f.path, s.follows AS \"follows!\",\n                          f.asset_id IS NOT NULL AS \"added!\", f.ignored_at IS NOT NULL AS \"ignored!\"\n                     FROM found_file_shoots s\n                     JOIN found_files f ON f.pkid = s.found_file_id\n                    WHERE s.appointment_id = $1 AND ($2 OR f.calendar_id = ANY($3))\n                    ORDER BY f.path\n                    LIMIT 500",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "found_files",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_files",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "follows!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "found_file_shoots",
+            "name": "follows"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "added!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "ignored!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "40b4ec08675e776452a24b54c6fa24aed3180b53d4b675f9bb5cd1160fe03b37"
+}

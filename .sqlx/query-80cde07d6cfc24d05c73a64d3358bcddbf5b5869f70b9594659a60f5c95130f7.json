@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.path, s.from_qr FROM found_file_slates s\n                 JOIN found_files f ON f.pkid = s.found_file_id\n                WHERE f.path IN ('main-brand/inbox/C0001.mp4', 'main-brand/inbox/ZOOM0001.WAV')\n                ORDER BY f.path",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_files",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "from_qr",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "found_file_slates",
+            "name": "from_qr"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "80cde07d6cfc24d05c73a64d3358bcddbf5b5869f70b9594659a60f5c95130f7"
+}

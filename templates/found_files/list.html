@@ -8,7 +8,8 @@
 <article>
     <h1>Found files</h1>
     <p>Files on the NAS that no asset has yet. Each one's video and kind are guessed from the
-       folders it is in; check them, then add the file as a new asset, match it to a planned
+       folders it is in, and its shoot from its slate (a QR code in the picture, or timecode in
+       the sound); check them, then add the file as a new asset, match it to a planned
        asset on its page, or ignore it.</p>
     {% if let Some(notice) = notice %}<p role="status">{{ notice }}</p>{% endif %}
     {% if let Some(error) = error %}<p role="alert"><strong>{{ error }}</strong></p>{% endif %}
@@ -29,7 +30,7 @@
         <thead><tr>
             <th scope="col">Tick</th><th scope="col">File</th><th scope="col">Video (guess)</th>
             <th scope="col">Kind (guess)</th><th scope="col">Size</th><th scope="col">Changed</th>
-            <th scope="col">Calendar</th>
+            <th scope="col">Calendar</th><th scope="col">Shoot (slate)</th>
         </tr></thead>
         <tbody>
         {% for row in rows %}
@@ -41,6 +42,7 @@
             <td>{{ row.size }}</td>
             <td>{{ row.modified }}</td>
             <td>{{ row.calendar }}</td>
+            <td>{% if let Some((shoot, follows)) = row.shoot %}{{ shoot }}{% if *follows %} (after a slate){% endif %}{% endif %}</td>
         </tr>
         {% endfor %}
         </tbody>
@@ -54,6 +56,10 @@
         <button type="submit" name="action" value="add">Add ticked as new assets</button>
         <button type="submit" name="action" value="ignore" class="secondary">Ignore ticked</button>
     </div>
+    <button type="submit" name="action" value="file" class="secondary">Move ticked inbox files into their shoots' folders</button>
+    <small>Files whose slate names a shoot: its QR code or timecode, or the QR slate before
+       them in the same folder. Only files in an <code>inbox/</code> folder move; camera cards
+       stay where they were copied.</small>
 </form>
 {% endif %}
 {% endblock %}

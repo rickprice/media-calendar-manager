@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.pkid, f.path, f.calendar_id, a.calendar_id AS shoot_calendar_id,\n                a.video_id, a.folder_path\n           FROM found_files f\n           JOIN found_file_shoots s ON s.found_file_id = f.pkid\n           JOIN appointments a ON a.pkid = s.appointment_id AND a.archived_at IS NULL\n          WHERE f.pkid = ANY($1) AND f.asset_id IS NULL AND f.ignored_at IS NULL\n          ORDER BY f.path",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "found_files",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_files",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "calendar_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "found_files",
+            "name": "calendar_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "shoot_calendar_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "calendar_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "video_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "video_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "folder_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "folder_path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "1e196c2f0d23d2c6e8b35ed2cc751fe6d15f7a2f57aba6d2a247482c1e094f61"
+}

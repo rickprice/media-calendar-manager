@@ -50,7 +50,7 @@ pub fn routes() -> Router<AppState> {
 static CONVERTING: Semaphore = Semaphore::const_new(1);
 
 /// Where in the shoot's folder a file goes when the person names none.
-fn default_folder(name: &str) -> &'static str {
+pub(crate) fn default_folder(name: &str) -> &'static str {
     if uploads::has_extension(name, &PICTURES) {
         "stills"
     } else {

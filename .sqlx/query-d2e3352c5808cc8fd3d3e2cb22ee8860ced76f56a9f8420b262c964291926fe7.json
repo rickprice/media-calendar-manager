@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.label IS NULL FROM found_file_slates s\n           JOIN found_files f ON f.pkid = s.found_file_id\n          WHERE f.path = 'main-brand/inbox/sheets/notes.txt'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "?column?",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "d2e3352c5808cc8fd3d3e2cb22ee8860ced76f56a9f8420b262c964291926fe7"
+}

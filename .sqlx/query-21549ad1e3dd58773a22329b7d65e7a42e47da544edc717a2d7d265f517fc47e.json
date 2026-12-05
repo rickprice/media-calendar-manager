@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO found_file_slates (found_file_id, label) VALUES ($1, '{\"id\": 1}')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "21549ad1e3dd58773a22329b7d65e7a42e47da544edc717a2d7d265f517fc47e"
+}

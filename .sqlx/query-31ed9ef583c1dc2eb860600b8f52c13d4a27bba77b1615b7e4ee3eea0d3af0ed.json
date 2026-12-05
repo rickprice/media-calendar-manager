@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE app_settings SET slate_page_url = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "31ed9ef583c1dc2eb860600b8f52c13d4a27bba77b1615b7e4ee3eea0d3af0ed"
+}

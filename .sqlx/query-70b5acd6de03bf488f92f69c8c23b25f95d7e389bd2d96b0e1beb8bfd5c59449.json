@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.pkid, a.name, s.follows, s.slate_path\n           FROM found_file_shoots s JOIN appointments a ON a.pkid = s.appointment_id\n          WHERE s.found_file_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "follows",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "found_file_shoots",
+            "name": "follows"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "slate_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_file_shoots",
+            "name": "slate_path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "70b5acd6de03bf488f92f69c8c23b25f95d7e389bd2d96b0e1beb8bfd5c59449"
+}

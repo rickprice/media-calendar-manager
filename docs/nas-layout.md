@@ -217,6 +217,42 @@ clips; untick the box to keep the file exactly as recorded. The re-encode is the
 exception to "originals as they came off the card", and only for video uploaded this way.
 Then add the files as assets from Found files, like a copied card.
 
+### Slates
+
+Every shoot has a slate: **Slate** on the shoot's page (and on My appointments) shows a QR code
+holding the calendar, the video, the location, the shoot's name and its **slate number**, a
+number the app gives each shoot once and never reuses. It is the label format of
+[field-label-tools](https://github.com/rickprice/field-label-tools): hold the code up in front
+of each camera for a couple of seconds at the start of the first take or after a card change,
+or print the page and tape it to a board. When an admin has saved the address of
+field-label-tools' slate page (Admin > Settings), **Open slate and timecode** opens it with the
+shoot filled in; it plays the same fields as timecode, so a sound recorder or a camera's sound
+input that hears it carries the shoot in every file, with no picture needed.
+
+After each look for new files, the server reads each new find once, in the background, one file
+at a time:
+
+- a photo (JPEG, PNG, or camera RAW: CR2, CR3, NEF, ARW, DNG, RAF, RW2…): a QR code;
+- a video (including MXF and AVCHD): a QR code in its first two minutes, else timecode in any
+  sound channel;
+- a sound file (WAV, BWF, FLAC, MP3, AAC…): timecode in any channel.
+
+A file with no slate of its own **follows the QR slate before it** in the same folder, by name,
+because cameras number their files in the order they shot them: shoot the slate once and the
+clips or photos after it on that card are the same shoot, until the next slate. When a card
+rolls over into its next numbered folder (`DCIM/100CANON`, then `101CANON`; `100GOPRO`, then
+`101GOPRO`), the run carries on into it. A find whose slate names
+a shoot on its own calendar guesses that shoot's video, shows the shoot in Found files, and
+once added its asset belongs to the shoot (which is what releases are worked out from). The
+shoot's slate page lists every file filed by it.
+
+**Filing the inbox.** A find in an `inbox/` folder whose slate names a shoot can be moved into
+that shoot's folder from Found files, one at a time or all ticked at once: photos into
+`stills/`, everything else into `media/`, never over a file that is there. Camera cards copied
+into `shoots/` stay exactly where they were copied (rule 3); their slate only links them to the
+shoot. Reading video and sound needs `ffmpeg` and `ffprobe` on the server; without them those
+files wait unread.
+
 ### MXF cards
 
 Pro cameras (Sony XDCAM and XAVC, Panasonic P2, Canon XF) record MXF files inside the card's
