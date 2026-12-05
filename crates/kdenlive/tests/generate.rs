@@ -171,11 +171,16 @@ fn lays_out_a_show() {
     }
     assert_eq!(prop(track(5), "kdenlive:audio_track"), None);
 
-    // V1: blank under the intro, the song, then placeholders for the interview and outro.
+    // V1 runs the whole rundown in order: the intro's placeholder (its logo is on V2), the
+    // song, then placeholders for the interview and outro.
     let v1 = items(first_playlist(5));
     assert_eq!(v1.len(), 4, "{v1:?}");
+    assert_eq!((v1[0].1, v1[0].2), (0, 99));
+    assert_eq!(
+        prop(by_id(&doc, &v1[0].0), "kdenlive:clipname"),
+        Some("Intro (placeholder)")
+    );
     assert_eq!((v1[3].1, v1[3].2), (0, 49));
-    assert_eq!((v1[0].0.as_str(), v1[0].1), ("blank", 100));
     assert_eq!((v1[1].1, v1[1].2), (0, 249));
     assert_eq!((v1[2].1, v1[2].2), (0, 1499));
     let placeholder = by_id(&doc, &v1[2].0);
@@ -273,14 +278,15 @@ fn lays_out_a_show() {
         .collect();
     assert_eq!(
         folders,
-        ["Sequences", "B-roll", "Intro", "Song", "Placeholders"]
+        ["Sequences", "B-roll", "Intro", "Placeholders", "Song"]
     );
     let entries: Vec<_> = bin.children().filter(|c| c.has_tag_name("entry")).collect();
-    // broll, logo, theme, cam, two placeholders, sequence
-    assert_eq!(entries.len(), 7);
-    assert_eq!(entries[6].attribute("producer"), Some(seq_id));
-    let resources: Vec<_> = entries[..4]
+    // broll, logo, theme, intro placeholder, cam, two placeholders, sequence
+    assert_eq!(entries.len(), 8);
+    assert_eq!(entries[7].attribute("producer"), Some(seq_id));
+    let resources: Vec<_> = [0, 1, 2, 4]
         .iter()
+        .map(|&i| &entries[i])
         .map(|e| prop(by_id(&doc, e.attribute("producer").unwrap()), "resource").unwrap())
         .collect();
     assert_eq!(
@@ -298,7 +304,87 @@ fn lays_out_a_show() {
         .collect();
     ids.sort();
     ids.dedup();
-    assert_eq!(ids.len(), 7, "bin ids must be unique");
+    assert_eq!(ids.len(), 8, "bin ids must be unique");
+}
+
+/// Pictures still to come stand in as named, coloured clips on their own tracks, and the
+/// guide says what sound is still to come.
+#[test]
+fn placeholders_stand_in_for_pictures_to_come() {
+    let xml = make(
+        r#"
+title: T
+profile: atsc_1080p_25
+segments:
+  - title: Talk
+    kind: talk
+    planned: 10
+    note: "still to come: Theme"
+    placeholders:
+      - { name: Pastor on camera, track: V1 }
+      - { name: Church outside, track: V2, at: 2, length: 3 }
+  - title: Close
+    clips:
+      - { asset: cam.mov, track: V1 }
+    placeholders:
+      - { name: Logo, track: V2 }
+"#,
+    )
+    .unwrap();
+    let doc = roxmltree::Document::parse(&xml).unwrap();
+    let playlist = |name: &str| {
+        // The first playlist of the track whose clips include `name`.
+        doc.descendants()
+            .filter(|n| n.has_tag_name("playlist"))
+            .find(|p| {
+                p.children().any(|e| {
+                    e.attribute("producer")
+                        .is_some_and(|id| prop(by_id(&doc, id), "kdenlive:clipname") == Some(name))
+                })
+            })
+            .unwrap_or_else(|| panic!("no track holds {name}"))
+    };
+    let named = |items: Vec<(String, u64, u64)>| -> Vec<(String, u64, u64)> {
+        items
+            .into_iter()
+            .map(|(p, i, o)| {
+                let name = if p == "blank" {
+                    p
+                } else {
+                    prop(by_id(&doc, &p), "kdenlive:clipname")
+                        .unwrap_or("file")
+                        .to_string()
+                };
+                (name, i, o)
+            })
+            .collect()
+    };
+    // V1: the pastor for the whole talk, then the camera.
+    assert_eq!(
+        named(items(playlist("Pastor on camera (placeholder)"))),
+        [
+            ("Pastor on camera (placeholder)".to_string(), 0, 249),
+            ("file".to_string(), 0, 249),
+        ]
+    );
+    // V2: two seconds in, three seconds long; then the logo over all of the close.
+    assert_eq!(
+        named(items(playlist("Church outside (placeholder)"))),
+        [
+            ("blank".to_string(), 50, 0),
+            ("Church outside (placeholder)".to_string(), 0, 74),
+            ("blank".to_string(), 250 - 125, 0),
+            ("Logo (placeholder)".to_string(), 0, 249),
+        ]
+    );
+    let seq = doc
+        .descendants()
+        .find(|n| prop(*n, "kdenlive:producer_type") == Some("17"))
+        .unwrap();
+    let guides: serde_json::Value =
+        serde_json::from_str(prop(seq, "kdenlive:sequenceproperties.guides").unwrap()).unwrap();
+    assert_eq!(guides[0]["comment"], "Talk: still to come: Theme");
+    assert_eq!(guides[1]["comment"], "Close");
 }
 
 #[test]
@@ -410,6 +496,10 @@ fn explains_mistakes() {
             .contains("no sound")
     );
     assert!(err("segments:\n  - { title: S }\n").contains("has no length"));
+    assert!(err(
+        "segments:\n  - { title: S, planned: 5, placeholders: [ { name: Music, track: A1 } ] }\n"
+    )
+    .contains("go on video tracks"));
     assert!(err(
         "segments:\n  - { title: S, clips: [ { asset: a.mov, track: V1, from: 8, length: 5 } ] }\n"
     )

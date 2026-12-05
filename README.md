@@ -171,7 +171,8 @@ offline, so a pull request with stale `.sqlx/` fails before it merges.
 ## Kdenlive starter projects
 
 `crates/kdenlive` writes a Kdenlive project from a rundown: segments end to end with a coloured
-guide over each, every file in the bin, and a placeholder where a segment has no footage yet. It
+guide over each, every file in the bin, a placeholder on V1 where a segment has nothing there
+yet, and a named placeholder for each picture still to be shot or made. It
 has no database code, so it runs on its own:
 
 ```sh

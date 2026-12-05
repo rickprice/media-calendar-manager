@@ -267,7 +267,10 @@ holds:
   placeholder when it has neither a length nor anything placed);
 - each segment's assets that have a file, placed by kind: A-roll on V1 (its sound on A1),
   B-roll, stock, graphics, lower thirds and photos on V2, voice-over on A2, music on A3,
-  sound effects on A4. One per track per segment; the rest, thumbnails, captions and anything
+  sound effects on A4. A picture asset with no file yet gets a named placeholder on its track,
+  and sound still to come is named on the segment's guide; V1 always has something, the
+  segment's own placeholder when nothing else is there. One per track per segment; the rest,
+  thumbnails, captions and anything
   whose length can't be known go in the bin, in the segment's folder. Video-wide assets go
   in a "Video" bin folder;
 - clip paths in full under the file root (`FILE_ROOT`, else the one saved under Admin >

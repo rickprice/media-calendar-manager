@@ -111,6 +111,29 @@ pub struct Segment {
     pub planned: Option<Length>,
     #[serde(default)]
     pub clips: Vec<Clip>,
+    /// Coloured stand-ins for pictures that aren't shot or made yet, each named after what
+    /// it stands for, so the editor sees where it goes.
+    #[serde(default)]
+    pub placeholders: Vec<Placeholder>,
+    /// Added to the segment's guide, after its title: "still to come: theme music".
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+/// A coloured clip on a video track standing in for a picture that doesn't exist yet.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Placeholder {
+    /// What it stands for; the clip is called "<name> (placeholder)".
+    pub name: String,
+    /// `V1`, `V2` …: a placeholder has no sound, so only video tracks.
+    pub track: TrackRef,
+    /// Where it starts, counted from the start of the segment. Default 0.
+    #[serde(default)]
+    pub at: Option<Length>,
+    /// Default: the rest of the segment, or 5 seconds.
+    #[serde(default)]
+    pub length: Option<Length>,
 }
 
 /// One file placed on the timeline inside a segment.
