@@ -15,6 +15,7 @@ pub mod gear;
 pub mod library;
 pub mod markdown;
 pub mod models;
+pub mod paperwork;
 pub mod password;
 pub mod planning;
 pub mod project_sync;
@@ -55,7 +56,7 @@ struct DashboardTemplate {
 }
 
 /// The planning pages, and the screen each needs on at least one calendar.
-const PLANNING: [(access::Screen, &str, &str, &str); 49] = [
+const PLANNING: [(access::Screen, &str, &str, &str); 50] = [
     (
         access::Screen::Videos,
         "/calendar",
@@ -350,6 +351,12 @@ const PLANNING: [(access::Screen, &str, &str, &str); 49] = [
         "Talent",
         "company-wide: actors, models and guests, with their contact details",
     ),
+    (
+        access::Screen::Talent,
+        "/paperwork",
+        "Scanned paperwork",
+        "company-wide: signed release forms and other scans filed from the NAS paperwork inbox",
+    ),
 ];
 
 /// Sessions end after this long without a click (guess; see the Security baseline).
@@ -386,6 +393,8 @@ pub async fn build_router(pool: sqlx::PgPool, secure_cookies: bool) -> Result<Ro
         .merge(library::router())
         .merge(found_files::routes())
         .merge(slates::routes())
+        .merge(paperwork::routes())
+        .merge(crud::resource_routes::<paperwork::PaperworkFolders>())
         .route("/", get(root))
         .with_state(state)
         .layer(auth_layer)

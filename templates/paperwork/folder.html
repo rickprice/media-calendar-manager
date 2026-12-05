@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block head %}{% if has_diagram %}{% include "mermaid.html" %}{% endif %}{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb"><ul><li><a href="{{ path }}">{{ list_title }}</a></li><li>{{ title }}</li></ul></nav>
+{% if let Some(notice) = notice %}<p role="status">{{ notice }}</p>{% endif %}
+<article>
+    <h1>{{ title }}</h1>
+    <p><a href="/paperwork/{{ number }}" role="button">Print the cover sheet</a></p>
+    <p><small>Scan the cover sheet behind the paperwork into <code>_company/paperwork/inbox/</code>,
+       and the PDF moves into the folder below by itself. One sheet can be used again and again.</small></p>
+    {% include "crud/form.html" %}
+</article>
+<form method="post" action="{{ path }}/{{ id }}/archive">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="secondary">Archive</button>
+</form>
+{% endblock %}

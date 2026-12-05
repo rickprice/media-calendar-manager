@@ -58,6 +58,10 @@ FFmpeg also lets the slate reader look for shoot slates in found video and sound
 with LibRaw, linked in at build time: the Nix package brings it, and a build outside Nix needs
 LibRaw's development files and libclang (Debian/Ubuntu: `libraw-dev libclang-dev pkg-config`).
 
+Point the office scanner's "scan to folder" at `_company/paperwork/inbox/` so scanned
+paperwork is filed by its label (docs/nas-layout.md, "Scanned paperwork"). PDFs are read in
+pure Rust, so there is nothing more to install.
+
 To play slates as timecode, host field-label-tools' slate page (`label-qr-gui/web/index.html`,
 one static file) anywhere people can open it on a phone or laptop at the shoot, such as beside
 this app behind the same proxy, and save its address under Admin > Settings.

@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.name, t.archived_at IS NOT NULL AS \"archived!\",\n                          (SELECT x.file_path FROM talent_releases x WHERE x.form_number = f.number)\n                            AS filed\n                     FROM talent_release_forms f JOIN talent t ON t.pkid = f.talent_id\n                    WHERE f.number = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "talent",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "archived!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "filed",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "84cacbdeb622d171a8c892717204be4c87db9139aba4f66acb68abcf35d12f86"
+}

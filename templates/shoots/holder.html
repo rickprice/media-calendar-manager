@@ -45,6 +45,30 @@
 
 {% if can_file %}
 <article>
+    <h2>Print a release form to sign</h2>
+    <form method="post" action="{{ path }}/{{ id }}/release-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        {% if ask_holder %}
+        <label>Who will sign
+            <input type="text" name="holder" maxlength="200" required>
+            <small>The owner or manager granting it.</small>
+        </label>
+        {% endif %}
+        <label>What it covers
+            <textarea name="covers" required rows="3"></textarea>
+            <small>Markdown: what is agreed: media, territory, term. It is printed on the form.</small>
+        </label>
+        <label>Lasts (months, optional)
+            <input type="number" name="valid_for_months" min="1" max="1200" step="1">
+            <small>Empty: it never expires. Counted from the day the signed form is scanned.</small>
+        </label>
+        <button type="submit">Make the form</button>
+    </form>
+    <small>The form carries a code. Scan it once signed into <code>_company/paperwork/inbox/</code>
+       on the NAS and it is filed here as a signed release by itself (<a href="/paperwork">Scanned paperwork</a>).</small>
+</article>
+
+<article>
     <h2>File a signed release</h2>
     {% include "shoots/file_release.html" %}
 </article>

@@ -58,8 +58,9 @@ sha2 = "0.11"
 
 # Shoot slates: the label QR code and timecode of field-label-tools, and reading them back
 # from video, sound and photos (ffmpeg/ffprobe at run time; RAW photos need LibRaw at build
-# time: `libraw_r` through pkg-config, and libclang for bindgen)
-field-label = { version = "0.6.0", features = ["qr", "media", "raw"] }
+# time: `libraw_r` through pkg-config, and libclang for bindgen; PDFs of scanned paperwork in
+# pure Rust)
+field-label = { version = "0.6.0", features = ["qr", "media", "raw", "pdf"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 # The camera's make, model and serial number in a photo's EXIF
 kamadak-exif = "0.6"

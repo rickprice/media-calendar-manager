@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT talent_id, covers, file_path, signed_at, expires_at, form_number\n             FROM talent_releases WHERE form_number = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "talent_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "talent_releases",
+            "name": "talent_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "covers",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "talent_releases",
+            "name": "covers"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "file_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "talent_releases",
+            "name": "file_path"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "signed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "talent_releases",
+            "name": "signed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "expires_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "talent_releases",
+            "name": "expires_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "form_number",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "talent_releases",
+            "name": "form_number"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "e395bf89c9def6b953be04aec3b5702163558360bf398d2b29a5275a3b8b5c11"
+}

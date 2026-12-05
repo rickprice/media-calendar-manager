@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO location_releases\n                            (location_id, holder, covers, signed_at, expires_at, file_path,\n                             form_number)\n                     SELECT location_id, holder, covers, $2::timestamptz,\n                            $2::timestamptz + make_interval(months => valid_for_months), $3, number\n                       FROM location_release_forms WHERE number = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b90922a9a07dcca8b2e3d05bceed29c96a6460c83957da9028f1df582b30bc14"
+}

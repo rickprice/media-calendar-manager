@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE locations l SET folder_path = $2\n                       FROM location_release_forms f\n                      WHERE f.number = $1 AND l.pkid = f.location_id AND l.folder_path IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "aac595f4202c5b825a071558ce04fbdaa69651980c1e2040b0c8adab8c19f365"
+}

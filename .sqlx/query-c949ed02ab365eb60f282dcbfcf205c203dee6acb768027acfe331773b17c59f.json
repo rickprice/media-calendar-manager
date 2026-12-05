@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(t.folder_path, talent_folder(t.pkid)) AS \"folder!\"\n                     FROM talent_release_forms f JOIN talent t ON t.pkid = f.talent_id\n                    WHERE f.number = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "folder!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "c949ed02ab365eb60f282dcbfcf205c203dee6acb768027acfe331773b17c59f"
+}

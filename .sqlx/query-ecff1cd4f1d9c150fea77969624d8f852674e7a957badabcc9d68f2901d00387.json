@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH l AS (INSERT INTO paperwork_labels (kind) VALUES ('talent_release') RETURNING number)\n         INSERT INTO talent_release_forms (number, talent_id, covers, valid_for_months)\n         SELECT l.number, $1, $2, $3 FROM l\n         RETURNING number",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "number",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "talent_release_forms",
+            "name": "number"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ecff1cd4f1d9c150fea77969624d8f852674e7a957badabcc9d68f2901d00387"
+}

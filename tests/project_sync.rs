@@ -274,7 +274,8 @@ async fn the_database_follows_the_kdenlive_project(pool: PgPool) {
     // And the Problems report lists it.
     let page = editing.get("/problems").await;
     assert!(
-        page.body.contains("/home/ed/Downloads/x.mov: outside the file root"),
+        page.body
+            .contains("/home/ed/Downloads/x.mov: outside the file root"),
         "{}",
         page.body
     );

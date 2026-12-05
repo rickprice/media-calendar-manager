@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO paperwork_scans (path, modified_at, number, page, filed_path, problem)\n         VALUES ($1, $2, $3, $4, $5, $6)\n         ON CONFLICT (path, modified_at) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Timestamptz",
+        "Int8",
+        "Int4",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "177e10c484111aadacf84f2b6a16458faede31d253865ac7dcf80a64c4a436e5"
+}

@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+
+{% block title %}Nothing printed{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<p role="alert">{{ message }}</p>
+<p><a href="{{ back }}">Back</a></p>
+{% endblock %}

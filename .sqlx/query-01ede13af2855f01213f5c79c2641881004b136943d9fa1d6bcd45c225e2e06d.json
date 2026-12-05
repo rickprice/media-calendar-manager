@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT l.name, l.archived_at IS NOT NULL AS \"archived!\",\n                          (SELECT x.file_path FROM location_releases x WHERE x.form_number = f.number)\n                            AS filed\n                     FROM location_release_forms f JOIN locations l ON l.pkid = f.location_id\n                    WHERE f.number = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "archived!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "filed",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "01ede13af2855f01213f5c79c2641881004b136943d9fa1d6bcd45c225e2e06d"
+}

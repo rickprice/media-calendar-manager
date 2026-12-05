@@ -1,0 +1,1223 @@
+//! Scanned paperwork filed by its label (docs/nas-layout.md, "Scanned paperwork").
+//!
+//! **Labels.** Every paperwork label is a field-label label: a QR code whose id is a number
+//! from `paperwork_labels` and whose extra field `paperwork` says its kind, so it is never
+//! taken for a shoot's slate. There are three kinds:
+//! - a **talent release form**, printed from the person's page with what it covers and for how
+//!   long (Insert on Talent);
+//! - a **location release form**, the same from the place's page, naming who will sign
+//!   (Insert on Locations);
+//! - a **folder label**, a cover sheet that names a folder on the NAS, for any other paperwork
+//!   (admins keep them under Admin > Paperwork folders).
+//!
+//! **Filing.** A scanner saves its PDFs (or a phone its photos) in `_company/paperwork/inbox/`.
+//! After every look for new files, the server reads each new one once, looking for a label
+//! from the last page back (`field_label::pdf`), and files it by itself: a signed release form
+//! moves into the person's or the place's paperwork folder as `<day>_release.pdf` and becomes
+//! their signed release, dated when it was scanned; a folder label's PDF moves into its folder.
+//! Anything it can't file stays in the inbox, and the Scanned paperwork page says why. PDFs are
+//! rendered in pure Rust (field-label's `pdf` feature, hayro): nothing to install.
+
+use std::{
+    collections::{BTreeMap, HashMap},
+    path::{Path as FsPath, PathBuf},
+};
+
+use askama::Template;
+use axum::{
+    extract::{Path, State},
+    http::header,
+    response::{IntoResponse, Redirect, Response},
+    routing::{get, post},
+    Form, Router,
+};
+use chrono::{DateTime, SecondsFormat, SubsecRound, Utc};
+use field_label::LabelPayload;
+use serde::Deserialize;
+use sqlx::{PgConnection, PgPool};
+use tokio::sync::Semaphore;
+use tower_sessions::Session;
+use uuid::Uuid;
+
+use crate::{
+    access::{Access, Permission, Screen},
+    admin::SHOW_TIME,
+    audit::RequestMeta,
+    auth::SignedIn,
+    crud::{
+        form::{Choice, Field, FieldKind, FormView, Input},
+        list::{Column, Kind as ColumnKind, ListDef},
+        write::{self, Need},
+        ListResource, PageContext, Record, Resource,
+    },
+    csrf,
+    error::{render, AppError},
+    files, found_files,
+    markdown::markdown,
+    shoots::company,
+    uploads, AppState,
+};
+
+/// Where scans arrive, below the file root.
+pub const INBOX: &str = "_company/paperwork/inbox";
+
+/// The extra field that marks a label as paperwork, holding its kind.
+pub const MARK: &str = "paperwork";
+
+/// What the server reads besides PDFs: a photo of the paper from a phone.
+const PHOTOS: [&str; 3] = ["jpg", "jpeg", "png"];
+
+/// A scan this new may still be being written; it waits for the next look.
+const SETTLE_SECONDS: i64 = 60;
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/talent/{id}/release-form", post(print_talent_form))
+        .route("/locations/{id}/release-form", post(print_location_form))
+        .route("/paperwork", get(scans_page))
+        .route("/paperwork/look", post(look_now))
+        .route("/paperwork/{number}", get(label_page))
+        .route("/paperwork/{number}/label.svg", get(label_svg))
+}
+
+// ===== Labels =====
+
+/// The kind of thing a paperwork label names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    TalentRelease,
+    LocationRelease,
+    Folder,
+}
+
+impl Kind {
+    pub fn code(self) -> &'static str {
+        match self {
+            Kind::TalentRelease => "talent_release",
+            Kind::LocationRelease => "location_release",
+            Kind::Folder => "folder",
+        }
+    }
+
+    pub fn parse(code: &str) -> Option<Kind> {
+        [Kind::TalentRelease, Kind::LocationRelease, Kind::Folder]
+            .into_iter()
+            .find(|k| k.code() == code)
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            Kind::TalentRelease => "Talent release",
+            Kind::LocationRelease => "Location release",
+            Kind::Folder => "Paperwork",
+        }
+    }
+}
+
+/// The fields of a printed paperwork label.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Label {
+    pub number: i64,
+    pub kind: Kind,
+    /// The person, the place or the folder label's name.
+    pub name: String,
+    /// The place, for a location release.
+    pub location: String,
+    pub printed_at: DateTime<Utc>,
+}
+
+impl Label {
+    /// Its field-label label, stamped with when it was printed, so every copy is the same.
+    pub fn payload(&self) -> LabelPayload {
+        LabelPayload {
+            client: "Paperwork".into(),
+            project: self.kind.title().into(),
+            location: self.location.clone(),
+            id: u64::try_from(self.number).unwrap_or_default(),
+            name: self.name.clone(),
+            timestamp_utc: self.printed_at.to_rfc3339_opts(SecondsFormat::Secs, true),
+            extra: BTreeMap::from([(MARK.to_string(), self.kind.code().to_string())]),
+        }
+    }
+}
+
+/// Whether a read label is a paperwork label, and which: its number and kind.
+pub fn paperwork_of(label: &LabelPayload) -> Option<(i64, Kind)> {
+    let kind = Kind::parse(label.extra.get(MARK)?)?;
+    Some((i64::try_from(label.id).ok()?, kind))
+}
+
+/// What a label number names, with what its printed page shows.
+struct Printed {
+    label: Label,
+    /// Markdown: what a release covers.
+    covers: String,
+    valid_for_months: Option<i32>,
+    /// Who signs a location release.
+    holder: String,
+    /// The folder a folder label files into.
+    folder_path: String,
+    /// The person's or the place's page.
+    holder_link: String,
+    archived: bool,
+}
+
+async fn printed(conn: &mut PgConnection, number: i64) -> Result<Option<Printed>, sqlx::Error> {
+    let Some(made) = sqlx::query!(
+        "SELECT kind, made_at FROM paperwork_labels WHERE number = $1",
+        number
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    else {
+        return Ok(None);
+    };
+    let Some(kind) = Kind::parse(&made.kind) else {
+        return Ok(None);
+    };
+    let printed_at = made.made_at.trunc_subsecs(0);
+    Ok(Some(match kind {
+        Kind::TalentRelease => {
+            let r = sqlx::query!(
+                "SELECT f.covers, f.valid_for_months, t.pkid, t.name
+                   FROM talent_release_forms f JOIN talent t ON t.pkid = f.talent_id
+                  WHERE f.number = $1",
+                number
+            )
+            .fetch_one(conn)
+            .await?;
+            Printed {
+                label: Label {
+                    number,
+                    kind,
+                    name: r.name,
+                    location: String::new(),
+                    printed_at,
+                },
+                covers: r.covers,
+                valid_for_months: r.valid_for_months,
+                holder: String::new(),
+                folder_path: String::new(),
+                holder_link: format!("/talent/{}", r.pkid),
+                archived: false,
+            }
+        }
+        Kind::LocationRelease => {
+            let r = sqlx::query!(
+                "SELECT f.covers, f.valid_for_months, f.holder, l.pkid, l.name
+                   FROM location_release_forms f JOIN locations l ON l.pkid = f.location_id
+                  WHERE f.number = $1",
+                number
+            )
+            .fetch_one(conn)
+            .await?;
+            Printed {
+                label: Label {
+                    number,
+                    kind,
+                    name: r.name.clone(),
+                    location: r.name,
+                    printed_at,
+                },
+                covers: r.covers,
+                valid_for_months: r.valid_for_months,
+                holder: r.holder,
+                folder_path: String::new(),
+                holder_link: format!("/locations/{}", r.pkid),
+                archived: false,
+            }
+        }
+        Kind::Folder => {
+            let r = sqlx::query!(
+                r#"SELECT pkid, name, folder_path, archived_at IS NOT NULL AS "archived!"
+                     FROM paperwork_folders WHERE number = $1"#,
+                number
+            )
+            .fetch_one(conn)
+            .await?;
+            Printed {
+                label: Label {
+                    number,
+                    kind,
+                    name: r.name,
+                    location: String::new(),
+                    printed_at,
+                },
+                covers: String::new(),
+                valid_for_months: None,
+                holder: String::new(),
+                folder_path: r.folder_path,
+                holder_link: format!("{}/{}", PaperworkFolders::PATH, r.pkid),
+                archived: r.archived,
+            }
+        }
+    }))
+}
+
+/// Who may see a label of this kind: the people who may see the person or the place, or an
+/// admin for a folder label.
+fn may_see(access: &Access, kind: Kind) -> bool {
+    match kind {
+        Kind::TalentRelease => company(access, Screen::Talent, Permission::View),
+        Kind::LocationRelease => company(access, Screen::Locations, Permission::View),
+        Kind::Folder => access.is_admin(),
+    }
+}
+
+async fn visible(state: &AppState, signed_in: &SignedIn, number: i64) -> Result<Printed, AppError> {
+    let mut conn = state.pool.acquire().await?;
+    let found = printed(&mut conn, number)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if !may_see(&signed_in.access, found.label.kind) {
+        return Err(AppError::Forbidden);
+    }
+    Ok(found)
+}
+
+#[derive(Template)]
+#[template(path = "paperwork/label.html")]
+struct LabelPage {
+    csrf_token: String,
+    title: String,
+    number: i64,
+    is_release: bool,
+    is_location: bool,
+    name: String,
+    holder: String,
+    covers_html: String,
+    lasts: String,
+    folder_path: String,
+    holder_link: String,
+    archived: bool,
+}
+
+/// The page to print: a release form to sign, or a folder label's cover sheet.
+async fn label_page(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    session: Session,
+    Path(number): Path<i64>,
+) -> Result<Response, AppError> {
+    let p = visible(&state, &signed_in, number).await?;
+    let kind = p.label.kind;
+    render(LabelPage {
+        csrf_token: csrf::token(&session).await?,
+        title: match kind {
+            Kind::Folder => format!("Paperwork: {}", p.label.name),
+            _ => format!("{}: {}", kind.title(), p.label.name),
+        },
+        number,
+        is_release: kind != Kind::Folder,
+        is_location: kind == Kind::LocationRelease,
+        name: p.label.name,
+        holder: p.holder,
+        covers_html: markdown(&p.covers, None).html,
+        lasts: match p.valid_for_months {
+            None => "It does not expire.".into(),
+            Some(1) => "It lasts one month from the day it is signed.".into(),
+            Some(n) if n % 12 == 0 && n / 12 == 1 => {
+                "It lasts one year from the day it is signed.".into()
+            }
+            Some(n) if n % 12 == 0 => {
+                format!("It lasts {} years from the day it is signed.", n / 12)
+            }
+            Some(n) => format!("It lasts {n} months from the day it is signed."),
+        },
+        folder_path: p.folder_path,
+        holder_link: p.holder_link,
+        archived: p.archived,
+    })
+}
+
+/// The label's QR code, as an image for its page (never inline in it).
+async fn label_svg(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    Path(number): Path<i64>,
+) -> Result<Response, AppError> {
+    let p = visible(&state, &signed_in, number).await?;
+    let svg =
+        field_label::qr::label_svg(&p.label.payload(), 300).map_err(|_| AppError::Internal)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "image/svg+xml"),
+            (header::CACHE_CONTROL, "no-store"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        svg,
+    )
+        .into_response())
+}
+
+// ===== Printing a release form =====
+
+#[derive(Deserialize)]
+struct FormRequest {
+    csrf_token: String,
+    #[serde(default)]
+    holder: String,
+    covers: String,
+    #[serde(default)]
+    valid_for_months: String,
+}
+
+impl FormRequest {
+    /// The months it lasts: empty is never; Err is a message for the person.
+    fn months(&self) -> Result<Option<i32>, String> {
+        let typed = self.valid_for_months.trim();
+        if typed.is_empty() {
+            return Ok(None);
+        }
+        match typed.parse::<i32>() {
+            Ok(n) if (1..=1200).contains(&n) => Ok(Some(n)),
+            _ => Err(
+                "How long it lasts is a number of months, from 1 to 1200, or empty for \
+                      never."
+                    .into(),
+            ),
+        }
+    }
+}
+
+/// The refusal page for a form that can't be printed: the message, and back.
+async fn refused(session: &Session, message: String, back: String) -> Result<Response, AppError> {
+    #[derive(Template)]
+    #[template(path = "paperwork/refused.html")]
+    struct Refused {
+        csrf_token: String,
+        message: String,
+        back: String,
+    }
+    render(Refused {
+        csrf_token: csrf::token(session).await?,
+        message,
+        back,
+    })
+}
+
+async fn print_talent_form(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    session: Session,
+    meta: RequestMeta,
+    Path(id): Path<Uuid>,
+    Form(form): Form<FormRequest>,
+) -> Result<Response, AppError> {
+    let back = format!("/talent/{id}");
+    let mut tx = write::begin(
+        &state.pool,
+        &signed_in,
+        &session,
+        &meta,
+        &form.csrf_token,
+        Need::Screen(
+            Screen::Talent,
+            Permission::Insert,
+            crate::access::Scope::Company,
+        ),
+    )
+    .await?;
+    let months = match form.months() {
+        Ok(months) => months,
+        Err(message) => return refused(&session, message, back).await,
+    };
+    if form.covers.trim().is_empty() {
+        return refused(&session, "Say what the release covers.".into(), back).await;
+    }
+    sqlx::query_scalar!(
+        "SELECT pkid FROM talent WHERE pkid = $1 AND archived_at IS NULL",
+        id
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(AppError::NotFound)?;
+    let number = sqlx::query_scalar!(
+        "WITH l AS (INSERT INTO paperwork_labels (kind) VALUES ('talent_release') RETURNING number)
+         INSERT INTO talent_release_forms (number, talent_id, covers, valid_for_months)
+         SELECT l.number, $1, $2, $3 FROM l
+         RETURNING number",
+        id,
+        form.covers.trim(),
+        months
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Redirect::to(&format!("/paperwork/{number}")).into_response())
+}
+
+async fn print_location_form(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    session: Session,
+    meta: RequestMeta,
+    Path(id): Path<Uuid>,
+    Form(form): Form<FormRequest>,
+) -> Result<Response, AppError> {
+    let back = format!("/locations/{id}");
+    let mut tx = write::begin(
+        &state.pool,
+        &signed_in,
+        &session,
+        &meta,
+        &form.csrf_token,
+        Need::Screen(
+            Screen::Locations,
+            Permission::Insert,
+            crate::access::Scope::Company,
+        ),
+    )
+    .await?;
+    let months = match form.months() {
+        Ok(months) => months,
+        Err(message) => return refused(&session, message, back).await,
+    };
+    let holder = form.holder.trim();
+    if holder.is_empty() || holder.chars().count() > 200 || form.covers.trim().is_empty() {
+        return refused(
+            &session,
+            "Say who will sign (up to 200 characters) and what the release covers.".into(),
+            back,
+        )
+        .await;
+    }
+    sqlx::query_scalar!(
+        "SELECT pkid FROM locations WHERE pkid = $1 AND archived_at IS NULL",
+        id
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(AppError::NotFound)?;
+    let number = sqlx::query_scalar!(
+        "WITH l AS (INSERT INTO paperwork_labels (kind) VALUES ('location_release')
+                    RETURNING number)
+         INSERT INTO location_release_forms (number, location_id, holder, covers, valid_for_months)
+         SELECT l.number, $1, $2, $3, $4 FROM l
+         RETURNING number",
+        id,
+        holder,
+        form.covers.trim(),
+        months
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Redirect::to(&format!("/paperwork/{number}")).into_response())
+}
+
+// ===== Folder labels (admins) =====
+
+pub struct PaperworkFolders;
+
+static FOLDER_COLUMNS: [Column; 3] = [
+    Column {
+        key: "name",
+        label: "Name",
+        sql: "f.name",
+        kind: ColumnKind::Text,
+        shown: true,
+    },
+    Column {
+        key: "folder_path",
+        label: "Files into",
+        sql: "f.folder_path",
+        kind: ColumnKind::Text,
+        shown: true,
+    },
+    Column {
+        key: "number",
+        label: "Label number",
+        sql: "f.number::text",
+        kind: ColumnKind::Text,
+        shown: true,
+    },
+];
+
+static FOLDER_DEF: ListDef = ListDef {
+    code: "paperwork_folders",
+    title: "Paperwork folders",
+    from: "paperwork_folders f",
+    id: "f.pkid",
+    live: Some("f.archived_at IS NULL"),
+    columns: &FOLDER_COLUMNS,
+    sort: &[("name", false)],
+};
+
+static FOLDER_FIELDS: [Field; 2] = [
+    Field {
+        name: "name",
+        label: "Name",
+        kind: FieldKind::Text(200),
+        required: true,
+        help: "What the paperwork is, as the cover sheet shows it: Receipts, Contracts, \
+               Permits.",
+    },
+    Field {
+        name: "folder_path",
+        label: "Folder on the NAS",
+        kind: FieldKind::Text(1000),
+        required: true,
+        help: "Below the file root, such as _company/paperwork/receipts. A PDF scanned with \
+               this label moves in here; it is made if need be.",
+    },
+];
+
+impl ListResource for PaperworkFolders {
+    const PATH: &'static str = "/admin/paperwork-folders";
+    const DEF: &'static ListDef = &FOLDER_DEF;
+
+    fn can_view(access: &Access) -> bool {
+        access.is_admin()
+    }
+
+    fn can_insert(access: &Access) -> bool {
+        access.is_admin()
+    }
+}
+
+impl Resource for PaperworkFolders {
+    const NOUN: &'static str = "paperwork folder";
+    const FIELDS: &'static [Field] = &FOLDER_FIELDS;
+
+    async fn choices(
+        _conn: &mut PgConnection,
+        _access: &Access,
+    ) -> Result<HashMap<&'static str, Vec<Choice>>, sqlx::Error> {
+        Ok(HashMap::new())
+    }
+
+    async fn load(
+        conn: &mut PgConnection,
+        id: Uuid,
+        _zone: &str,
+    ) -> Result<Option<Record>, sqlx::Error> {
+        let row = sqlx::query!(
+            "SELECT name, folder_path FROM paperwork_folders WHERE pkid = $1 AND archived_at IS NULL",
+            id
+        )
+        .fetch_optional(conn)
+        .await?;
+        Ok(row.map(|r| Record {
+            title: r.name.clone(),
+            values: HashMap::from([
+                ("name".into(), r.name),
+                ("folder_path".into(), r.folder_path),
+            ]),
+        }))
+    }
+
+    async fn insert(conn: &mut PgConnection, input: &Input) -> Result<Uuid, sqlx::Error> {
+        let name = input.text("name");
+        sqlx::query_scalar!(
+            "WITH l AS (INSERT INTO paperwork_labels (kind) VALUES ('folder') RETURNING number)
+             INSERT INTO paperwork_folders (number, name, folder_path)
+             SELECT l.number, $1, $2 FROM l
+             RETURNING pkid",
+            name.trim(),
+            tidy(&input.text("folder_path")),
+        )
+        .fetch_one(conn)
+        .await
+    }
+
+    async fn update(conn: &mut PgConnection, id: Uuid, input: &Input) -> Result<(), sqlx::Error> {
+        let name = input.text("name");
+        sqlx::query!(
+            "UPDATE paperwork_folders SET name = $2, folder_path = $3
+              WHERE pkid = $1 AND archived_at IS NULL",
+            id,
+            name.trim(),
+            tidy(&input.text("folder_path")),
+        )
+        .execute(conn)
+        .await?;
+        Ok(())
+    }
+
+    async fn archive(conn: &mut PgConnection, id: Uuid) -> Result<bool, sqlx::Error> {
+        let done = sqlx::query!(
+            "UPDATE paperwork_folders SET archived_at = now() WHERE pkid = $1 AND archived_at IS NULL",
+            id
+        )
+        .execute(conn)
+        .await?;
+        Ok(done.rows_affected() == 1)
+    }
+
+    fn explain(constraint: &str) -> Option<&'static str> {
+        Some(match constraint {
+            "paperwork_folders_name_unique" => "Another paperwork folder has that name.",
+            "paperwork_folders_name_ok" => "Give it a name of up to 200 characters.",
+            "paperwork_folders_folder_ok" => {
+                "Give a folder below the file root, folder names separated by /, with no . or \
+                 .. parts."
+            }
+            "paperwork_folders_not_inbox" => {
+                "Not the paperwork inbox: what files into it would be read again."
+            }
+            _ => return None,
+        })
+    }
+
+    async fn page(ctx: PageContext<'_>) -> Result<Response, AppError> {
+        #[derive(Template)]
+        #[template(path = "paperwork/folder.html")]
+        struct FolderPage {
+            title: String,
+            path: &'static str,
+            list_title: &'static str,
+            id: Uuid,
+            form: FormView,
+            has_diagram: bool,
+            notice: Option<&'static str>,
+            csrf_token: String,
+            number: i64,
+        }
+        let number = sqlx::query_scalar!(
+            "SELECT number FROM paperwork_folders WHERE pkid = $1",
+            ctx.id
+        )
+        .fetch_one(ctx.pool)
+        .await?;
+        render(FolderPage {
+            title: ctx.record.title,
+            path: Self::PATH,
+            list_title: Self::DEF.title,
+            id: ctx.id,
+            has_diagram: ctx.form.has_diagram(),
+            form: ctx.form,
+            notice: ctx.notice,
+            csrf_token: ctx.csrf_token.to_string(),
+            number,
+        })
+    }
+}
+
+/// Folders as people type them: Windows separators and slashes at either end are tidied away.
+fn tidy(typed: &str) -> String {
+    typed
+        .trim()
+        .replace('\\', "/")
+        .trim_matches('/')
+        .to_string()
+}
+
+// ===== Reading and filing the inbox =====
+
+/// Whether the server reads this file in the inbox: a PDF, or a photo of the paper.
+pub fn readable(path: &str) -> bool {
+    uploads::has_extension(path, &["pdf"]) || uploads::has_extension(path, &PHOTOS)
+}
+
+/// The label in a scan and the page it is on (1 for a photo); Err says why the file couldn't
+/// be read. Blocking: run it off the async threads.
+pub fn read_file(path: &FsPath) -> Result<Option<(u32, LabelPayload)>, String> {
+    use field_label::pdf::{self, PdfError};
+    if pdf::is_pdf(path) {
+        pdf::try_find_label(path).map_err(|err| match err {
+            PdfError::Encrypted => "It is password-protected, so it can't be read.".to_string(),
+            PdfError::Invalid => "It isn't a PDF that can be read (damaged?).".to_string(),
+            PdfError::Io(_) => "It couldn't be read from the NAS.".to_string(),
+        })
+    } else {
+        let gray = image::open(path)
+            .map_err(|_| "It isn't a picture that can be read.".to_string())?
+            .to_luma8();
+        Ok(field_label::qr::decode_label(&gray).map(|label| (1, label)))
+    }
+}
+
+/// What became of one scan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    /// Filed where it now is, by the label `number` on `page`.
+    Filed { number: i64, page: i32, to: String },
+    /// Left in the inbox, and why.
+    Left {
+        number: Option<i64>,
+        page: Option<i32>,
+        why: String,
+    },
+}
+
+fn left(why: impl Into<String>) -> Outcome {
+    Outcome::Left {
+        number: None,
+        page: None,
+        why: why.into(),
+    }
+}
+
+/// A scan in the inbox, as the walk found it.
+struct Scan {
+    path: String,
+    modified: DateTime<Utc>,
+}
+
+/// Reads and files every scan in the inbox the server hasn't read in its present state.
+/// Returns how many it read; None when there is no file root.
+pub async fn file_inbox(pool: &PgPool, meta: &RequestMeta) -> Result<Option<usize>, AppError> {
+    let mut conn = pool.acquire().await?;
+    let Some(root) = files::root(&mut conn).await? else {
+        return Ok(None);
+    };
+    drop(conn);
+    let root_path = PathBuf::from(&root.path);
+    let settled = Utc::now() - chrono::Duration::seconds(SETTLE_SECONDS);
+    let scans: Vec<Scan> = tokio::task::spawn_blocking(move || {
+        found_files::walk(&root_path, INBOX, &[])
+            .into_iter()
+            .filter(|seen| readable(&seen.path) && seen.modified <= settled)
+            .map(|seen| Scan {
+                path: seen.path,
+                // As the database keeps it, so the next look finds the same time.
+                modified: seen.modified.trunc_subsecs(6),
+            })
+            .collect()
+    })
+    .await
+    .map_err(|_| AppError::Internal)?;
+    let mut read = 0;
+    for scan in scans {
+        let known = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM paperwork_scans
+                               WHERE path = $1 AND modified_at = $2) AS "known!""#,
+            scan.path,
+            scan.modified
+        )
+        .fetch_one(pool)
+        .await?;
+        if known {
+            continue;
+        }
+        let Some(file) = files::locate(&root.path, &scan.path).await else {
+            continue; // gone since the walk
+        };
+        let label = tokio::task::spawn_blocking(move || read_file(&file))
+            .await
+            .map_err(|_| AppError::Internal)?;
+        file_scan(pool, meta, &root.path, &scan, label).await?;
+        read += 1;
+    }
+    Ok(Some(read))
+}
+
+/// Files one scan by the label read from it, and records what became of it.
+async fn file_scan(
+    pool: &PgPool,
+    meta: &RequestMeta,
+    root: &str,
+    scan: &Scan,
+    label: Result<Option<(u32, LabelPayload)>, String>,
+) -> Result<(), AppError> {
+    let outcome = match label {
+        Err(why) => left(why),
+        Ok(None) => left(if field_label::pdf::is_pdf(FsPath::new(&scan.path)) {
+            format!(
+                "No label found on its last {} pages.",
+                field_label::pdf::MAX_PAGES
+            )
+        } else {
+            "No label found in the picture.".to_string()
+        }),
+        Ok(Some((page, label))) => {
+            let page = i32::try_from(page).unwrap_or(i32::MAX);
+            match paperwork_of(&label) {
+                None => Outcome::Left {
+                    number: None,
+                    page: Some(page),
+                    why: format!(
+                        "The label on page {page} isn't a paperwork label (a shoot's slate?)."
+                    ),
+                },
+                Some((number, kind)) => file_by(pool, meta, root, scan, number, kind, page).await?,
+            }
+        }
+    };
+    let (number, page, to, why) = match &outcome {
+        Outcome::Filed { number, page, to } => (Some(*number), Some(*page), Some(to), None),
+        Outcome::Left { number, page, why } => (*number, *page, None, Some(why)),
+    };
+    let mut tx = crate::audit::begin(pool, None, meta).await?;
+    sqlx::query!(
+        "INSERT INTO paperwork_scans (path, modified_at, number, page, filed_path, problem)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (path, modified_at) DO NOTHING",
+        scan.path,
+        scan.modified,
+        number,
+        page,
+        to,
+        why
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Files a scan whose label is paperwork label `number` of `kind`. The file moves first and
+/// its record follows; if the record fails, the file goes back to the inbox.
+async fn file_by(
+    pool: &PgPool,
+    meta: &RequestMeta,
+    root: &str,
+    scan: &Scan,
+    number: i64,
+    kind: Kind,
+    page: i32,
+) -> Result<Outcome, AppError> {
+    let stray = |why: String| Outcome::Left {
+        number: None,
+        page: Some(page),
+        why,
+    };
+    let refused = |why: String| Outcome::Left {
+        number: Some(number),
+        page: Some(page),
+        why,
+    };
+    let mut conn = pool.acquire().await?;
+    let known = sqlx::query_scalar!(
+        "SELECT kind FROM paperwork_labels WHERE number = $1",
+        number
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    if known.as_deref() != Some(kind.code()) {
+        return Ok(stray(format!(
+            "Paperwork label {number} on page {page} isn't one this app printed."
+        )));
+    }
+    let extension = scan
+        .path
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_else(|| "pdf".into());
+    let release_name = format!("{}_release.{extension}", scan.modified.format("%Y-%m-%d"));
+    // Where it goes, and under what name.
+    let (folder, name) = match kind {
+        Kind::TalentRelease => {
+            let r = sqlx::query!(
+                r#"SELECT t.name, t.archived_at IS NOT NULL AS "archived!",
+                          (SELECT x.file_path FROM talent_releases x WHERE x.form_number = f.number)
+                            AS filed
+                     FROM talent_release_forms f JOIN talent t ON t.pkid = f.talent_id
+                    WHERE f.number = $1"#,
+                number
+            )
+            .fetch_one(&mut *conn)
+            .await?;
+            if r.archived {
+                return Ok(refused(format!(
+                    "Release form {number} is for {}, who is archived.",
+                    r.name
+                )));
+            }
+            if r.filed.is_some() || already_filed(&mut conn, number).await? {
+                return Ok(refused(format!(
+                    "Release form {number} for {} was already filed: this looks like a second \
+                     scan of it.",
+                    r.name
+                )));
+            }
+            let folder = sqlx::query_scalar!(
+                r#"SELECT coalesce(t.folder_path, talent_folder(t.pkid)) AS "folder!"
+                     FROM talent_release_forms f JOIN talent t ON t.pkid = f.talent_id
+                    WHERE f.number = $1"#,
+                number
+            )
+            .fetch_one(&mut *conn)
+            .await?;
+            (folder, Some(release_name))
+        }
+        Kind::LocationRelease => {
+            let r = sqlx::query!(
+                r#"SELECT l.name, l.archived_at IS NOT NULL AS "archived!",
+                          (SELECT x.file_path FROM location_releases x WHERE x.form_number = f.number)
+                            AS filed
+                     FROM location_release_forms f JOIN locations l ON l.pkid = f.location_id
+                    WHERE f.number = $1"#,
+                number
+            )
+            .fetch_one(&mut *conn)
+            .await?;
+            if r.archived {
+                return Ok(refused(format!(
+                    "Release form {number} is for {}, which is archived.",
+                    r.name
+                )));
+            }
+            if r.filed.is_some() || already_filed(&mut conn, number).await? {
+                return Ok(refused(format!(
+                    "Release form {number} for {} was already filed: this looks like a second \
+                     scan of it.",
+                    r.name
+                )));
+            }
+            let folder = sqlx::query_scalar!(
+                r#"SELECT coalesce(l.folder_path, location_folder(l.pkid)) AS "folder!"
+                     FROM location_release_forms f JOIN locations l ON l.pkid = f.location_id
+                    WHERE f.number = $1"#,
+                number
+            )
+            .fetch_one(&mut *conn)
+            .await?;
+            (folder, Some(release_name))
+        }
+        Kind::Folder => {
+            let r = sqlx::query!(
+                r#"SELECT name, folder_path, archived_at IS NOT NULL AS "archived!"
+                     FROM paperwork_folders WHERE number = $1"#,
+                number
+            )
+            .fetch_one(&mut *conn)
+            .await?;
+            if r.archived {
+                return Ok(refused(format!(
+                    "Paperwork label {number} ({}) is archived.",
+                    r.name
+                )));
+            }
+            (r.folder_path, None)
+        }
+    };
+    drop(conn);
+    let Some(moved) = uploads::move_as(root, &scan.path, &folder, name.as_deref()).await else {
+        return Ok(refused(format!(
+            "It couldn't be moved into {folder}. Check that the server may write there."
+        )));
+    };
+    let saved = async {
+        let mut tx = crate::audit::begin(pool, None, meta).await?;
+        match kind {
+            Kind::TalentRelease => {
+                sqlx::query!(
+                    "UPDATE talent t SET folder_path = $2
+                       FROM talent_release_forms f
+                      WHERE f.number = $1 AND t.pkid = f.talent_id AND t.folder_path IS NULL",
+                    number,
+                    folder
+                )
+                .execute(&mut *tx)
+                .await?;
+                sqlx::query!(
+                    "INSERT INTO talent_releases
+                            (talent_id, covers, signed_at, expires_at, file_path, form_number)
+                     SELECT talent_id, covers, $2::timestamptz,
+                            $2::timestamptz + make_interval(months => valid_for_months),
+                            $3, number
+                       FROM talent_release_forms WHERE number = $1",
+                    number,
+                    scan.modified,
+                    moved
+                )
+                .execute(&mut *tx)
+                .await?;
+            }
+            Kind::LocationRelease => {
+                sqlx::query!(
+                    "UPDATE locations l SET folder_path = $2
+                       FROM location_release_forms f
+                      WHERE f.number = $1 AND l.pkid = f.location_id AND l.folder_path IS NULL",
+                    number,
+                    folder
+                )
+                .execute(&mut *tx)
+                .await?;
+                sqlx::query!(
+                    "INSERT INTO location_releases
+                            (location_id, holder, covers, signed_at, expires_at, file_path,
+                             form_number)
+                     SELECT location_id, holder, covers, $2::timestamptz,
+                            $2::timestamptz + make_interval(months => valid_for_months), $3, number
+                       FROM location_release_forms WHERE number = $1",
+                    number,
+                    scan.modified,
+                    moved
+                )
+                .execute(&mut *tx)
+                .await?;
+            }
+            Kind::Folder => {}
+        }
+        tx.commit().await?;
+        Ok::<_, sqlx::Error>(())
+    }
+    .await;
+    match saved {
+        Ok(()) => Ok(Outcome::Filed {
+            number,
+            page,
+            to: moved,
+        }),
+        Err(err) => {
+            let file_name = scan.path.rsplit('/').next();
+            let back =
+                uploads::move_as(root, &moved, uploads::folder_of(&scan.path), file_name).await;
+            if back.as_deref() != Some(scan.path.as_str()) {
+                tracing::warn!(from = scan.path, to = moved, "a scan couldn't go back");
+            }
+            Err(err.into())
+        }
+    }
+}
+
+/// Whether an archived release came from this form too (the live check is in the caller).
+async fn already_filed(conn: &mut PgConnection, number: i64) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM talent_releases WHERE form_number = $1)
+               OR EXISTS (SELECT 1 FROM location_releases WHERE form_number = $1) AS "filed!""#,
+        number
+    )
+    .fetch_one(conn)
+    .await
+}
+
+/// Only one filer runs at a time; a second call while it runs does nothing, since the running
+/// one reaches the new scans too.
+static FILING: Semaphore = Semaphore::const_new(1);
+
+/// Files the inbox's new scans, after the request that asked has answered.
+pub fn file_soon(pool: PgPool) {
+    tokio::spawn(async move {
+        let Ok(_running) = FILING.try_acquire() else {
+            return;
+        };
+        match file_inbox(&pool, &RequestMeta::server("paperwork filer")).await {
+            Ok(Some(read)) if read > 0 => tracing::info!(read, "scanned paperwork read"),
+            Ok(_) => {}
+            Err(err) => tracing::warn!("filing scanned paperwork failed: {err:?}"),
+        }
+    });
+}
+
+// ===== The Scanned paperwork page =====
+
+/// Who may see what scans became of: names of people are in the paths.
+fn may_see_scans(access: &Access) -> bool {
+    company(access, Screen::Talent, Permission::View)
+}
+
+struct ScanRow {
+    path: String,
+    read: String,
+    number: Option<i64>,
+    filed_path: Option<String>,
+    problem: Option<String>,
+}
+
+#[derive(Template)]
+#[template(path = "paperwork/scans.html")]
+struct ScansPage {
+    csrf_token: String,
+    inbox: String,
+    rows: Vec<ScanRow>,
+    your_zone: String,
+}
+
+async fn scans_page(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    session: Session,
+) -> Result<Response, AppError> {
+    if !may_see_scans(&signed_in.access) {
+        return Err(AppError::Forbidden);
+    }
+    let zone = signed_in.user.time_zone.clone();
+    let rows = sqlx::query!(
+        r#"SELECT path, to_char(read_at AT TIME ZONE $1, $2) AS "read!", number, filed_path,
+                  problem
+             FROM paperwork_scans ORDER BY read_at DESC LIMIT 200"#,
+        zone,
+        SHOW_TIME
+    )
+    .fetch_all(&state.pool)
+    .await?
+    .into_iter()
+    .map(|r| ScanRow {
+        path: r.path,
+        read: r.read,
+        number: r.number,
+        filed_path: r.filed_path,
+        problem: r.problem,
+    })
+    .collect();
+    render(ScansPage {
+        csrf_token: csrf::token(&session).await?,
+        inbox: INBOX.into(),
+        rows,
+        your_zone: zone,
+    })
+}
+
+#[derive(Deserialize)]
+struct LookForm {
+    csrf_token: String,
+}
+
+async fn look_now(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    session: Session,
+    Form(form): Form<LookForm>,
+) -> Result<Response, AppError> {
+    csrf::verify(&session, &form.csrf_token).await?;
+    if !may_see_scans(&signed_in.access) {
+        return Err(AppError::Forbidden);
+    }
+    file_soon(state.pool.clone());
+    Ok(Redirect::to("/paperwork").into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn label(kind: Kind) -> Label {
+        Label {
+            number: 7,
+            kind,
+            name: "Jane Doe".into(),
+            location: String::new(),
+            printed_at: DateTime::parse_from_rfc3339("2026-12-05T10:00:00Z")
+                .unwrap()
+                .with_timezone(&Utc),
+        }
+    }
+
+    #[test]
+    fn a_paperwork_label_says_its_kind() {
+        for kind in [Kind::TalentRelease, Kind::LocationRelease, Kind::Folder] {
+            let payload = label(kind).payload();
+            assert_eq!(payload.id, 7);
+            assert_eq!(payload.timestamp_utc, "2026-12-05T10:00:00Z");
+            assert_eq!(paperwork_of(&payload), Some((7, kind)));
+        }
+    }
+
+    #[test]
+    fn a_slate_is_not_paperwork() {
+        let mut payload = label(Kind::Folder).payload();
+        payload.extra.clear();
+        assert_eq!(paperwork_of(&payload), None);
+        payload.extra.insert(MARK.into(), "receipt".into());
+        assert_eq!(paperwork_of(&payload), None);
+    }
+
+    #[test]
+    fn pdfs_and_photos_are_read() {
+        assert!(readable("_company/paperwork/inbox/scan 001.PDF"));
+        assert!(readable("_company/paperwork/inbox/IMG_1.jpg"));
+        assert!(!readable("_company/paperwork/inbox/notes.txt"));
+    }
+
+    #[test]
+    fn typed_folders_are_tidied() {
+        assert_eq!(
+            tidy(" /_company\\paperwork/receipts/ "),
+            "_company/paperwork/receipts"
+        );
+    }
+}

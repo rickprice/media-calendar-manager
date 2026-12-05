@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.covers, f.valid_for_months, f.holder, l.pkid, l.name\n                   FROM location_release_forms f JOIN locations l ON l.pkid = f.location_id\n                  WHERE f.number = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "covers",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "location_release_forms",
+            "name": "covers"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "valid_for_months",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "location_release_forms",
+            "name": "valid_for_months"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "holder",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "location_release_forms",
+            "name": "holder"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "ba1350e894d3dd928ceb88cb76cf06e2fa59d2e625c8208b449292e6e3f82c4f"
+}

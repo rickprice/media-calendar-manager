@@ -281,6 +281,8 @@ pub async fn scan(pool: &PgPool, meta: &RequestMeta) -> Result<Option<Scanned>, 
     tx.commit().await?;
     // Read the new finds' slates, off this request: video can take a while.
     crate::slates::read_soon(pool.clone());
+    // And file the scanned paperwork that has arrived.
+    crate::paperwork::file_soon(pool.clone());
     Ok(Some(done))
 }
 
