@@ -373,8 +373,16 @@ async fn place(temp: &Path, dir: &Path, name: &str) -> Option<String> {
 /// its own name, or the first free `name-2`…, never over a file that is there. Returns its new
 /// path below the root; None when it isn't there, is outside the root, or can't be moved.
 pub async fn move_into(root: &str, from: &str, folder: &str) -> Option<String> {
+    move_as(root, from, folder, None).await
+}
+
+/// [`move_into`], under the name `name` (or the first free `name-2`…) when one is given.
+pub async fn move_as(root: &str, from: &str, folder: &str, name: Option<&str>) -> Option<String> {
     let file = crate::files::locate(root, from).await?;
-    let name = file.file_name()?.to_str()?.to_string();
+    let name = match name {
+        Some(name) => name.to_string(),
+        None => file.file_name()?.to_str()?.to_string(),
+    };
     let dir = make_folder(root, folder).await?;
     let placed = place(&file, &dir, &name).await?;
     // A hard link leaves the file where it was too; a rename has already moved it.

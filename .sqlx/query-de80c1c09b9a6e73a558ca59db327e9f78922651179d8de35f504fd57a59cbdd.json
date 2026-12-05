@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH l AS (INSERT INTO paperwork_labels (kind) VALUES ('location_release')\n                    RETURNING number)\n         INSERT INTO location_release_forms (number, location_id, holder, covers, valid_for_months)\n         SELECT l.number, $1, $2, $3, $4 FROM l\n         RETURNING number",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "number",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "location_release_forms",
+            "name": "number"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "de80c1c09b9a6e73a558ca59db327e9f78922651179d8de35f504fd57a59cbdd"
+}

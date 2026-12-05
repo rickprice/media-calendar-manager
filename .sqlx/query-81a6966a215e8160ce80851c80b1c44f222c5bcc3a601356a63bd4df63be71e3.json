@@ -1,0 +1,72 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT path, to_char(read_at AT TIME ZONE $1, $2) AS \"read!\", number, filed_path,\n                  problem\n             FROM paperwork_scans ORDER BY read_at DESC LIMIT 200",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "paperwork_scans",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "read!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "number",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "paperwork_scans",
+            "name": "number"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "filed_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "paperwork_scans",
+            "name": "filed_path"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "problem",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "paperwork_scans",
+            "name": "problem"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "81a6966a215e8160ce80851c80b1c44f222c5bcc3a601356a63bd4df63be71e3"
+}

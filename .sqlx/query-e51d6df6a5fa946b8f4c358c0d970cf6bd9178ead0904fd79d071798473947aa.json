@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH l AS (INSERT INTO paperwork_labels (kind) VALUES ('folder') RETURNING number)\n             INSERT INTO paperwork_folders (number, name, folder_path)\n             SELECT l.number, $1, $2 FROM l\n             RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "paperwork_folders",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e51d6df6a5fa946b8f4c358c0d970cf6bd9178ead0904fd79d071798473947aa"
+}

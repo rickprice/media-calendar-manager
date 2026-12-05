@@ -39,6 +39,7 @@ media-calendar-manager/                      the file root (FILE_ROOT)
 │   ├── gear/                                equipment model thumbnails
 │   │   └── sony-fx3.jpg
 │   ├── paperwork/                           personal data: tighter NAS permissions
+│   │   ├── inbox/                           the scanner saves here; filed by label
 │   │   ├── talent/jane-doe/                 everything one person signed
 │   │   │   └── 2026-12-03_release.pdf
 │   │   └── locations/cafe-on-king-st/       every release for one place
@@ -130,6 +131,7 @@ media-calendar-manager/                      the file root (FILE_ROOT)
 | Thumbnails, captions | `<episode>/thumbnails/`, `<episode>/captions/` | Delivered with the video; named for the channel when they differ. |
 | Signed talent releases | `_company/paperwork/talent/<person>/` | Kept with the person (talent is company-wide), named for the day it was filed. One release covers every video until it expires. Personal data: give `paperwork` folders tighter NAS permissions than the rest. |
 | Signed location releases | `_company/paperwork/locations/<place>/` | Kept with the location, named for the day it was filed. One release covers every video until it expires. |
+| Scanned paperwork | `_company/paperwork/inbox/`, then filed | The office scanner saves here. A scan with a paperwork label is filed by itself (see "Scanned paperwork"); the rest wait for a person. |
 | Signed content clearances | `<calendar>/paperwork/clearances/` | Named for the video and what is cleared. |
 | Equipment model pictures | `_company/gear/` | Gear is company-wide in the app. |
 | Kdenlive templates, LUTs, fonts | `_company/templates/`, `_company/fonts/` | Used by every calendar. |
@@ -270,6 +272,33 @@ list, still files earlier finds. Found files shows each find's camera; an asset 
 keeps it, under "Camera or recorder" on the asset, where a person can change it. The folder
 letters (`A-cam`, `B-cam`) stay roles on the day, not cameras. Phones and action cameras often
 write a model but no serial: put one of them in the shoot's packing list and its files match.
+
+### Scanned paperwork
+
+Paperwork carries a field-label QR code too, so a scan files itself. A paperwork label's id is
+its number (`paperwork_labels`, one sequence for every kind) and its extra field `paperwork`
+says its kind, so it is never taken for a shoot's slate:
+
+- **Release forms.** On a person's or a place's page, "Print a release form to sign" makes a
+  form with what it covers and how many months it lasts (for a place, also who will sign). The
+  printed page carries the code under the signature lines. Needs Insert on Talent or Locations.
+- **Paperwork folders.** Under Admin > Paperwork folders, an admin names a folder on the NAS
+  (`_company/paperwork/receipts`) and prints its cover sheet. It can be used again and again.
+
+Scan into `_company/paperwork/inbox/` (a PDF, or a phone photo of the page). After every look
+for new files (hourly, or "Read the inbox now" on Scanned paperwork), the server reads each new
+scan once, looking at the last 20 pages from the end (rendered at 300 dpi, so print the code at
+least 2 inches across), and files it as the server:
+
+| The label | What happens |
+|---|---|
+| A talent or location release form | Moves to the person's or the place's paperwork folder as `<day scanned>_release.pdf` and becomes their signed release: what it covers from the form, signed the day it was scanned, expiring that many months later. One form makes one release; a second scan of it stays in the inbox. Edit the dates on the release if it was signed earlier. |
+| A paperwork folder's cover sheet | Moves into that folder under its own name. |
+| None, a shoot slate, a number the app didn't print, or a password-protected PDF | Stays in the inbox, for a person to file. |
+
+A scan less than a minute old waits for the next look (the scanner may still be writing it),
+and a file is read again only if it changes. **Scanned paperwork** (`/paperwork`, for people who
+may see Talent) lists what each scan became and why anything was left.
 
 ### MXF cards
 
@@ -452,7 +481,7 @@ Make the top of the tree once, for a calendar called `main-brand`:
 ```sh
 cd /mnt/media/media-calendar-manager      # wherever the NAS is mounted
 mkdir -p _company/{gear,fonts,templates/{kdenlive,titles,luts,render-presets}}
-mkdir -p _company/paperwork/{talent,locations}
+mkdir -p _company/paperwork/{inbox,talent,locations}
 mkdir -p main-brand/{inbox,shoots,paperwork/clearances}
 mkdir -p main-brand/library/{b-roll,stock,graphics,photos,lower-thirds,music,sfx,other}
 ```

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO talent_releases\n                            (talent_id, covers, signed_at, expires_at, file_path, form_number)\n                     SELECT talent_id, covers, $2::timestamptz,\n                            $2::timestamptz + make_interval(months => valid_for_months),\n                            $3, number\n                       FROM talent_release_forms WHERE number = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c4e1cef04eb4ad8c071ffa5521ca22aa90329c97a16dda8a9edc235aeeab96d5"
+}

@@ -126,7 +126,10 @@ impl ListResource for Problems {
 /// The kinds of row that need a screen besides Videos, on the row's calendar.
 const ROW_SCREENS: [(&[&str], Screen); 7] = [
     (&["milestone_due"], Screen::Milestones),
-    (&["asset_due", "footage_unsourced", "outside_file"], Screen::Assets),
+    (
+        &["asset_due", "footage_unsourced", "outside_file"],
+        Screen::Assets,
+    ),
     (&["upload_due"], Screen::Publications),
     (&["release_missing", "release_expiring"], Screen::Releases),
     (&["appointment_late"], Screen::Appointments),

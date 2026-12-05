@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM talent_releases WHERE form_number = $1)\n               OR EXISTS (SELECT 1 FROM location_releases WHERE form_number = $1) AS \"filed!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "filed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "6cc627b58b053fbb1879e4667494b65e91b870f8f099cc1bf7a39af17684af37"
+}

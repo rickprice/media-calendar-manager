@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.covers, f.valid_for_months, t.pkid, t.name\n                   FROM talent_release_forms f JOIN talent t ON t.pkid = f.talent_id\n                  WHERE f.number = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "covers",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "talent_release_forms",
+            "name": "covers"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "valid_for_months",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "talent_release_forms",
+            "name": "valid_for_months"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "talent",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "talent",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "5ae2729ef30bda071755a2b8c7aa6ed20338c17f96b4e640c8983be4c7ad7a90"
+}

@@ -339,7 +339,10 @@ pub async fn save_read(
         Some((from_qr, label)) => (
             Some(*from_qr),
             serde_json::to_value(label).ok(),
-            i64::try_from(label.id).ok(),
+            // A paperwork label's number is no shoot's slate number.
+            i64::try_from(label.id)
+                .ok()
+                .filter(|_| crate::paperwork::paperwork_of(label).is_none()),
         ),
         None => (None, None, None),
     };

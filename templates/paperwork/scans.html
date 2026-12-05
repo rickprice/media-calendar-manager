@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+
+{% block title %}Scanned paperwork{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<h1>Scanned paperwork</h1>
+<p>Scans saved in <code>{{ inbox }}/</code> on the NAS are read after every look for new
+   files. A release form printed from a person's or a place's page becomes their signed
+   release; a paperwork folder's cover sheet moves the scan into its folder. Anything else
+   stays in the inbox for a person to file.</p>
+<form method="post" action="/paperwork/look">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit">Read the inbox now</button>
+</form>
+{% if rows.is_empty() %}
+<p>Nothing read yet.</p>
+{% else %}
+<table>
+    <thead><tr><th>Scan</th><th>Read (your time, {{ your_zone }})</th><th>Label</th><th>What happened</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+    <tr>
+        <td>{{ r.path }}</td>
+        <td>{{ r.read }}</td>
+        <td>{% if let Some(n) = r.number %}<a href="/paperwork/{{ n }}">{{ n }}</a>{% endif %}</td>
+        <td>{% if let Some(to) = r.filed_path %}Filed as {{ to }}{% else if let Some(why) = r.problem %}Left in the inbox: {{ why }}{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% endif %}
+{% endblock %}

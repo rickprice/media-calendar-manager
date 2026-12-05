@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block head %}
+<style>
+    /* Only the form itself goes on paper. */
+    @media print {
+        body > header, nav[aria-label="breadcrumb"], aside { display: none; }
+    }
+</style>
+{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb"><ul><li><a href="{{ holder_link }}">{{ name }}</a></li><li>{% if is_release %}Release form {{ number }}{% else %}Paperwork label {{ number }}{% endif %}</li></ul></nav>
+
+<aside>
+    {% if archived %}<p role="alert">This label is archived: scans that carry it stay in the inbox.</p>{% endif %}
+    <p><small>Print this page{% if is_release %}, have it signed, and scan it{% else %} and scan it last, behind the paperwork it covers{% endif %}
+       into <code>_company/paperwork/inbox/</code> on the NAS. The server reads the code and files the
+       scan{% if is_release %} as a signed release{% else %} into {{ folder_path }}{% endif %} by itself.
+       Every copy of this page carries the same code.</small></p>
+</aside>
+
+<article>
+    {% if is_release %}
+    <h1>{% if is_location %}Location{% else %}Talent{% endif %} release</h1>
+    <p><strong>{% if is_location %}Location{% else %}Name{% endif %}:</strong> {{ name }}</p>
+    {% if is_location %}<p><strong>Granted by:</strong> {{ holder }}</p>{% endif %}
+    <h2>What it covers</h2>
+    <div>{{ covers_html|safe }}</div>
+    <p>{{ lasts }}</p>
+    <table>
+        <tbody>
+        <tr><th scope="row">Signature</th><td>&nbsp;</td></tr>
+        <tr><th scope="row">Printed name</th><td>&nbsp;</td></tr>
+        <tr><th scope="row">Date</th><td>&nbsp;</td></tr>
+        </tbody>
+    </table>
+    {% else %}
+    <h1>Paperwork: {{ name }}</h1>
+    <p>Scan this page with the paperwork it covers. It files into <code>{{ folder_path }}</code>.</p>
+    {% endif %}
+    <figure>
+        <img src="/paperwork/{{ number }}/label.svg" alt="Paperwork label {{ number }}" width="200" height="200">
+        <figcaption><small>Label {{ number }}. Keep the code clear of signatures and staples.</small></figcaption>
+    </figure>
+</article>
+{% endblock %}

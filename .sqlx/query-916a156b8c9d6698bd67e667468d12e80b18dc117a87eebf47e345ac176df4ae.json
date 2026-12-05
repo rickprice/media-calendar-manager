@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT number FROM paperwork_folders WHERE folder_path = '_company/paperwork/receipts'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "number",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "paperwork_folders",
+            "name": "number"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "916a156b8c9d6698bd67e667468d12e80b18dc117a87eebf47e345ac176df4ae"
+}

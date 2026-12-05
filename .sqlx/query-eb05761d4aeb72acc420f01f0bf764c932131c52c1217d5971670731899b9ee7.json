@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(l.folder_path, location_folder(l.pkid)) AS \"folder!\"\n                     FROM location_release_forms f JOIN locations l ON l.pkid = f.location_id\n                    WHERE f.number = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "folder!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "eb05761d4aeb72acc420f01f0bf764c932131c52c1217d5971670731899b9ee7"
+}
