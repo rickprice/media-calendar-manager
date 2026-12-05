@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE assets x SET camera_id = m.camera_id\n               FROM found_files f\n               JOIN found_file_camera_matches m ON m.found_file_id = f.pkid\n              WHERE f.pkid = $1 AND x.pkid = f.asset_id AND x.camera_id IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f1864b89f9c6425f4595ff850a6efbac4d1e1733a90f03c937c737d3a3350407"
+}

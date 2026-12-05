@@ -1615,6 +1615,7 @@ dependencies = [
  "form_urlencoded",
  "http-body-util",
  "image",
+ "kamadak-exif",
  "kdenlive",
  "mime_guess",
  "password-auth",

@@ -3,6 +3,7 @@ pub mod admin;
 pub mod audit;
 pub mod auth;
 pub mod bootstrap;
+pub mod cameras;
 pub mod crud;
 pub mod csrf;
 pub mod error;

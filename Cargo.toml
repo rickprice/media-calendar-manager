@@ -61,6 +61,8 @@ sha2 = "0.11"
 # time: `libraw_r` through pkg-config, and libclang for bindgen)
 field-label = { git = "https://github.com/rickprice/field-label-tools", rev = "afc679128c101a5d4b0dea42e12647fae9a2ea09", features = ["qr", "media", "raw"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+# The camera's make, model and serial number in a photo's EXIF
+kamadak-exif = "0.6"
 
 # Utilities
 serde = { version = "1", features = ["derive"] }

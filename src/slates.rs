@@ -276,7 +276,7 @@ const PHOTOS: [&str; 3] = ["jpg", "jpeg", "png"];
 
 /// What the reader can look inside.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Readable {
+pub(crate) enum Readable {
     Video,
     Sound,
     Photo,
@@ -284,7 +284,7 @@ enum Readable {
     Raw,
 }
 
-fn readable(path: &FsPath) -> Option<Readable> {
+pub(crate) fn readable(path: &FsPath) -> Option<Readable> {
     let name = path.file_name()?.to_string_lossy();
     if uploads::has_extension(&name, &VIDEO) {
         Some(Readable::Video)
@@ -462,6 +462,12 @@ pub fn read_soon(pool: PgPool) {
             Ok(read) if read > 0 => tracing::info!(read, "slates read"),
             Ok(_) => {}
             Err(err) => tracing::warn!("reading slates failed: {err:?}"),
+        }
+        // After the slates: a model-only camera match goes by the find's shoot.
+        match crate::cameras::read_pending(&pool, &RequestMeta::server("camera reader")).await {
+            Ok(read) if read > 0 => tracing::info!(read, "cameras read"),
+            Ok(_) => {}
+            Err(err) => tracing::warn!("reading cameras failed: {err:?}"),
         }
     });
 }

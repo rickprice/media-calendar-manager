@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE assets\n                SET kind_id = $2, name = $3, location = $4, notes = $5, license_source = $6,\n                    license_terms = $7, license_expires_at = $8,\n                    workflow_id = coalesce($9, workflow_id), file_path = $10,\n                    appointment_id = $11, location_id = $12, needs_no_release = $13,\n                    camera_id = $14\n              WHERE pkid = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Bool",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ff83e75bf64ba5e8b0c9af226975aec14f485f6a549bda51ea742799590f7d38"
+}

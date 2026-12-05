@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT make, model, serial_number FROM found_file_cameras WHERE found_file_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "make",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_file_cameras",
+            "name": "make"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "model",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_file_cameras",
+            "name": "model"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "serial_number",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_file_cameras",
+            "name": "serial_number"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "ae47ac17ee54e031fbac72faf4b68dddcc413ff6fd4e3ec1df2cc589b2d716c2"
+}

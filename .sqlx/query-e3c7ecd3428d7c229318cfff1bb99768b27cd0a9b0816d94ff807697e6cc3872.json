@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO assets (calendar_id, kind_id, name, workflow_id, state_id, location, notes,\n                                 license_source, license_terms, license_expires_at, file_path,\n                                 appointment_id, location_id, needs_no_release)\n             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)\n             RETURNING pkid",
+  "query": "INSERT INTO assets (calendar_id, kind_id, name, workflow_id, state_id, location, notes,\n                                 license_source, license_terms, license_expires_at, file_path,\n                                 appointment_id, location_id, needs_no_release, camera_id)\n             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)\n             RETURNING pkid",
   "describe": {
     "columns": [
       {
@@ -30,12 +30,13 @@
         "Text",
         "Uuid",
         "Uuid",
-        "Bool"
+        "Bool",
+        "Uuid"
       ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "b76a3d472b43f9aabc2e063d25f2fcfd7d19c7f234c05a65b1aba22941cdb850"
+  "hash": "e3c7ecd3428d7c229318cfff1bb99768b27cd0a9b0816d94ff807697e6cc3872"
 }
