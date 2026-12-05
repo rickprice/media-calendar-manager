@@ -53,15 +53,21 @@ LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
     SELECT name ~ '^[1-9][0-9]{2}[0-9A-Za-z_]{5}$'
 $$;
 
+-- PG 18 inlines these two bodies at every call site (e.g. the index below), and inlining
+-- resolves unqualified names with a locked-down search_path unless the function pins its
+-- own -- without this, inlining slate_group/slate_order fails with "function path_folder
+-- (text) does not exist" even though path_folder exists and is on the normal search_path.
 CREATE FUNCTION slate_group(p TEXT) RETURNS TEXT
-LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
+LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+SET search_path = public, pg_catalog AS $$
     SELECT CASE WHEN is_card_folder(regexp_replace(path_folder(p), '^.*/', ''))
                 THEN path_folder(path_folder(p))
                 ELSE path_folder(p) END
 $$;
 
 CREATE FUNCTION slate_order(p TEXT) RETURNS TEXT
-LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
+LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+SET search_path = public, pg_catalog AS $$
     SELECT CASE WHEN is_card_folder(regexp_replace(path_folder(p), '^.*/', ''))
                 THEN left(regexp_replace(path_folder(p), '^.*/', ''), 3) || '/'
                 ELSE '' END
