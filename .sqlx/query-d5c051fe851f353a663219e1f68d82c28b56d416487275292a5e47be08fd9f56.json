@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT slate_number FROM appointments WHERE pkid = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "slate_number",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "slate_number"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d5c051fe851f353a663219e1f68d82c28b56d416487275292a5e47be08fd9f56"
+}

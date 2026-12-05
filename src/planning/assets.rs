@@ -245,7 +245,7 @@ static DEF: ListDef = ListDef {
     sort: &[("needed_at", false), ("name", false)],
 };
 
-static FIELDS: [Field; 13] = [
+static FIELDS: [Field; 14] = [
     Field {
         name: "calendar_id",
         label: "Calendar",
@@ -284,6 +284,14 @@ static FIELDS: [Field; 13] = [
         required: false,
         help: "For footage and photos: everyone booked on that shoot, and its location, need a \
                signed release before a video using it can go out.",
+    },
+    Field {
+        name: "camera_id",
+        label: "Camera or recorder (optional)",
+        kind: FieldKind::Choice,
+        required: false,
+        help: "For footage, photos and sound: the piece of your gear that made it. Filled in \
+               from the file's serial number when it is found on the NAS.",
     },
     Field {
         name: "location_id",
@@ -510,6 +518,10 @@ impl Resource for Assets {
                 "location_id",
                 crate::shoots::company::location_choices(conn).await?,
             ),
+            (
+                "camera_id",
+                crate::gear::equipment::piece_choices(conn).await?,
+            ),
             ("calendar_id", cals),
             ("kind_id", kinds),
             ("workflow_id", workflow_choices(conn, KIND).await?),
@@ -531,6 +543,7 @@ impl Resource for Assets {
                       workflow_id::text AS "workflow_id!",
                       coalesce(appointment_id::text, '') AS "appointment_id!",
                       coalesce(location_id::text, '') AS "location_id!",
+                      coalesce(camera_id::text, '') AS "camera_id!",
                       CASE WHEN needs_no_release THEN 'true' ELSE '' END AS "needs_no_release!"
                  FROM assets WHERE pkid = $1 AND archived_at IS NULL"#,
             id,
@@ -554,6 +567,7 @@ impl Resource for Assets {
                 ("workflow_id".into(), r.workflow_id),
                 ("appointment_id".into(), r.appointment_id),
                 ("location_id".into(), r.location_id),
+                ("camera_id".into(), r.camera_id),
                 ("needs_no_release".into(), r.needs_no_release),
             ]),
         }))
@@ -567,8 +581,8 @@ impl Resource for Assets {
         let id = sqlx::query_scalar!(
             "INSERT INTO assets (calendar_id, kind_id, name, workflow_id, state_id, location, notes,
                                  license_source, license_terms, license_expires_at, file_path,
-                                 appointment_id, location_id, needs_no_release)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+                                 appointment_id, location_id, needs_no_release, camera_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
              RETURNING pkid",
             input.id("calendar_id"),
             input.id("kind_id"),
@@ -584,6 +598,7 @@ impl Resource for Assets {
             input.id("appointment_id"),
             input.id("location_id"),
             input.bool("needs_no_release"),
+            input.id("camera_id"),
         )
         .fetch_one(&mut *conn)
         .await?;
@@ -600,7 +615,8 @@ impl Resource for Assets {
                 SET kind_id = $2, name = $3, location = $4, notes = $5, license_source = $6,
                     license_terms = $7, license_expires_at = $8,
                     workflow_id = coalesce($9, workflow_id), file_path = $10,
-                    appointment_id = $11, location_id = $12, needs_no_release = $13
+                    appointment_id = $11, location_id = $12, needs_no_release = $13,
+                    camera_id = $14
               WHERE pkid = $1 AND archived_at IS NULL",
             id,
             input.id("kind_id"),
@@ -615,6 +631,7 @@ impl Resource for Assets {
             input.id("appointment_id"),
             input.id("location_id"),
             input.bool("needs_no_release"),
+            input.id("camera_id"),
         )
         .execute(&mut *conn)
         .await?;

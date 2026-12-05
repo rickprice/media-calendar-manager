@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.make, c.model, c.serial_number FROM found_file_cameras c\n           JOIN found_files f ON f.pkid = c.found_file_id WHERE f.path = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "make",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_file_cameras",
+            "name": "make"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "model",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_file_cameras",
+            "name": "model"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "serial_number",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_file_cameras",
+            "name": "serial_number"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "2a4d945687fa971ca8dd2b394729f8badd8d7b877873026cbe2a438ff39f90e8"
+}

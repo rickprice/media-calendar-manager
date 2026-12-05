@@ -343,11 +343,12 @@ pub async fn add_asset(
     // The shoot its slate names, when that shoot is on the same calendar.
     let asset = sqlx::query_scalar!(
         "INSERT INTO assets (calendar_id, kind_id, name, workflow_id, state_id, file_path,
-                             appointment_id)
+                             appointment_id, camera_id)
          VALUES ($1, $2, $3, $4, $5, $6,
                  (SELECT a.pkid FROM found_file_shoots s
                     JOIN appointments a ON a.pkid = s.appointment_id
-                   WHERE s.found_file_id = $7 AND a.calendar_id = $1 AND a.archived_at IS NULL))
+                   WHERE s.found_file_id = $7 AND a.calendar_id = $1 AND a.archived_at IS NULL),
+                 (SELECT camera_id FROM found_file_camera_matches WHERE found_file_id = $7))
          RETURNING pkid",
         found.calendar_id,
         kind_id,
@@ -424,6 +425,8 @@ struct ListRow {
     path: String,
     /// The shoot its slate names, and whether it only follows a slate before it.
     shoot: Option<(String, bool)>,
+    /// The piece of gear that made it.
+    camera: Option<String>,
     calendar: String,
     video: Option<String>,
     kind: Option<String>,
@@ -516,6 +519,7 @@ async fn render_list(
     let rows = sqlx::query!(
         r#"SELECT f.pkid, f.path, c.name AS calendar, v.working_title AS "video?",
                   k.label AS "kind?", f.size_bytes, ap.name AS "shoot?", s.follows AS "follows?",
+                  cmo.name || ' #' || ci.asset_tag AS "camera?",
                   to_char(f.modified_at AT TIME ZONE $3, 'YYYY-MM-DD HH24:MI') AS "modified!"
              FROM found_files f
              JOIN calendars c ON c.pkid = f.calendar_id AND c.archived_at IS NULL
@@ -523,6 +527,9 @@ async fn render_list(
              LEFT JOIN asset_kinds k ON k.pkid = f.kind_id
              LEFT JOIN found_file_shoots s ON s.found_file_id = f.pkid
              LEFT JOIN appointments ap ON ap.pkid = s.appointment_id
+             LEFT JOIN found_file_camera_matches cm ON cm.found_file_id = f.pkid
+             LEFT JOIN equipment_items ci ON ci.pkid = cm.camera_id
+             LEFT JOIN equipment_models cmo ON cmo.pkid = ci.model_id
             WHERE f.asset_id IS NULL AND f.ignored_at IS NULL
               AND ($1 OR f.calendar_id = ANY($2))
             ORDER BY f.found_at DESC, f.path
@@ -538,6 +545,7 @@ async fn render_list(
         id: r.pkid,
         path: r.path,
         shoot: r.shoot.map(|name| (name, r.follows.unwrap_or(false))),
+        camera: r.camera,
         calendar: r.calendar,
         video: r.video,
         kind: r.kind,
@@ -786,6 +794,10 @@ struct ShowPage {
     planned: Vec<AssetChoice>,
     shoot: Option<ShootView>,
     slate: SlateView,
+    /// What the file says made it ("Sony ILME-FX3, serial 5012345"), when it says anything.
+    device: Option<String>,
+    /// The piece of gear that matched it, and whether by serial number.
+    camera: Option<(Uuid, String, bool)>,
     /// May move it into its shoot's folder (an inbox find with a shoot by slate).
     can_file: bool,
     error: Option<String>,
@@ -935,6 +947,37 @@ async fn show_page(
         name: r.name,
         after: r.follows.unwrap_or(false).then_some(r.slate_path).flatten(),
     });
+    let device = sqlx::query!(
+        "SELECT make, model, serial_number FROM found_file_cameras WHERE found_file_id = $1",
+        id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .and_then(|r| {
+        let mut text = [r.make, r.model]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if let Some(serial) = r.serial_number {
+            if !text.is_empty() {
+                text.push_str(", ");
+            }
+            text.push_str(&format!("serial {serial}"));
+        }
+        (!text.is_empty()).then_some(text)
+    });
+    let camera = sqlx::query!(
+        r#"SELECT i.pkid, m.name || ' #' || i.asset_tag AS "label!", c.by_serial AS "by_serial!"
+             FROM found_file_camera_matches c
+             JOIN equipment_items i ON i.pkid = c.camera_id
+             JOIN equipment_models m ON m.pkid = i.model_id
+            WHERE c.found_file_id = $1"#,
+        id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .map(|r| (r.pkid, r.label, r.by_serial));
     let can_file = open
         && to_file(&mut conn, &[id]).await?.first().is_some_and(|f| {
             f.shoot_folder.is_some()
@@ -946,6 +989,8 @@ async fn show_page(
     render(ShowPage {
         shoot,
         slate,
+        device,
+        camera,
         can_file,
         csrf_token: csrf::token(session).await?,
         id,

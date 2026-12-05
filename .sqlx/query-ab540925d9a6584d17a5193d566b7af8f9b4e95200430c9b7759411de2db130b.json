@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT f.pkid, f.path, c.name AS calendar, v.working_title AS \"video?\",\n                  k.label AS \"kind?\", f.size_bytes, ap.name AS \"shoot?\", s.follows AS \"follows?\",\n                  to_char(f.modified_at AT TIME ZONE $3, 'YYYY-MM-DD HH24:MI') AS \"modified!\"\n             FROM found_files f\n             JOIN calendars c ON c.pkid = f.calendar_id AND c.archived_at IS NULL\n             LEFT JOIN videos v ON v.pkid = f.video_id\n             LEFT JOIN asset_kinds k ON k.pkid = f.kind_id\n             LEFT JOIN found_file_shoots s ON s.found_file_id = f.pkid\n             LEFT JOIN appointments ap ON ap.pkid = s.appointment_id\n            WHERE f.asset_id IS NULL AND f.ignored_at IS NULL\n              AND ($1 OR f.calendar_id = ANY($2))\n            ORDER BY f.found_at DESC, f.path\n            LIMIT 1000",
+  "query": "SELECT f.pkid, f.path, c.name AS calendar, v.working_title AS \"video?\",\n                  k.label AS \"kind?\", f.size_bytes, ap.name AS \"shoot?\", s.follows AS \"follows?\",\n                  cmo.name || ' #' || ci.asset_tag AS \"camera?\",\n                  to_char(f.modified_at AT TIME ZONE $3, 'YYYY-MM-DD HH24:MI') AS \"modified!\"\n             FROM found_files f\n             JOIN calendars c ON c.pkid = f.calendar_id AND c.archived_at IS NULL\n             LEFT JOIN videos v ON v.pkid = f.video_id\n             LEFT JOIN asset_kinds k ON k.pkid = f.kind_id\n             LEFT JOIN found_file_shoots s ON s.found_file_id = f.pkid\n             LEFT JOIN appointments ap ON ap.pkid = s.appointment_id\n             LEFT JOIN found_file_camera_matches cm ON cm.found_file_id = f.pkid\n             LEFT JOIN equipment_items ci ON ci.pkid = cm.camera_id\n             LEFT JOIN equipment_models cmo ON cmo.pkid = ci.model_id\n            WHERE f.asset_id IS NULL AND f.ignored_at IS NULL\n              AND ($1 OR f.calendar_id = ANY($2))\n            ORDER BY f.found_at DESC, f.path\n            LIMIT 1000",
   "describe": {
     "columns": [
       {
@@ -93,6 +93,12 @@
       },
       {
         "ordinal": 8,
+        "name": "camera?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
         "name": "modified!",
         "type_info": "Text",
         "origin": "Expression"
@@ -114,8 +120,9 @@
       false,
       false,
       true,
+      null,
       null
     ]
   },
-  "hash": "f2f2ba1339e252cc9162d8b6c9380f22800bb46712a22f77e933f95d78a91221"
+  "hash": "ab540925d9a6584d17a5193d566b7af8f9b4e95200430c9b7759411de2db130b"
 }

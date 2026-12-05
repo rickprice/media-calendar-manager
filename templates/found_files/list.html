@@ -30,7 +30,7 @@
         <thead><tr>
             <th scope="col">Tick</th><th scope="col">File</th><th scope="col">Video (guess)</th>
             <th scope="col">Kind (guess)</th><th scope="col">Size</th><th scope="col">Changed</th>
-            <th scope="col">Calendar</th><th scope="col">Shoot (slate)</th>
+            <th scope="col">Calendar</th><th scope="col">Shoot (slate)</th><th scope="col">Camera</th>
         </tr></thead>
         <tbody>
         {% for row in rows %}
@@ -43,6 +43,7 @@
             <td>{{ row.modified }}</td>
             <td>{{ row.calendar }}</td>
             <td>{% if let Some((shoot, follows)) = row.shoot %}{{ shoot }}{% if *follows %} (after a slate){% endif %}{% endif %}</td>
+            <td>{% if let Some(camera) = row.camera %}{{ camera }}{% endif %}</td>
         </tr>
         {% endfor %}
         </tbody>
