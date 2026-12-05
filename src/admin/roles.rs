@@ -353,7 +353,7 @@ async fn save_permissions(
             return Err(sqlx::Error::RowNotFound);
         }
         let screens = sqlx::query!(
-            r#"SELECT s.pkid AS screen_id, s.code, rp.pkid AS "row_id?",
+            r#"SELECT s.pkid AS "screen_id!", s.code AS "code!", rp.pkid AS "row_id?",
                       rp.can_insert AS "can_insert?", rp.can_modify AS "can_modify?",
                       rp.can_delete AS "can_delete?"
                  FROM screens s

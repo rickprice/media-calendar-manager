@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.code AS \"code!\" FROM screens s\n            WHERE s.is_active AND s.code <> 'audit_log'\n              AND NOT EXISTS (SELECT 1 FROM role_permissions rp\n                                JOIN roles r ON r.pkid = rp.role_id AND r.name = 'Viewer'\n                               WHERE rp.screen_id = s.pkid AND rp.archived_at IS NULL)\n            ORDER BY s.code",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "code!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "screens",
+            "name": "code"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "599d5454929bafd4791d09329726199d8458ba212f8edd4bd442756530d4ab5a"
+}
