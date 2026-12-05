@@ -10,13 +10,6 @@
     <p>Signed in as <strong>{{ display_name }}</strong>{% if is_admin %} (admin){% endif %}.</p>
     {% if screens.is_empty() %}
     <p>You don't have access to any screens yet. Ask an admin to add you to a group.</p>
-    {% else %}
-    <p>Screens you can open:</p>
-    <ul>
-        {% for screen in screens %}
-        <li>{{ screen }}</li>
-        {% endfor %}
-    </ul>
     {% endif %}
     <p><a href="/my-appointments">My appointments</a>: where you are booked</p>
 </article>
@@ -57,6 +50,16 @@
         <li><a href="/admin/paperwork-folders">Paperwork folders</a>: cover sheets that file scanned paperwork into a folder on the NAS</li>
         {% endif %}
         <li><a href="/activity">Activity</a>: the audit log</li>
+    </ul>
+</article>
+{% endif %}
+{% if !screens.is_empty() %}
+<article>
+    <p>Screens you can open:</p>
+    <ul>
+        {% for screen in screens %}
+        <li>{{ screen }}</li>
+        {% endfor %}
     </ul>
 </article>
 {% endif %}
