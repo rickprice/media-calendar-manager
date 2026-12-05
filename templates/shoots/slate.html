@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% block title %}Slate: {{ slate.name }}{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb"><ul><li><a href="/appointments">Appointments</a></li><li><a href="/appointments/{{ id }}">{{ slate.name }}</a></li><li>Slate</li></ul></nav>
+
+<article>
+    <h1>Slate {{ slate.number }}: {{ slate.name }}</h1>
+    <figure>
+        <img src="/appointments/{{ id }}/slate.svg" alt="QR code slate for {{ slate.name }}" width="400" height="400">
+    </figure>
+    <table>
+        <tbody>
+        <tr><th scope="row">Client</th><td>{{ slate.client }}</td></tr>
+        <tr><th scope="row">Project</th><td>{{ slate.project }}</td></tr>
+        <tr><th scope="row">Location</th><td>{{ slate.location }}</td></tr>
+        <tr><th scope="row">Slate number</th><td>{{ slate.number }}</td></tr>
+        <tr><th scope="row">Shoot</th><td>{{ slate.name }}</td></tr>
+        </tbody>
+    </table>
+    <p>Hold the code up in front of each camera for a couple of seconds at the start of the
+       first take, or after a card change. Print this page to tape the code to a board.</p>
+    {% if let Some(link) = link %}
+    <p><a href="{{ link }}" role="button" target="_blank" rel="noopener noreferrer">Open slate and timecode</a></p>
+    <p><small>Opens the slate page with this shoot filled in. Play its timecode into a sound
+       recorder or a camera's sound input, and every file that hears it carries the shoot.</small></p>
+    {% else if is_admin %}
+    <p><small>To also play this slate as timecode, give the address of the slate and timecode
+       page (field-label-tools' <code>index.html</code>) under <a href="/admin/settings">Admin &gt; Settings</a>.</small></p>
+    {% endif %}
+</article>
+
+{% if let Some(filed) = filed %}
+<article>
+    <h2>Footage filed by this slate</h2>
+    {% if filed.is_empty() %}
+    <p>Nothing found on the NAS carries this slate yet. Files are read after each look for new files.</p>
+    {% else %}
+    <table>
+        <thead><tr><th>File</th><th>By</th><th>Status</th></tr></thead>
+        <tbody>
+        {% for f in filed %}
+        <tr><td><a href="/found-files/{{ f.id }}">{{ f.path }}</a></td><td>{{ f.how }}</td><td>{{ f.status }}</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+</article>
+{% endif %}
+{% endblock %}

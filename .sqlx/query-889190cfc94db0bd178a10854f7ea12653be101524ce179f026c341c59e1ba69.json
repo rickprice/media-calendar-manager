@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.pkid, f.path FROM found_files f\n              WHERE f.ignored_at IS NULL\n                AND NOT EXISTS (SELECT 1 FROM found_file_slates s WHERE s.found_file_id = f.pkid)\n                AND ($1::uuid IS NULL OR f.pkid > $1)\n              ORDER BY f.pkid\n              LIMIT 200",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "found_files",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_files",
+            "name": "path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "889190cfc94db0bd178a10854f7ea12653be101524ce179f026c341c59e1ba69"
+}

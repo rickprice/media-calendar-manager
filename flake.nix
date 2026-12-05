@@ -25,7 +25,12 @@
             pname = "media-calendar-manager";
             version = "0.1.0";
             src = ./.;
-            cargoLock.lockFile = ./Cargo.lock;
+            cargoLock = {
+              lockFile = ./Cargo.lock;
+              # field-label comes from git (field-label-tools), pinned to a commit in
+              # Cargo.toml and Cargo.lock; fetch it by that commit rather than keep a hash here.
+              allowBuiltinFetchGit = true;
+            };
 
             # sqlx::query!/query_as! check every query at compile time against a real
             # schema. The Nix sandbox has no database, so build from the offline cache

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE assets x SET appointment_id = a.pkid\n           FROM found_files f\n           JOIN found_file_shoots s ON s.found_file_id = f.pkid\n           JOIN appointments a ON a.pkid = s.appointment_id\n          WHERE x.pkid = f.asset_id AND path_folder(f.path) = $1\n            AND a.calendar_id = x.calendar_id AND a.archived_at IS NULL\n            AND x.appointment_id IS NULL AND NOT x.needs_no_release",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6b87d5a37ff952dcb070dea593d875709e862190b7b3b9de7f9265026d6048f5"
+}

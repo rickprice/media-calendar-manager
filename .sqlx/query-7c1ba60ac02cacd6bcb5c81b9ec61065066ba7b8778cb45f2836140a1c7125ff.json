@@ -1,0 +1,71 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.name AS client, v.working_title AS project,\n                  coalesce(l.name, a.location, '') AS \"location!\", a.slate_number, a.name\n             FROM appointments a\n             JOIN calendars c ON c.pkid = a.calendar_id\n             JOIN videos v ON v.pkid = a.video_id\n             LEFT JOIN locations l ON l.pkid = a.location_id\n            WHERE a.pkid = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "client",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "calendars",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "project",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "working_title"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "location!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "slate_number",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "slate_number"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      false,
+      false
+    ]
+  },
+  "hash": "7c1ba60ac02cacd6bcb5c81b9ec61065066ba7b8778cb45f2836140a1c7125ff"
+}

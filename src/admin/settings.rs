@@ -1,6 +1,7 @@
-//! The app's settings page (admins only). One setting so far: the file root, the folder on the
-//! server that asset files and model thumbnails are found below. Also "Move a folder": after a
-//! folder is moved on the NAS, every path the app saves inside it follows, in one step.
+//! The app's settings page (admins only): the file root, the folder on the server that asset
+//! files and model thumbnails are found below, and the address of the slate and timecode page
+//! (field-label-tools' web page) that shoots link to. Also "Move a folder": after a folder is
+//! moved on the NAS, every path the app saves inside it follows, in one step.
 
 use askama::Template;
 use axum::{
@@ -28,6 +29,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route(PATH, get(show).post(save))
         .route(MOVE_PATH, post(move_folder))
+        .route(SLATE_PATH, post(save_slate_page))
 }
 
 #[derive(Template)]
@@ -48,6 +50,9 @@ struct SettingsPage {
     move_from: String,
     move_to: String,
     move_error: Option<String>,
+    /// The slate page's address, as saved or typed, and why it was refused.
+    slate_page: String,
+    slate_error: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -66,6 +71,8 @@ struct Shown {
     move_from: String,
     move_to: String,
     move_error: Option<String>,
+    slate_page: Option<String>,
+    slate_error: Option<String>,
 }
 
 async fn page(
@@ -75,9 +82,10 @@ async fn page(
     shown: Shown,
 ) -> Result<Response, AppError> {
     let mut conn = state.pool.acquire().await?;
-    let saved = sqlx::query_scalar!("SELECT file_root FROM app_settings")
+    let settings = sqlx::query!("SELECT file_root, slate_page_url FROM app_settings")
         .fetch_one(&mut *conn)
         .await?;
+    let saved = settings.file_root;
     let root = files::root(&mut conn).await?;
     let root_found = match root {
         Some(root) => Some(
@@ -98,6 +106,11 @@ async fn page(
         move_from: shown.move_from,
         move_to: shown.move_to,
         move_error: shown.move_error,
+        slate_page: shown
+            .slate_page
+            .or(settings.slate_page_url)
+            .unwrap_or_default(),
+        slate_error: shown.slate_error,
     })
 }
 
@@ -322,4 +335,55 @@ pub async fn move_paths(conn: &mut PgConnection, from: &str, to: &str) -> Result
     .await?
     .rows_affected();
     Ok(moved)
+}
+
+const SLATE_PATH: &str = "/admin/settings/slate-page";
+
+#[derive(Deserialize)]
+struct SlatePageForm {
+    csrf_token: String,
+    #[serde(default)]
+    slate_page_url: String,
+}
+
+/// Where field-label-tools' slate and timecode page is hosted; empty for nowhere.
+async fn save_slate_page(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    session: Session,
+    meta: RequestMeta,
+    Form(form): Form<SlatePageForm>,
+) -> Result<Response, AppError> {
+    let mut tx = write::begin(
+        &state.pool,
+        &signed_in,
+        &session,
+        &meta,
+        &form.csrf_token,
+        Need::Admin,
+    )
+    .await?;
+    let typed = form.slate_page_url.trim();
+    let url = (!typed.is_empty()).then_some(typed);
+    let saved = sqlx::query!("UPDATE app_settings SET slate_page_url = $1", url)
+        .execute(&mut *tx)
+        .await;
+    if let Err(err) = saved {
+        drop(tx);
+        let message = write::refusal_message(&err, |name| {
+            (name == "app_settings_slate_page_url_ok").then_some(
+                "Give the page's full address, starting with https:// (or http://), without \
+                 anything after a ? or #.",
+            )
+        })
+        .ok_or(AppError::Database(err))?;
+        let shown = Shown {
+            slate_page: Some(form.slate_page_url),
+            slate_error: Some(message),
+            ..Shown::default()
+        };
+        return page(&state, &session, None, shown).await;
+    }
+    tx.commit().await?;
+    Ok(Redirect::to(&format!("{PATH}?saved=1")).into_response())
 }

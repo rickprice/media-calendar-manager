@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT f.pkid, f.path, c.name AS calendar, v.working_title AS \"video?\",\n                  k.label AS \"kind?\", f.size_bytes,\n                  to_char(f.modified_at AT TIME ZONE $3, 'YYYY-MM-DD HH24:MI') AS \"modified!\"\n             FROM found_files f\n             JOIN calendars c ON c.pkid = f.calendar_id AND c.archived_at IS NULL\n             LEFT JOIN videos v ON v.pkid = f.video_id\n             LEFT JOIN asset_kinds k ON k.pkid = f.kind_id\n            WHERE f.asset_id IS NULL AND f.ignored_at IS NULL\n              AND ($1 OR f.calendar_id = ANY($2))\n            ORDER BY f.found_at DESC, f.path\n            LIMIT 1000",
+  "query": "SELECT f.pkid, f.path, c.name AS calendar, v.working_title AS \"video?\",\n                  k.label AS \"kind?\", f.size_bytes, ap.name AS \"shoot?\", s.follows AS \"follows?\",\n                  to_char(f.modified_at AT TIME ZONE $3, 'YYYY-MM-DD HH24:MI') AS \"modified!\"\n             FROM found_files f\n             JOIN calendars c ON c.pkid = f.calendar_id AND c.archived_at IS NULL\n             LEFT JOIN videos v ON v.pkid = f.video_id\n             LEFT JOIN asset_kinds k ON k.pkid = f.kind_id\n             LEFT JOIN found_file_shoots s ON s.found_file_id = f.pkid\n             LEFT JOIN appointments ap ON ap.pkid = s.appointment_id\n            WHERE f.asset_id IS NULL AND f.ignored_at IS NULL\n              AND ($1 OR f.calendar_id = ANY($2))\n            ORDER BY f.found_at DESC, f.path\n            LIMIT 1000",
   "describe": {
     "columns": [
       {
@@ -71,6 +71,28 @@
       },
       {
         "ordinal": 6,
+        "name": "shoot?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "follows?",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "found_file_shoots",
+            "name": "follows"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
         "name": "modified!",
         "type_info": "Text",
         "origin": "Expression"
@@ -90,8 +112,10 @@
       false,
       false,
       false,
+      false,
+      true,
       null
     ]
   },
-  "hash": "f4df4ea0c228c75536819aae95f5b05d317be2d606d8b1be7601edd676038d0c"
+  "hash": "f2f2ba1339e252cc9162d8b6c9380f22800bb46712a22f77e933f95d78a91221"
 }

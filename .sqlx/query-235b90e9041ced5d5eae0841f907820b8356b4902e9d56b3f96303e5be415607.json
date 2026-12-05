@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT from_qr, label FROM found_file_slates WHERE found_file_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "from_qr",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "found_file_slates",
+            "name": "from_qr"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "label",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "found_file_slates",
+            "name": "label"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "235b90e9041ced5d5eae0841f907820b8356b4902e9d56b3f96303e5be415607"
+}

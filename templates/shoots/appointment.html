@@ -17,6 +17,9 @@
     <p><strong>{{ when }}</strong> your time ({{ your_zone }}){% if !location.is_empty() %} at {{ location }}{% endif %}.</p>
     <p>Must end by {{ needed_by }}, counted back from the video's finish.
     {% if too_late %}<strong>It ends later than that: move it, or move the finish.</strong>{% endif %}</p>
+    <p><a href="{{ path }}/{{ id }}/slate" role="button" class="secondary">Slate</a>
+       <small>The shoot's QR code and timecode, to hold up in front of the cameras. Footage that
+       carries it is filed with this shoot when it is found on the NAS.</small></p>
 </article>
 
 {% if can_upload %}

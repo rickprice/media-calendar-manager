@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT slate_page_url FROM app_settings",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "slate_page_url",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "app_settings",
+            "name": "slate_page_url"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "27766f0abe73402ae0bcdad06fa16e5907a60cb1f9f0f87dc37ddbcae289ad9c"
+}

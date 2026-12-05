@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.from_qr, s.label->>'id' AS id FROM found_file_slates s\n           JOIN found_files f ON f.pkid = s.found_file_id\n          WHERE f.path = 'main-brand/inbox/other/IMG_0100.png'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "from_qr",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "found_file_slates",
+            "name": "from_qr"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "id",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true,
+      null
+    ]
+  },
+  "hash": "d5b864fc4062b550688a47b136a0c9ba0e6871560ecbb3a4547b1d690e123f87"
+}

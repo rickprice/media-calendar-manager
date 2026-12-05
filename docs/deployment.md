@@ -53,6 +53,12 @@ length), and so video uploaded to a shoot with a variable frame rate (most phone
 re-encoded at a constant one for Kdenlive. Without it such video is saved as sent. The
 re-encode runs one file at a time, after the upload has answered, and takes about as long as
 the clip runs; it is staged in `.uploads` at the top of the file root, so leave room there.
+FFmpeg also lets the slate reader look for shoot slates in found video and sound
+(docs/nas-layout.md, "Slates"); without it only photos are read.
+
+To play slates as timecode, host field-label-tools' slate page (`label-qr-gui/web/index.html`,
+one static file) anywhere people can open it on a phone or laptop at the shoot, such as beside
+this app behind the same proxy, and save its address under Admin > Settings.
 
 So the account the app runs as needs write access to the file root, and what it creates
 should be editable by the people who edit: give the share a group the editors and the app
@@ -115,7 +121,7 @@ disk does not survive the disk.
     after = [ "network.target" "postgresql.service" ];
     requires = [ "postgresql.service" ];
     wantedBy = [ "multi-user.target" ];
-    path = [ pkgs.ffmpeg ];                 # ffprobe, to measure clips for starter projects
+    path = [ pkgs.ffmpeg ];                 # ffprobe/ffmpeg: clip lengths, frame rates, slates
     environment = {
       DATABASE_URL = "postgres:///media_calendar?host=/run/postgresql";
       FILE_ROOT = "/mnt/media/media-calendar-manager";   # omit if not using the media share

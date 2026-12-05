@@ -13,6 +13,14 @@
        {{ size }}, changed {{ modified }}, found {{ found }}, on {{ calendar }}.</p>
     <p><strong>Guessed video:</strong> {% if let Some(video) = video %}{{ video }}{% else %}none (the calendar's library){% endif %}<br>
        <strong>Guessed kind:</strong> {% if let Some(kind) = kind %}{{ kind }}{% else %}none{% endif %}</p>
+    <p><strong>Slate:</strong>
+    {% match slate %}
+    {% when SlateView::Unread %}not read yet. Files are read after each look for new files{% if shoot.is_some() %}; until then it follows the slate before it{% endif %}.
+    {% when SlateView::None %}none of its own.
+    {% when SlateView::Own with { from_qr, text } %}{{ text }} ({% if *from_qr %}QR code{% else %}timecode in the sound{% endif %}).
+    {% endmatch %}
+    {% if let Some(shoot) = shoot %}<br><strong>Shoot:</strong> <a href="/appointments/{{ shoot.id }}">{{ shoot.name }}</a>{% if let Some(after) = shoot.after %}, after the slate in {{ after }}{% endif %}
+    {% else %}{% if let SlateView::Own with { from_qr: _, text: _ } = slate %}<br>No shoot here has that slate number.{% endif %}{% endif %}</p>
     {% match preview %}
     {% when Some(kind) %}
     {% if kind == &"image" %}
@@ -71,6 +79,16 @@
         <button type="submit">Give it this file</button>
     </form>
     {% endif %}
+</article>
+{% endif %}
+{% if can_file %}
+<article>
+    <h2>File by slate</h2>
+    <p>This file is in an inbox. Move it into its shoot's folder on the NAS (<code>media/</code>, or <code>stills/</code> for a photo), where the shoot's other footage is.</p>
+    <form method="post" action="/found-files/{{ id }}/file-into-shoot">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit">Move into the shoot's folder</button>
+    </form>
 </article>
 {% endif %}
 {% if can_modify %}

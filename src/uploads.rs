@@ -369,6 +369,25 @@ async fn place(temp: &Path, dir: &Path, name: &str) -> Option<String> {
 
 /// Takes back a file this request just placed, when its record then refused the path. Only
 /// ever called on a file the same request wrote.
+/// Moves the file at `from` (below `root`) into `folder` (below `root`, made if need be) under
+/// its own name, or the first free `name-2`…, never over a file that is there. Returns its new
+/// path below the root; None when it isn't there, is outside the root, or can't be moved.
+pub async fn move_into(root: &str, from: &str, folder: &str) -> Option<String> {
+    let file = crate::files::locate(root, from).await?;
+    let name = file.file_name()?.to_str()?.to_string();
+    let dir = make_folder(root, folder).await?;
+    let placed = place(&file, &dir, &name).await?;
+    // A hard link leaves the file where it was too; a rename has already moved it.
+    if tokio::fs::try_exists(&file).await.unwrap_or(false) {
+        let _ = tokio::fs::remove_file(&file).await;
+    }
+    Some(if folder.is_empty() {
+        placed
+    } else {
+        format!("{folder}/{placed}")
+    })
+}
+
 pub async fn discard_new(root: &str, relative: &str) {
     let _ = tokio::fs::remove_file(Path::new(root).join(relative)).await;
 }
