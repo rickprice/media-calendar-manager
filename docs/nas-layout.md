@@ -253,6 +253,24 @@ into `shoots/` stay exactly where they were copied (rule 3); their slate only li
 shoot. Reading video and sound needs `ffmpeg` and `ffprobe` on the server; without them those
 files wait unread.
 
+### Which camera made it
+
+The same reader also reads what each file says about the device that made it: the make, model
+and serial number in a photo's EXIF (RAW too), in the XML file a Sony, Canon or Panasonic P2
+camera keeps beside each clip (`C0001M01.XML`, `CONTENTS/CLIP/<clip>.XML`), or in a video's or
+sound file's own tags. That names a piece of your gear:
+
+1. the one piece whose serial number (under Gear) is the file's; else
+2. the one piece packed for the file's shoot (by slate) whose model shares a model word with
+   the file's: a gear model named `Sony FX3` matches a file from an `ILME-FX3`.
+
+Two pieces that fit equally match neither, and nothing is guessed. The match is worked out
+afresh each time, so typing a serial into the gear later, or finishing the shoot's packing
+list, still files earlier finds. Found files shows each find's camera; an asset added from it
+keeps it, under "Camera or recorder" on the asset, where a person can change it. The folder
+letters (`A-cam`, `B-cam`) stay roles on the day, not cameras. Phones and action cameras often
+write a model but no serial: put one of them in the shoot's packing list and its files match.
+
 ### MXF cards
 
 Pro cameras (Sony XDCAM and XAVC, Panasonic P2, Canon XF) record MXF files inside the card's

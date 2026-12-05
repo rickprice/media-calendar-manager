@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.camera_id FROM found_file_camera_matches m\n           JOIN found_files f ON f.pkid = m.found_file_id\n          WHERE f.path = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "camera_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "found_file_camera_matches",
+            "name": "camera_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "d002b1cf521cd690174a182cd77d3e58c60e888d37775183b566e1ac3edaa590"
+}
