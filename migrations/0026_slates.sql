@@ -42,13 +42,39 @@ CREATE FUNCTION path_folder(p TEXT) RETURNS TEXT
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
     SELECT CASE WHEN strpos(p, '/') = 0 THEN '' ELSE regexp_replace(p, '/[^/]*$', '') END
 $$;
-CREATE INDEX found_files_by_folder ON found_files (path_folder(path), path);
+
+-- Which files a QR slate carries on to, and in what order. Usually the folder the file is in,
+-- by file name. A camera card that fills a numbered folder (DCF: DCIM/100CANON, 101CANON,
+-- 100GOPRO…) rolls over into the next number, so those folders count as one run, in order:
+-- the group is the folder holding them (…/DCIM) and the order is the folder number, then the
+-- file name ('101/IMG_0001.CR3').
+CREATE FUNCTION is_card_folder(name TEXT) RETURNS BOOLEAN
+LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
+    SELECT name ~ '^[1-9][0-9]{2}[0-9A-Za-z_]{5}$'
+$$;
+
+CREATE FUNCTION slate_group(p TEXT) RETURNS TEXT
+LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
+    SELECT CASE WHEN is_card_folder(regexp_replace(path_folder(p), '^.*/', ''))
+                THEN path_folder(path_folder(p))
+                ELSE path_folder(p) END
+$$;
+
+CREATE FUNCTION slate_order(p TEXT) RETURNS TEXT
+LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
+    SELECT CASE WHEN is_card_folder(regexp_replace(path_folder(p), '^.*/', ''))
+                THEN left(regexp_replace(path_folder(p), '^.*/', ''), 3) || '/'
+                ELSE '' END
+           || regexp_replace(p, '^.*/', '')
+$$;
+-- Compared byte by byte ("C"), the way cameras number files, whatever the database's locale.
+CREATE INDEX found_files_slate_run ON found_files (slate_group(path), (slate_order(path) COLLATE "C"));
 
 -- ===== Which shoot each find belongs to =====
 -- A file's own slate wins. A file with none (a camera clip shot after the slate clip, a photo
--- after the photo of the slate) follows the nearest QR slate before it, by name, in the same
--- folder: cameras number their files in the order they shot them. A later QR slate starts the
--- next shoot, even one the app doesn't know. Files not read yet follow too, until they are.
+-- after the photo of the slate) follows the nearest QR slate before it in its run (above):
+-- cameras number their files in the order they shot them. A later QR slate starts the next
+-- shoot, even one the app doesn't know. Files not read yet follow too, until they are.
 CREATE VIEW found_file_shoots AS
 SELECT f.pkid AS found_file_id,
        coalesce(own.appointment_id, prev.appointment_id) AS appointment_id,
@@ -60,7 +86,8 @@ SELECT f.pkid AS found_file_id,
         SELECT m.path, s.appointment_id
           FROM found_files m
           JOIN found_file_slates s ON s.found_file_id = m.pkid AND s.from_qr
-         WHERE path_folder(m.path) = path_folder(f.path) AND m.path < f.path
-         ORDER BY m.path DESC
+         WHERE slate_group(m.path) = slate_group(f.path)
+           AND slate_order(m.path) COLLATE "C" < slate_order(f.path) COLLATE "C"
+         ORDER BY slate_order(m.path) COLLATE "C" DESC
          LIMIT 1) prev ON own.label IS NULL
  WHERE own.appointment_id IS NOT NULL OR prev.appointment_id IS NOT NULL;

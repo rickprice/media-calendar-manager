@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE found_files f SET video_id = a.video_id\n           FROM found_file_shoots s\n           JOIN appointments a ON a.pkid = s.appointment_id\n          WHERE s.found_file_id = f.pkid AND slate_group(f.path) = $1\n            AND a.calendar_id = f.calendar_id AND a.archived_at IS NULL\n            AND f.asset_id IS NULL AND f.ignored_at IS NULL\n            AND f.video_id IS DISTINCT FROM a.video_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "92a6f4e0835f1174b7dda1ee4125dcbc029364022a6a4d9a67390e788c454d58"
+}

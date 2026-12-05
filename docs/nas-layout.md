@@ -232,14 +232,16 @@ input that hears it carries the shoot in every file, with no picture needed.
 After each look for new files, the server reads each new find once, in the background, one file
 at a time:
 
-- a photo (JPEG or PNG): a QR code;
+- a photo (JPEG, PNG, or camera RAW: CR2, CR3, NEF, ARW, DNG, RAF, RW2…): a QR code;
 - a video (including MXF and AVCHD): a QR code in its first two minutes, else timecode in any
   sound channel;
 - a sound file (WAV, BWF, FLAC, MP3, AAC…): timecode in any channel.
 
 A file with no slate of its own **follows the QR slate before it** in the same folder, by name,
 because cameras number their files in the order they shot them: shoot the slate once and the
-clips after it on that card are the same shoot, until the next slate. A find whose slate names
+clips or photos after it on that card are the same shoot, until the next slate. When a card
+rolls over into its next numbered folder (`DCIM/100CANON`, then `101CANON`; `100GOPRO`, then
+`101GOPRO`), the run carries on into it. A find whose slate names
 a shoot on its own calendar guesses that shoot's video, shows the shoot in Found files, and
 once added its asset belongs to the shoot (which is what releases are worked out from). The
 shoot's slate page lists every file filed by it.

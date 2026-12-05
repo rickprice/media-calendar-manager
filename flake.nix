@@ -37,6 +37,13 @@
             # in .sqlx/ instead (kept in sync via `cargo sqlx prepare`, see docs/deployment.md).
             SQLX_OFFLINE = "true";
 
+            # RAW slates: field-label binds the system's LibRaw with bindgen at build time.
+            nativeBuildInputs = [
+              pkgs.pkg-config
+              pkgs.rustPlatform.bindgenHook
+            ];
+            buildInputs = [ pkgs.libraw ];
+
             # The time-zone and migration unit tests need a live Postgres (sqlx::test),
             # which the sandbox doesn't have.
             doCheck = false;
@@ -65,7 +72,12 @@
               pkgs.rust-analyzer
               pkgs.postgresql_16
               pkgs.sqlx-cli
+              pkgs.pkg-config
+              pkgs.libraw
+              pkgs.ffmpeg
             ];
+            # field-label's LibRaw bindings (RAW slates) need libclang for bindgen.
+            LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
 
             # Peer-auth local socket, matching docs/deployment.md.
             DATABASE_URL = "postgres:///media_calendar?host=/run/postgresql";

@@ -543,3 +543,92 @@ impl TapDir for std::path::PathBuf {
         self
     }
 }
+
+/// A camera card that fills one numbered folder carries on in the next (DCIM/100CANON, then
+/// 101CANON): a slate in the first counts for the photos in the second, until the next slate.
+#[sqlx::test]
+async fn a_slate_carries_on_when_the_card_rolls_over_to_the_next_folder(pool: PgPool) {
+    let mut tx = audit_tx(&pool).await;
+    let calendar = add_calendar(&mut tx, "Main brand").await;
+    let channel = add_channel(&mut tx, calendar, "YouTube main", "0", None)
+        .await
+        .unwrap();
+    let series = add_series(&mut tx, channel, "Sunday Service", "America/Toronto")
+        .await
+        .unwrap();
+    let video = add_video(&mut tx, series, "Advent hope", "2026-12-20 10:00").await;
+    let first = add_appointment(
+        &mut tx,
+        video,
+        "A",
+        "2026-12-10 15:00Z",
+        "2026-12-10 16:00Z",
+    )
+    .await
+    .unwrap();
+    let second = add_appointment(
+        &mut tx,
+        video,
+        "B",
+        "2026-12-11 15:00Z",
+        "2026-12-11 16:00Z",
+    )
+    .await
+    .unwrap();
+    let card = "main-brand/inbox/stills/A001/DCIM";
+    let mut ids = std::collections::HashMap::new();
+    for file in [
+        "100CANON/IMG_9998.CR3",
+        "100CANON/IMG_9999.CR3",
+        "101CANON/IMG_0001.CR3",
+        "101CANON/IMG_0002.CR3",
+        "102CANON/IMG_0001.CR3",
+        "102CANON/IMG_0002.CR3",
+    ] {
+        let id = sqlx::query_scalar!(
+            "INSERT INTO found_files (calendar_id, path, size_bytes, modified_at)
+             VALUES ($1, $2, 1, now()) RETURNING pkid",
+            calendar,
+            format!("{card}/{file}")
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        ids.insert(file, id);
+    }
+    // Slates in 100CANON/IMG_9998 (shoot A) and 102CANON/IMG_0001 (shoot B).
+    for (file, shoot) in [
+        ("100CANON/IMG_9998.CR3", first),
+        ("102CANON/IMG_0001.CR3", second),
+    ] {
+        sqlx::query!(
+            r#"INSERT INTO found_file_slates (found_file_id, from_qr, label, appointment_id)
+               VALUES ($1, TRUE, '{"id": 1}', $2)"#,
+            ids[file],
+            shoot
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let shoot_of = |file: &'static str| {
+        let pool = pool.clone();
+        let id = ids[file];
+        async move {
+            sqlx::query_scalar!(
+                "SELECT appointment_id FROM found_file_shoots WHERE found_file_id = $1",
+                id
+            )
+            .fetch_optional(&pool)
+            .await
+            .unwrap()
+            .flatten()
+        }
+    };
+    assert_eq!(shoot_of("100CANON/IMG_9999.CR3").await, Some(first));
+    assert_eq!(shoot_of("101CANON/IMG_0001.CR3").await, Some(first));
+    assert_eq!(shoot_of("101CANON/IMG_0002.CR3").await, Some(first));
+    assert_eq!(shoot_of("102CANON/IMG_0001.CR3").await, Some(second));
+    assert_eq!(shoot_of("102CANON/IMG_0002.CR3").await, Some(second));
+}

@@ -9,10 +9,11 @@
 //! View on Appointments for the shoot's calendar.
 //!
 //! **Reading them.** After every scan, the reader looks at each new find once, one file at a
-//! time, off the request: a QR code in the first minutes of a video or in a photo, else the
-//! timecode in any sound channel of a video or sound file. What it reads goes in
-//! `found_file_slates`; a file with no slate of its own follows the QR slate before it in its
-//! folder (`found_file_shoots`). A find whose slate names a shoot on its own calendar then
+//! time, off the request: a QR code in the first minutes of a video or in a photo (JPEG, PNG or
+//! camera RAW), else the timecode in any sound channel of a video or sound file. What it reads
+//! goes in `found_file_slates`; a file with no slate of its own follows the QR slate before it
+//! in its folder, or across a camera card's numbered folders (DCIM/100CANON, 101CANON…), as
+//! `found_file_shoots` works out. A find whose slate names a shoot on its own calendar then
 //! guesses that shoot's video, and its asset, once added, belongs to that shoot. A find in an
 //! `inbox/` folder can be moved into its shoot's folder from Found files ([`file_into_shoot`]).
 //! Video and sound need `ffmpeg` and `ffprobe`; without them those files wait unread.
@@ -279,6 +280,8 @@ enum Readable {
     Video,
     Sound,
     Photo,
+    /// A camera RAW photo (CR2, CR3, NEF, ARW, DNG…), rendered by LibRaw.
+    Raw,
 }
 
 fn readable(path: &FsPath) -> Option<Readable> {
@@ -289,12 +292,14 @@ fn readable(path: &FsPath) -> Option<Readable> {
         Some(Readable::Sound)
     } else if uploads::has_extension(&name, &PHOTOS) {
         Some(Readable::Photo)
+    } else if field_label::raw::is_raw(path) {
+        Some(Readable::Raw)
     } else {
         None
     }
 }
 
-/// The slate in a file: for a photo a QR code; for a video a QR code in its first two minutes,
+/// The slate in a file: for a photo, RAW or not, a QR code; for a video a QR code in its first two minutes,
 /// else its sound's timecode; for sound its timecode. Blocking, and slow for a long clip: run
 /// it off the async threads.
 pub fn read_file(path: &FsPath) -> Read {
@@ -310,6 +315,7 @@ pub fn read_file(path: &FsPath) -> Read {
             .map(|(_, label)| (true, label))
             .or_else(timecode),
         Readable::Sound => timecode(),
+        Readable::Raw => field_label::raw::decode_label(path).map(|label| (true, label)),
     }
 }
 
@@ -341,7 +347,7 @@ pub async fn save_read(
         r#"INSERT INTO found_file_slates (found_file_id, from_qr, label, appointment_id)
            SELECT $1, $2, $3, (SELECT pkid FROM appointments WHERE slate_number = $4)
            ON CONFLICT (found_file_id) DO NOTHING
-           RETURNING (SELECT path_folder(path) FROM found_files WHERE pkid = $1) AS "folder!""#,
+           RETURNING (SELECT slate_group(path) FROM found_files WHERE pkid = $1) AS "run!""#,
         found_id,
         from_qr,
         label,
@@ -349,25 +355,26 @@ pub async fn save_read(
     )
     .fetch_optional(&mut *conn)
     .await?;
-    if let Some(folder) = saved {
-        file_folder(conn, &folder).await?;
+    if let Some(run) = saved {
+        file_run(conn, &run).await?;
     }
     Ok(())
 }
 
-/// Files every find in `folder` by its shoot, where the shoot is on the find's calendar: an
+/// Files every find in the run `run` (a folder, or a camera card's numbered folders together:
+/// `slate_group`) by its shoot, where the shoot is on the find's calendar: an
 /// open find guesses the shoot's video, and an asset already made from one (a folder that adds
 /// by itself) belongs to the shoot, unless someone said it needs no release.
-pub async fn file_folder(conn: &mut PgConnection, folder: &str) -> Result<(), sqlx::Error> {
+pub async fn file_run(conn: &mut PgConnection, run: &str) -> Result<(), sqlx::Error> {
     sqlx::query!(
         "UPDATE found_files f SET video_id = a.video_id
            FROM found_file_shoots s
            JOIN appointments a ON a.pkid = s.appointment_id
-          WHERE s.found_file_id = f.pkid AND path_folder(f.path) = $1
+          WHERE s.found_file_id = f.pkid AND slate_group(f.path) = $1
             AND a.calendar_id = f.calendar_id AND a.archived_at IS NULL
             AND f.asset_id IS NULL AND f.ignored_at IS NULL
             AND f.video_id IS DISTINCT FROM a.video_id",
-        folder
+        run
     )
     .execute(&mut *conn)
     .await?;
@@ -376,10 +383,10 @@ pub async fn file_folder(conn: &mut PgConnection, folder: &str) -> Result<(), sq
            FROM found_files f
            JOIN found_file_shoots s ON s.found_file_id = f.pkid
            JOIN appointments a ON a.pkid = s.appointment_id
-          WHERE x.pkid = f.asset_id AND path_folder(f.path) = $1
+          WHERE x.pkid = f.asset_id AND slate_group(f.path) = $1
             AND a.calendar_id = x.calendar_id AND a.archived_at IS NULL
             AND x.appointment_id IS NULL AND NOT x.needs_no_release",
-        folder
+        run
     )
     .execute(&mut *conn)
     .await?;
@@ -583,6 +590,11 @@ mod tests {
         );
         assert_eq!(readable(FsPath::new("a/take.WAV")), Some(Readable::Sound));
         assert_eq!(readable(FsPath::new("a/IMG.jpg")), Some(Readable::Photo));
+        assert_eq!(
+            readable(FsPath::new("DCIM/100CANON/IMG_0001.CR3")),
+            Some(Readable::Raw)
+        );
+        assert_eq!(readable(FsPath::new("a/DSC0001.ARW")), Some(Readable::Raw));
         assert_eq!(readable(FsPath::new("a/C0001M01.XML")), None);
     }
 }

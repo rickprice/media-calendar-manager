@@ -22,6 +22,10 @@ they are signed.
 
 ## Setup
 
+Building needs LibRaw's development files and libclang (camera RAW slates, via field-label):
+`libraw-dev libclang-dev pkg-config` on Debian/Ubuntu; `nix develop` brings them. FFmpeg
+(`ffmpeg`, `ffprobe`) is needed at run time for clip lengths, frame rates and slates.
+
 1. Create a `.env` file with a `DATABASE_URL`:
 
    ```

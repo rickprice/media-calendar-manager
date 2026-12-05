@@ -54,7 +54,9 @@ re-encoded at a constant one for Kdenlive. Without it such video is saved as sen
 re-encode runs one file at a time, after the upload has answered, and takes about as long as
 the clip runs; it is staged in `.uploads` at the top of the file root, so leave room there.
 FFmpeg also lets the slate reader look for shoot slates in found video and sound
-(docs/nas-layout.md, "Slates"); without it only photos are read.
+(docs/nas-layout.md, "Slates"); without it only photos are read. Camera RAW photos are read
+with LibRaw, linked in at build time: the Nix package brings it, and a build outside Nix needs
+LibRaw's development files and libclang (Debian/Ubuntu: `libraw-dev libclang-dev pkg-config`).
 
 To play slates as timecode, host field-label-tools' slate page (`label-qr-gui/web/index.html`,
 one static file) anywhere people can open it on a phone or laptop at the shoot, such as beside
