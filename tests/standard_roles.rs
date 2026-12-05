@@ -19,7 +19,10 @@ async fn every_screen_is_covered(pool: PgPool) {
     .fetch_all(&pool)
     .await
     .unwrap();
-    assert!(unworked.is_empty(), "no standard role works on: {unworked:?}");
+    assert!(
+        unworked.is_empty(),
+        "no standard role works on: {unworked:?}"
+    );
 
     let viewer_misses = sqlx::query_scalar!(
         r#"SELECT s.code AS "code!" FROM screens s
@@ -32,7 +35,10 @@ async fn every_screen_is_covered(pool: PgPool) {
     .fetch_all(&pool)
     .await
     .unwrap();
-    assert!(viewer_misses.is_empty(), "Viewer can't see: {viewer_misses:?}");
+    assert!(
+        viewer_misses.is_empty(),
+        "Viewer can't see: {viewer_misses:?}"
+    );
 
     let viewer_changes = sqlx::query_scalar!(
         r#"SELECT count(*) AS "n!" FROM role_permissions rp
