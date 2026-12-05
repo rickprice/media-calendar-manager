@@ -841,8 +841,9 @@ dependencies = [
 
 [[package]]
 name = "field-label"
-version = "0.5.0"
-source = "git+https://github.com/rickprice/field-label-tools?rev=afc679128c101a5d4b0dea42e12647fae9a2ea09#afc679128c101a5d4b0dea42e12647fae9a2ea09"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ba454ff05c03643ebf8a4343ae3771dedd840e5f92b82b02603376176dafa478"
 dependencies = [
  "bindgen",
  "chrono",
