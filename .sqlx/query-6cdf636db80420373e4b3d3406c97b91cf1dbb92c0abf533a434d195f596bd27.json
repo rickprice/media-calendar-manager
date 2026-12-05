@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.name AS \"name!\" FROM roles r\n             JOIN role_permissions rp ON rp.role_id = r.pkid AND rp.archived_at IS NULL\n             JOIN screens s ON s.pkid = rp.screen_id AND s.code = 'audit_log'\n            ORDER BY r.name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "roles",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6cdf636db80420373e4b3d3406c97b91cf1dbb92c0abf533a434d195f596bd27"
+}

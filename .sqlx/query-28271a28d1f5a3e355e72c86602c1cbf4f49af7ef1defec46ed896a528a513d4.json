@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"n!\" FROM role_permissions rp\n             JOIN roles r ON r.pkid = rp.role_id AND r.name = 'Viewer'\n            WHERE rp.can_insert OR rp.can_modify OR rp.can_delete",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "28271a28d1f5a3e355e72c86602c1cbf4f49af7ef1defec46ed896a528a513d4"
+}

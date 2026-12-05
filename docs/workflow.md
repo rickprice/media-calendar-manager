@@ -27,7 +27,7 @@ An admin does these once per company or calendar; editors install the presets on
 | Calendar | Admin > Calendars | Gets a saved NAS folder, such as `main-brand`. |
 | Primary channel | Admin > Channels | Leave **Follows** empty. Set **Upload lead**: how long before going live the file must be on the platform. |
 | Follower channels | Admin > Channels | Set **Follows** to the primary and a **Delay after the primary** (0 = same moment). A follower can't have followers of its own. |
-| Access | Admin > Groups, Roles, Grants | Grant screens company-wide or per calendar or channel. A channel grant opens only that channel's publications. |
+| Access | Admin > Groups, Roles, Grants | Grant screens company-wide or per calendar or channel. A channel grant opens only that channel's publications. Start from the standard roles and starter groups in [roles.md](roles.md): add people to the groups. |
 | NAS file root | `FILE_ROOT` or Admin > Settings | One mount, the same path on the server and every editing computer. Mounted read-write, since the app writes folders, uploads and projects. |
 | Folder rules | Admin > File folders | Which folder means which asset kind, and which folders add files by themselves. |
 | NAS top folders | By hand, once | The `mkdir` lines in [nas-layout.md](nas-layout.md) ("Setting it up"). |
