@@ -66,7 +66,7 @@ async fn only_admins_open_the_admin_screens(pool: PgPool) {
         )
         .await;
     assert_eq!(page.status, StatusCode::FORBIDDEN);
-    let groups = sqlx::query_scalar!("SELECT count(*) AS \"n!\" FROM groups")
+    let groups = sqlx::query_scalar!("SELECT count(*) AS \"n!\" FROM groups WHERE name = 'Sneaky'")
         .fetch_one(&pool)
         .await
         .unwrap();

@@ -65,3 +65,29 @@ async fn only_producers_read_the_history(pool: PgPool) {
     .unwrap();
     assert_eq!(roles, vec!["Producer".to_string()]);
 }
+
+/// Every standard role is held company-wide by a starter group, and the groups start empty.
+#[sqlx::test]
+async fn starter_groups_hold_every_role(pool: PgPool) {
+    let ungranted = sqlx::query_scalar!(
+        r#"SELECT r.name AS "name!" FROM roles r
+            WHERE r.archived_at IS NULL
+              AND NOT EXISTS (SELECT 1 FROM company_grants g
+                                JOIN groups gr ON gr.pkid = g.group_id AND gr.archived_at IS NULL
+                               WHERE g.role_id = r.pkid AND g.ends_at IS NULL)
+            ORDER BY r.name"#
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert!(
+        ungranted.is_empty(),
+        "no starter group holds: {ungranted:?}"
+    );
+
+    let members = sqlx::query_scalar!(r#"SELECT count(*) AS "n!" FROM group_members"#)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(members, 0, "starter groups have no members");
+}

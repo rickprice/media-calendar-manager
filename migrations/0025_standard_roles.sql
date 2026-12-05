@@ -1,8 +1,11 @@
 -- The standard roles of a video production company, so a new installation starts with the
 -- usual jobs already set up (docs/roles.md). They are ordinary roles: an admin can rename,
--- change or archive any of them under Admin > Roles, and give them to groups with a grant.
--- No groups or grants are made here: who does which job, and on which calendar, is the
--- company's own choice.
+-- change or archive any of them under Admin > Roles.
+--
+-- Starter groups come with them, one per department, each holding its roles company-wide
+-- from now on. A group starts with no members: an admin adds people under Admin > Groups.
+-- With more than one calendar, an admin can end a company-wide grant and grant the role on
+-- one calendar instead.
 --
 -- Two kinds of role (docs/roles.md, "Where to grant a role"):
 --   Calendar roles cover one calendar's work. Grant them on a calendar (or company-wide for
@@ -13,8 +16,8 @@
 --
 -- Admin and Auditor are not here: they are system roles (Admin > Users), not screen roles.
 --
--- Permissions: v = view, i = insert, m = modify, d = delete (archive). A role that an admin
--- already made with the same name is left exactly as it is.
+-- Permissions: v = view, i = insert, m = modify, d = delete (archive). A role or group that
+-- an admin already made with the same name is left exactly as it is, and gets no grants here.
 
 SELECT set_config('app.request_id', gen_random_uuid()::text, true);
 
@@ -152,9 +155,51 @@ perms (role, screen, can) AS (VALUES
     ('Workflow designer', 'workflows', 'vimd'),   ('Workflow designer', 'templates', 'vimd'),
     ('Workflow designer', 'series', 'v'),         ('Workflow designer', 'videos', 'v'),
     ('Workflow designer', 'segments', 'v')
+),
+added_permissions AS (
+    INSERT INTO role_permissions (role_id, screen_id, can_insert, can_modify, can_delete)
+    SELECT a.pkid, s.pkid, p.can LIKE '%i%', p.can LIKE '%m%', p.can LIKE '%d%'
+      FROM perms p
+      JOIN added a   ON a.name = p.role
+      JOIN screens s ON s.code = p.screen
+),
+starter_groups (name, description) AS (VALUES
+    ('Producers',         'Producers. Holds Producer.'),
+    ('Production office', 'Coordinators who schedule shoots, book talent and locations and clear rights. Holds Production coordinator, Clearances coordinator, Talent coordinator and Location manager.'),
+    ('Writers',           'Writers. Holds Writer.'),
+    ('Post-production',   'Video editors. Holds Video editor and Assistant editor.'),
+    ('Assistant editors', 'Assistant editors. Holds Assistant editor.'),
+    ('Graphics',          'Graphic designers. Holds Graphic designer.'),
+    ('Camera crew',       'Camera operators. Holds Camera operator.'),
+    ('Social team',       'Channel managers who publish. Holds Channel manager.'),
+    ('Gear room',         'Looks after equipment, kits and rentals. Holds Gear manager.'),
+    ('Operations',        'Looks after crews, rooms, vendors and workflows. Holds Resource manager and Workflow designer.'),
+    ('Viewers',           'Read-only access for clients and sponsors. Holds Viewer.')
+),
+added_groups AS (
+    INSERT INTO groups (name, description)
+    SELECT g.name, g.description
+      FROM starter_groups g
+     WHERE NOT EXISTS (SELECT 1 FROM groups x
+                        WHERE lower(x.name) = lower(g.name) AND x.archived_at IS NULL)
+    RETURNING pkid, name
+),
+group_roles (grp, role) AS (VALUES
+    ('Producers', 'Producer'),
+    ('Production office', 'Production coordinator'), ('Production office', 'Clearances coordinator'),
+    ('Production office', 'Talent coordinator'),     ('Production office', 'Location manager'),
+    ('Writers', 'Writer'),
+    ('Post-production', 'Video editor'),             ('Post-production', 'Assistant editor'),
+    ('Assistant editors', 'Assistant editor'),
+    ('Graphics', 'Graphic designer'),
+    ('Camera crew', 'Camera operator'),
+    ('Social team', 'Channel manager'),
+    ('Gear room', 'Gear manager'),
+    ('Operations', 'Resource manager'),              ('Operations', 'Workflow designer'),
+    ('Viewers', 'Viewer')
 )
-INSERT INTO role_permissions (role_id, screen_id, can_insert, can_modify, can_delete)
-SELECT a.pkid, s.pkid, p.can LIKE '%i%', p.can LIKE '%m%', p.can LIKE '%d%'
-  FROM perms p
-  JOIN added a   ON a.name = p.role
-  JOIN screens s ON s.code = p.screen;
+INSERT INTO company_grants (group_id, role_id, starts_at)
+SELECT g.pkid, a.pkid, now()
+  FROM group_roles gr
+  JOIN added_groups g ON g.name = gr.grp
+  JOIN added a        ON a.name = gr.role;

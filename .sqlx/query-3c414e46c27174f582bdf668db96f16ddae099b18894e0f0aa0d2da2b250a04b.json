@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.name AS \"name!\" FROM roles r\n            WHERE r.archived_at IS NULL\n              AND NOT EXISTS (SELECT 1 FROM company_grants g\n                                JOIN groups gr ON gr.pkid = g.group_id AND gr.archived_at IS NULL\n                               WHERE g.role_id = r.pkid AND g.ends_at IS NULL)\n            ORDER BY r.name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "roles",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3c414e46c27174f582bdf668db96f16ddae099b18894e0f0aa0d2da2b250a04b"
+}

@@ -1,6 +1,6 @@
 # Standard roles
 
-A new installation starts with fifteen roles for the usual jobs in a YouTube and Facebook video production company (migration `0025_standard_roles.sql`). They are ordinary roles: an admin can rename, change or archive any of them under **Admin > Roles**, or add new ones. No groups or grants come with them, since who does which job, and where, is each company's choice.
+A new installation starts with fifteen roles for the usual jobs in a YouTube and Facebook video production company (migration `0025_standard_roles.sql`). They are ordinary roles: an admin can rename, change or archive any of them under **Admin > Roles**, or add new ones. Eleven starter groups come with them, one per department, each already holding its roles company-wide (see "Starter groups" below). The groups start empty: an admin adds people under **Admin > Groups**.
 
 How access works in one paragraph: a **role** says *what* (for each screen, view, insert, modify or delete, where delete means archive). A **grant** says *where* and *when*: it gives a **group** a role across the whole company, on one calendar, or on one channel. People are members of groups, and everything their groups' roles allow adds up. See [data-model.md](data-model.md), "Access".
 
@@ -84,20 +84,30 @@ What some permissions open, beyond their own screen:
 - **Talent or Locations, insert and modify**: filing and replacing signed releases for that person or place. The **Releases** screen is the list of releases and clearances each video needs.
 - **Templates, insert**: saving a video as a new template.
 
-## A starting setup
+## Starter groups
 
-One group per job keeps things easy to follow. For a company with one calendar called Main brand:
+Each group holds its roles **company-wide**, from the day the database was set up, so a person added to a group can do the job on every calendar straight away. The groups start with no members.
 
-| Group | Role | Granted |
-| --- | --- | --- |
-| Producers | Producer | Company-wide |
-| Editors | Video editor, Assistant editor | Main brand calendar |
-| Camera crew | Camera operator | Company-wide |
-| Social team | Channel manager | Main brand calendar (or one channel each) |
-| Gear room | Gear manager | Company-wide |
+| Group | Roles it holds |
+| --- | --- |
+| Producers | Producer |
+| Production office | Production coordinator, Clearances coordinator, Talent coordinator, Location manager |
+| Writers | Writer |
+| Post-production | Video editor, Assistant editor |
+| Assistant editors | Assistant editor |
+| Graphics | Graphic designer |
+| Camera crew | Camera operator |
+| Social team | Channel manager |
+| Gear room | Gear manager |
+| Operations | Resource manager, Workflow designer |
+| Viewers | Viewer |
 
 A person in two groups gets both sets of permissions. When someone leaves a job, end their group membership; when the job changes, change the role once and everyone in it follows.
 
+**With more than one calendar**, a company-wide grant covers them all. To keep a team to one calendar, end the group's company-wide grant and grant the role on that calendar instead, or make a second group (for example "Post-production, Main brand"). Company roles (Gear manager, Resource manager, Talent coordinator, Location manager, Workflow designer) should stay company-wide. A Channel manager can be granted on just one channel.
+
+A group or role that an admin had already made with one of these names, before the update, is left as it was and gets no grants from it.
+
 ## Keeping this up to date
 
-A new screen should be added to the roles that need it in its own migration, and to the table above. The test `tests/standard_roles.rs` fails if a screen has no role that can change it, or if Viewer can't see it.
+A new screen should be added to the roles that need it in its own migration, and to the table above. The test `tests/standard_roles.rs` fails if a screen has no role that can change it, if Viewer can't see it, or if a role has no starter group holding it.
