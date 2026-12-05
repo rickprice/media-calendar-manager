@@ -842,7 +842,7 @@ dependencies = [
 [[package]]
 name = "field-label"
 version = "0.5.0"
-source = "git+https://github.com/rickprice/field-label-tools?rev=87f3668816795f4d738e379680b637c518b91cbe#87f3668816795f4d738e379680b637c518b91cbe"
+source = "git+https://github.com/rickprice/field-label-tools?rev=afc679128c101a5d4b0dea42e12647fae9a2ea09#afc679128c101a5d4b0dea42e12647fae9a2ea09"
 dependencies = [
  "bindgen",
  "chrono",
