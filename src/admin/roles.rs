@@ -352,28 +352,31 @@ async fn save_permissions(
         if live.is_none() {
             return Err(sqlx::Error::RowNotFound);
         }
-        let screens = sqlx::query!(
-            r#"SELECT s.pkid AS "screen_id!", s.code AS "code!", rp.pkid AS "row_id?",
-                      rp.can_insert AS "can_insert?", rp.can_modify AS "can_modify?",
-                      rp.can_delete AS "can_delete?"
-                 FROM screens s
-                 LEFT JOIN role_permissions rp
-                        ON rp.screen_id = s.pkid AND rp.role_id = $1 AND rp.archived_at IS NULL
-                WHERE s.is_active"#,
+        // Two plain queries, not a LEFT JOIN: sqlx infers a join's nullability from the plan,
+        // which changes with the data, so the offline query data would drift.
+        let screens = sqlx::query!("SELECT pkid, code FROM screens WHERE is_active")
+            .fetch_all(&mut *tx)
+            .await?;
+        let rows: HashMap<Uuid, Uuid> = sqlx::query!(
+            "SELECT screen_id, pkid FROM role_permissions WHERE role_id = $1 AND archived_at IS NULL",
             id
         )
         .fetch_all(&mut *tx)
-        .await?;
+        .await?
+        .into_iter()
+        .map(|r| (r.screen_id, r.pkid))
+        .collect();
         for screen in screens {
             let want = Wanted::from_form(&form, &screen.code);
-            match (screen.row_id, want.view) {
+            let row_id = rows.get(&screen.pkid).copied();
+            match (row_id, want.view) {
                 (None, true) => {
                     sqlx::query!(
                         "INSERT INTO role_permissions
                              (role_id, screen_id, can_insert, can_modify, can_delete)
                          VALUES ($1, $2, $3, $4, $5)",
                         id,
-                        screen.screen_id,
+                        screen.pkid,
                         want.insert,
                         want.modify,
                         want.delete,
