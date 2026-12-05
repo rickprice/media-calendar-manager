@@ -11,8 +11,11 @@ What you get when you open the project:
   others.
 - Segments sit end to end. Each one has a guide that spans it, coloured by its kind (intro,
   song, interview …), so the rundown reads straight off the timeline ruler.
-- A segment with no picture yet gets a coloured placeholder clip of its planned length, so
-  a 20-minute rundown already runs 20 minutes.
+- V1 carries the rundown: a segment with nothing on V1 gets a coloured placeholder clip of
+  its length there, so the segments read in order and a 20-minute rundown already runs 20
+  minutes.
+- A segment's `placeholders` stand in for pictures not shot or made yet: named, coloured
+  clips on the video track they will go on. Its `note` is added to its guide.
 - Every file is in the bin, in folders: a clip's `folder`, else the segment's title. Files
   under `assets` that no segment uses go in the bin too (in `Media` unless given a folder).
 
@@ -56,7 +59,10 @@ segments:
       - { asset: music/theme.wav, track: A3, length: "0:30", folder: Music }
   - title: "Interview: Pastor Ann"
     kind: interview
-    planned: "6:00"                 # no clips: a placeholder holds its place
+    planned: "6:00"                 # nothing on V1: a placeholder holds its place
+    placeholders:                   # pictures still to come, by name
+      - { name: "Church outside", track: V2, at: 5, length: 10 }
+    note: "still to come: walk-in music"   # shown on the guide
 
 assets:                             # bin-only files, and lengths for --no-probe
   - { path: broll/church.mov, folder: B-roll, length: "1:12" }
@@ -72,6 +78,11 @@ A clip takes:
 | `from`   | where to start inside the file                                   | `0`                 |
 | `length` | how much of the file to use                                      | the rest of the file; for a still image, the rest of the segment or 5 s |
 | `folder` | the bin folder                                                   | the segment's title |
+
+A placeholder takes `name` (the clip is called "<name> (placeholder)"), `track` (a video
+track: a placeholder has no sound), and `at` and `length` as for a clip; its length defaults
+to the rest of the segment, or 5 s. It is coloured like the segment's guide and listed in the
+bin's Placeholders folder.
 
 Lengths are seconds (`90`, `2.5`), `m:ss` / `h:mm:ss` (`"1:30"`), or frames (`"120f"`).
 

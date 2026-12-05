@@ -252,7 +252,7 @@ pub(crate) fn build(spec: &Spec, probe: &dyn Probe, ids: &mut Ids) -> Result<Pro
     for (si, seg) in spec.segments.iter().enumerate() {
         let planned = seg.planned.map_or(0, |l| l.frames(fps));
         let mut end = planned;
-        let mut has_picture = false;
+        let mut has_picture_on_v1 = false;
         for clip in &seg.clips {
             let track = clip.track;
             let (exists, is_audio) = match track {
@@ -330,11 +330,44 @@ pub(crate) fn build(spec: &Spec, probe: &dyn Probe, ids: &mut Ids) -> Result<Pro
             end = end.max(at + length);
             match track {
                 TrackRef::Video(n) => {
-                    has_picture = true;
+                    has_picture_on_v1 |= n == 1;
                     video[usize::from(n) - 1].push(place);
                 }
                 TrackRef::Audio(n) => audio[usize::from(n) - 1].push(place),
             }
+        }
+        // Placeholders for pictures still to come; by default each runs to the end of the
+        // segment as far as the clips have set it.
+        let mut stand_ins = Vec::new();
+        for ph in &seg.placeholders {
+            let n = match ph.track {
+                TrackRef::Video(n) if n <= nv => n,
+                TrackRef::Video(_) => {
+                    return Err(Error::NoSuchTrack {
+                        segment: seg.title.clone(),
+                        track: ph.track,
+                        video: nv,
+                        audio: na,
+                    })
+                }
+                TrackRef::Audio(_) => {
+                    return Err(Error::PlaceholderOnAudio {
+                        segment: seg.title.clone(),
+                        name: ph.name.clone(),
+                        track: ph.track,
+                    })
+                }
+            };
+            let at = ph.at.map_or(0, |l| l.frames(fps));
+            let length = match ph.length {
+                Some(l) => l.frames(fps),
+                None => end
+                    .checked_sub(at)
+                    .filter(|l| *l > 0)
+                    .unwrap_or_else(|| fps.frames(5.0)),
+            };
+            end = end.max(at + length);
+            stand_ins.push((n, at, length, format!("{} (placeholder)", ph.name)));
         }
         if end == 0 {
             return Err(Error::EmptySegment {
@@ -349,33 +382,41 @@ pub(crate) fn build(spec: &Spec, probe: &dyn Probe, ids: &mut Ids) -> Result<Pro
                 categories.len() - 1
             }
         };
-        if !has_picture {
+        // V1 carries the rundown: when nothing of this segment is on it, the segment's own
+        // placeholder fills it, so the assembly runs end to end.
+        if !has_picture_on_v1 && !stand_ins.iter().any(|(n, ..)| *n == 1) {
+            stand_ins.push((1, 0, end, format!("{} (placeholder)", seg.title)));
+        }
+        let colour = PALETTE[category % PALETTE.len()];
+        for (n, at, length, name) in stand_ins {
             let folder = b.folder("Placeholders");
             let id = b.id();
-            let colour = PALETTE[category % PALETTE.len()];
             b.clips.push(BinClip {
                 id,
                 control: ids.uuid(),
-                name: Some(format!("{} (placeholder)", seg.title)),
+                name: Some(name),
                 folder: Some(folder),
                 source: Source::Color {
                     rgba: format!("0x{}ff", &colour[1..]),
                 },
-                length: Some(end),
+                length: Some(length),
                 probe_error: None,
             });
-            video[0].push(Placement {
-                start: cursor,
+            video[usize::from(n) - 1].push(Placement {
+                start: cursor + at,
                 clip: b.clips.len() - 1,
                 source_in: 0,
-                length: end,
+                length,
                 segment: si,
             });
         }
         guides.push(Guide {
             position: cursor,
             length: end,
-            comment: seg.title.clone(),
+            comment: match &seg.note {
+                Some(note) if !note.trim().is_empty() => format!("{}: {}", seg.title, note.trim()),
+                _ => seg.title.clone(),
+            },
             category,
         });
         cursor += end;

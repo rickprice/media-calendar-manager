@@ -19,7 +19,8 @@ use axum::{
     Form,
 };
 use kdenlive::{
-    Asset, Clip, FfProbe, Length, MediaKind, Options, Output, Probe, Segment, Spec, TrackRef,
+    Asset, Clip, FfProbe, Length, MediaKind, Options, Output, Placeholder, Probe, Segment, Spec,
+    TrackRef,
 };
 use serde::Deserialize;
 use tower_sessions::Session;
@@ -58,14 +59,14 @@ pub const EPISODE_FOLDERS: [&str; 12] = [
 /// A placeholder's length for a segment with no planned length and nothing placed in it.
 const DEFAULT_SECONDS: f64 = 60.0;
 
-/// One asset with a file, as the starter project uses it.
+/// One asset, as the starter project uses it.
 #[derive(Debug, Clone)]
 pub struct AssetIn {
     pub name: String,
     /// The asset kind's code: `a_roll`, `music` …
     pub kind: String,
-    /// The full path on the person's computer.
-    pub path: String,
+    /// The full path on the person's computer; `None` while the file doesn't exist yet.
+    pub path: Option<String>,
 }
 
 /// One segment of the rundown.
@@ -95,10 +96,12 @@ fn tracks_for(kind: &str, media: MediaKind) -> Vec<TrackRef> {
     }
 }
 
-/// The starter project's description. Each segment gets the first asset of each track its
-/// assets go on; a clip whose length can't be known (not measured, and the segment has no
-/// planned length) and everything else goes in the bin, in the segment's folder.
-/// Video-wide assets go in a "Video" folder.
+/// The starter project's description: the segments in rundown order, end to end. Each segment
+/// gets the first asset of each track its assets go on; a clip whose length can't be known
+/// (not measured, and the segment has no planned length) and everything else goes in the bin,
+/// in the segment's folder. A picture asset with no file yet stands in as a named placeholder
+/// on its track, and a sound one is named on the segment's guide ("still to come: …"), so the
+/// editor starts from a rough assembly. Video-wide assets go in a "Video" folder.
 pub fn spec(
     title: &str,
     output: Output,
@@ -111,10 +114,33 @@ pub fn spec(
     let mut out = Vec::new();
     for s in segments {
         let mut clips = Vec::new();
+        let mut placeholders = Vec::new();
+        let mut to_come: Vec<&str> = Vec::new();
         let mut used: Vec<TrackRef> = Vec::new();
         let planned = s.planned_seconds.map(f64::from);
-        for a in &s.assets {
-            let path = PathBuf::from(&a.path);
+        // Files first, so a file always gets its track before a placeholder could.
+        let (files, missing): (Vec<&AssetIn>, Vec<&AssetIn>) =
+            s.assets.iter().partition(|a| a.path.is_some());
+        for a in files.into_iter().chain(missing) {
+            let Some(path) = &a.path else {
+                // Not shot or made yet: hold its place.
+                let tracks = tracks_for(&a.kind, MediaKind::Video);
+                match tracks.first() {
+                    Some(&track @ TrackRef::Video(_)) if !used.contains(&track) => {
+                        used.push(track);
+                        placeholders.push(Placeholder {
+                            name: a.name.clone(),
+                            track,
+                            at: None,
+                            length: None,
+                        });
+                    }
+                    Some(_) => to_come.push(&a.name),
+                    None => {}
+                }
+                continue;
+            };
+            let path = PathBuf::from(path);
             let info = probe.probe(&path).ok();
             let media = info
                 .map(|i| i.kind)
@@ -125,13 +151,13 @@ pub fn spec(
                 (_, Some(_), _) => None,
                 (_, None, Some(p)) => Some(Length::Seconds(p)),
                 (_, None, None) => {
-                    bin.push(bin_asset(&a.path, &s.title));
+                    bin.push(bin_asset(&path, &s.title));
                     continue;
                 }
             };
             let tracks = tracks_for(&a.kind, media);
             if tracks.is_empty() || tracks.iter().any(|t| used.contains(t)) {
-                bin.push(bin_asset(&a.path, &s.title));
+                bin.push(bin_asset(&path, &s.title));
                 continue;
             }
             for track in tracks {
@@ -156,10 +182,14 @@ pub fn spec(
             kind: Some(s.kind.clone()),
             planned,
             clips,
+            placeholders,
+            note: (!to_come.is_empty()).then(|| format!("still to come: {}", to_come.join(", "))),
         });
     }
     for a in video_assets {
-        bin.push(bin_asset(&a.path, "Video"));
+        if let Some(path) = &a.path {
+            bin.push(bin_asset(FsPath::new(path), "Video"));
+        }
     }
     Spec {
         title: title.to_string(),
@@ -173,9 +203,9 @@ pub fn spec(
     }
 }
 
-fn bin_asset(path: &str, folder: &str) -> Asset {
+fn bin_asset(path: &FsPath, folder: &str) -> Asset {
     Asset {
-        path: PathBuf::from(path),
+        path: path.to_path_buf(),
         folder: Some(folder.to_string()),
         length: None,
     }
@@ -294,18 +324,18 @@ pub async fn make(
         return refuse("Add the rundown first: the starter project lays out the video's segments.")
             .await;
     }
-    let asset_in = |name: String, kind: String, path: String| AssetIn {
+    let asset_in = |name: String, kind: String, path: Option<String>| AssetIn {
         name,
         kind,
-        path: full(&path),
+        path: path.map(|p| full(&p)),
     };
     let used = sqlx::query!(
-        r#"SELECT sa.segment_id, a.name, k.code AS kind, a.file_path AS "file_path!"
+        r#"SELECT sa.segment_id, a.name, k.code AS kind, a.file_path
              FROM segment_assets sa
              JOIN segments g ON g.pkid = sa.segment_id AND g.archived_at IS NULL
              JOIN assets a ON a.pkid = sa.asset_id AND a.archived_at IS NULL
              JOIN asset_kinds k ON k.pkid = a.kind_id
-            WHERE g.video_id = $1 AND sa.archived_at IS NULL AND a.file_path IS NOT NULL
+            WHERE g.video_id = $1 AND sa.archived_at IS NULL
             ORDER BY k.sort_order, lower(a.name)"#,
         id
     )
@@ -339,7 +369,7 @@ pub async fn make(
     .fetch_all(&mut *tx)
     .await?
     .into_iter()
-    .map(|r| asset_in(r.name, r.kind, r.file_path))
+    .map(|r| asset_in(r.name, r.kind, Some(r.file_path)))
     .collect();
 
     let title = match video.episode_number {
@@ -409,7 +439,16 @@ mod tests {
         AssetIn {
             name: path.into(),
             kind: kind.into(),
-            path: path.into(),
+            path: Some(path.into()),
+        }
+    }
+
+    /// An asset whose file doesn't exist yet.
+    fn planned(kind: &str, name: &str) -> AssetIn {
+        AssetIn {
+            name: name.into(),
+            kind: kind.into(),
+            path: None,
         }
     }
 
@@ -491,6 +530,74 @@ mod tests {
                 ("/nas/en.srt".into(), "Video".into()),
             ]
         );
+        // And it lays out.
+        kdenlive::generate(&spec, &GuessProbe, &Options::default()).unwrap();
+    }
+
+    #[test]
+    fn assets_without_files_hold_their_place() {
+        let segments = vec![
+            SegmentIn {
+                title: "Welcome".into(),
+                kind: "Intro".into(),
+                planned_seconds: Some(20),
+                assets: vec![
+                    planned("a_roll", "Host to camera"), // V1
+                    planned("b_roll", "Church outside"), // V2
+                    planned("music", "Theme"),           // sound: on the guide
+                    planned("thumbnail", "Thumb"),       // never on the timeline
+                ],
+            },
+            SegmentIn {
+                title: "Talk".into(),
+                kind: "Main".into(),
+                planned_seconds: Some(90),
+                assets: vec![
+                    planned("a_roll", "Second angle"), // V1 goes to the file below
+                    asset("a_roll", "/nas/talk.mp4"),
+                ],
+            },
+            SegmentIn {
+                title: "Prayer".into(),
+                kind: "Main".into(),
+                planned_seconds: None,
+                assets: vec![planned("b_roll", "Candles")],
+            },
+        ];
+        let spec = spec(
+            "Show 2",
+            Output::LongForm,
+            &segments,
+            &[planned("captions", "English")],
+            &GuessProbe,
+            "/nas/project/cache",
+        );
+        let holds = |i: usize| -> Vec<(String, String)> {
+            spec.segments[i]
+                .placeholders
+                .iter()
+                .map(|p| (p.name.clone(), p.track.to_string()))
+                .collect()
+        };
+        assert_eq!(
+            holds(0),
+            vec![
+                ("Host to camera".into(), "V1".into()),
+                ("Church outside".into(), "V2".into())
+            ]
+        );
+        assert_eq!(
+            spec.segments[0].note.as_deref(),
+            Some("still to come: Theme")
+        );
+        assert!(holds(1).is_empty());
+        assert_eq!(
+            spec.segments[1].note.as_deref(),
+            Some("still to come: Second angle")
+        );
+        // Only placeholders and no planned length: a minute, like an empty segment.
+        assert_eq!(spec.segments[2].planned, Some(Length::Seconds(60.0)));
+        assert!(spec.assets.is_empty());
         // And it lays out.
         kdenlive::generate(&spec, &GuessProbe, &Options::default()).unwrap();
     }

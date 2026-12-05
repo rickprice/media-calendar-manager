@@ -132,7 +132,8 @@ While any release a video needs is missing or expired, the database refuses to m
 
 - The segments end to end in rundown order, each with a guide coloured by its kind, at its planned length (one minute when it has no length and nothing placed).
 - Each segment's assets that have a file, placed by kind: A-roll on V1 with its sound on A1; B-roll, stock, graphics, lower thirds and photos on V2; voice-over on A2; music on A3; sound effects on A4. One per track per segment.
-- A coloured placeholder where a segment has no picture yet, so a 20-minute rundown already runs 20 minutes.
+- A named, coloured placeholder for each picture asset that has no file yet (A-roll on V1, B-roll and graphics on V2), so the editor sees where it goes; sound still to come (music, voice-over, effects) is named on the segment's guide ("still to come: Theme").
+- A coloured placeholder on V1 wherever a segment has nothing there yet, so the rundown reads in order along V1 and a 20-minute rundown already runs 20 minutes.
 - Everything else (thumbnails, captions, extra clips, files whose length is unknown) in the bin, in a folder per segment, plus a "Video" folder for video-wide assets.
 - Clip lengths measured with `ffprobe` on the server when it is installed.
 

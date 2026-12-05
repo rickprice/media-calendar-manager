@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT sa.segment_id, a.name, k.code AS kind, a.file_path AS \"file_path!\"\n             FROM segment_assets sa\n             JOIN segments g ON g.pkid = sa.segment_id AND g.archived_at IS NULL\n             JOIN assets a ON a.pkid = sa.asset_id AND a.archived_at IS NULL\n             JOIN asset_kinds k ON k.pkid = a.kind_id\n            WHERE g.video_id = $1 AND sa.archived_at IS NULL AND a.file_path IS NOT NULL\n            ORDER BY k.sort_order, lower(a.name)",
+  "query": "SELECT sa.segment_id, a.name, k.code AS kind, a.file_path\n             FROM segment_assets sa\n             JOIN segments g ON g.pkid = sa.segment_id AND g.archived_at IS NULL\n             JOIN assets a ON a.pkid = sa.asset_id AND a.archived_at IS NULL\n             JOIN asset_kinds k ON k.pkid = a.kind_id\n            WHERE g.video_id = $1 AND sa.archived_at IS NULL\n            ORDER BY k.sort_order, lower(a.name)",
   "describe": {
     "columns": [
       {
@@ -38,7 +38,7 @@
       },
       {
         "ordinal": 3,
-        "name": "file_path!",
+        "name": "file_path",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -60,5 +60,5 @@
       true
     ]
   },
-  "hash": "6a145accb0494075aea8731e425bab6ed78e2c80fdbcefa674ffe9629f12c9e4"
+  "hash": "88c1b02d2290024591374d2066ab002ac2912e2414f2d099cbe3ccd25013e6c7"
 }

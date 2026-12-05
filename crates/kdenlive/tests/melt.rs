@@ -128,6 +128,13 @@ segments:
   - title: Interview
     kind: interview
     planned: 2
+  - title: Close
+    kind: song
+    planned: 1
+    clips:
+      - {{ asset: cam.mp4, track: V1, length: 1 }}
+    placeholders:
+      - {{ name: Logo, track: V2, at: 0.5 }}
 "#,
         dir.display()
     );
@@ -161,8 +168,8 @@ segments:
     .parse()
     .unwrap();
     assert!(
-        (duration - 7.0).abs() < 0.1,
-        "rendered {duration} s, expected 7"
+        (duration - 8.0).abs() < 0.1,
+        "rendered {duration} s, expected 8"
     );
 
     // Intro: the placeholder in the intro colour, with the theme playing.
@@ -182,4 +189,11 @@ segments:
         "interview placeholder should be teal, got {r},{g},{b}"
     );
     assert!(loudness_at(&rendered, 5.6) < -60.0);
+    // Close: the white camera, then the logo's placeholder over it on V2, in the song colour.
+    assert!(colour_at(&rendered, 7.2).iter().all(|c| *c > 200));
+    let [r, g, b] = colour_at(&rendered, 7.7);
+    assert!(
+        r < 100 && g > 120 && b > 180,
+        "logo placeholder should be blue, got {r},{g},{b}"
+    );
 }

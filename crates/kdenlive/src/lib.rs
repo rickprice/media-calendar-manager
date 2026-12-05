@@ -20,7 +20,7 @@ mod write;
 
 pub use probe::{FfProbe, GuessProbe, MediaInfo, MediaKind, Probe};
 pub use read::{used_files, ReadError};
-pub use spec::{Asset, Clip, Output, Segment, Spec, TrackRef, Tracks};
+pub use spec::{Asset, Clip, Output, Placeholder, Segment, Spec, TrackRef, Tracks};
 pub use time::{Fps, Length, Profile};
 
 use std::path::PathBuf;
@@ -61,6 +61,12 @@ pub enum Error {
         segment: String,
         path: PathBuf,
         frames: u64,
+    },
+    #[error("segment \"{segment}\" puts the placeholder \"{name}\" on {track}; placeholders have no sound, so they go on video tracks")]
+    PlaceholderOnAudio {
+        segment: String,
+        name: String,
+        track: TrackRef,
     },
     #[error("segment \"{segment}\" has no length: give it a planned length or a clip")]
     EmptySegment { segment: String },
