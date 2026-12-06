@@ -55,8 +55,9 @@ pub async fn fill_videos(
     .execute(&mut *conn)
     .await?;
     sqlx::query!(
-        "INSERT INTO segment_assets (calendar_id, segment_id, asset_id, notes, needed_before)
-         SELECT s.calendar_id, s.pkid, a.asset_id, a.notes, a.needed_before
+        "INSERT INTO segment_assets (calendar_id, segment_id, asset_id, notes, needed_before,
+                                     position)
+         SELECT s.calendar_id, s.pkid, a.asset_id, a.notes, a.needed_before, a.position
            FROM (SELECT (row_number() OVER (ORDER BY r.position))::int AS n, r.segment_template_id
                    FROM video_template_segments r
                    JOIN segment_templates g ON g.pkid = r.segment_template_id
@@ -273,8 +274,8 @@ pub async fn save_as_template(
         .await?;
         sqlx::query!(
             "INSERT INTO segment_template_assets (calendar_id, segment_template_id, asset_id,
-                                                  notes, needed_before)
-             SELECT calendar_id, $2, asset_id, notes, needed_before
+                                                  notes, needed_before, position)
+             SELECT calendar_id, $2, asset_id, notes, needed_before, position
                FROM segment_assets WHERE segment_id = $1 AND archived_at IS NULL",
             segment.pkid,
             library

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO segment_template_assets (calendar_id, segment_template_id, asset_id,\n                                                  notes, needed_before, position)\n             SELECT calendar_id, $2, asset_id, notes, needed_before, position\n               FROM segment_assets WHERE segment_id = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "212db80fd390c6ee8aa200b543bf780ab635fa0767a364b38382fee7f35ab026"
+}

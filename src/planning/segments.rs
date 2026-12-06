@@ -212,6 +212,18 @@ struct SegmentPage {
     stage: StageView,
     can_step: bool,
     can_archive: bool,
+    /// The segment's assets in their order, when the viewer can open the Assets screen there.
+    assets: Option<Vec<SegmentAssetRow>>,
+    can_add_asset: bool,
+}
+
+/// One asset the segment uses, at its place.
+struct SegmentAssetRow {
+    pkid: Uuid,
+    position: i32,
+    name: String,
+    kind: String,
+    has_file: bool,
 }
 
 impl Resource for Segments {
@@ -427,6 +439,33 @@ impl Resource for Segments {
         .await?;
         let access = &ctx.signed_in.access;
         let scope = Scope::Calendar(g.calendar_id);
+        let assets = if access.allows(Screen::Assets, Permission::View, scope) {
+            Some(
+                sqlx::query!(
+                    r#"SELECT x.pkid, x.position, a.name, k.label AS kind,
+                              a.file_path IS NOT NULL AS "has_file!"
+                         FROM segment_assets x
+                         JOIN assets a ON a.pkid = x.asset_id AND a.archived_at IS NULL
+                         JOIN asset_kinds k ON k.pkid = a.kind_id
+                        WHERE x.segment_id = $1 AND x.archived_at IS NULL
+                        ORDER BY x.position"#,
+                    ctx.id
+                )
+                .fetch_all(&mut *conn)
+                .await?
+                .into_iter()
+                .map(|r| SegmentAssetRow {
+                    pkid: r.pkid,
+                    position: r.position,
+                    name: r.name,
+                    kind: r.kind,
+                    has_file: r.has_file,
+                })
+                .collect(),
+            )
+        } else {
+            None
+        };
         render(SegmentPage {
             title: ctx.record.title,
             path: Self::PATH,
@@ -440,6 +479,8 @@ impl Resource for Segments {
             stage,
             can_step: access.allows(SCREEN, Permission::Modify, scope),
             can_archive: access.allows(SCREEN, Permission::Delete, scope),
+            assets,
+            can_add_asset: access.allows(Screen::Assets, Permission::Insert, scope),
         })
     }
 }

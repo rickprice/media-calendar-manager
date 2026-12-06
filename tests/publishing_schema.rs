@@ -179,7 +179,7 @@ async fn a_video_only_uses_assets_from_its_own_calendar(pool: PgPool) {
     let mut tx = audit_tx(&pool).await;
     let refused = refusal(
         sqlx::query!(
-            "INSERT INTO segment_assets (calendar_id, segment_id, asset_id) VALUES ($1, $2, $3)",
+            "INSERT INTO segment_assets (calendar_id, segment_id, asset_id, position) VALUES ($1, $2, $3, 1)",
             calendar,
             segment,
             theirs
@@ -526,4 +526,82 @@ async fn assets_uploads_and_releases_show_on_the_problems_report(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(left, 0);
+}
+
+#[sqlx::test]
+async fn each_asset_has_its_own_place_in_a_segment(pool: PgPool) {
+    let mut tx = audit_tx(&pool).await;
+    let (calendar, _, series) = setup(&mut tx, "Main").await;
+    let video = add_video(&mut tx, series, "Ep", "2026-06-10 10:00").await;
+    let one = add_asset(&mut tx, calendar, "Church outside", "b_roll").await;
+    let two = add_asset(&mut tx, calendar, "Candles", "b_roll").await;
+    let segment = sqlx::query_scalar!(
+        "INSERT INTO segments (calendar_id, video_id, position, kind_id, title, workflow_id, state_id)
+         SELECT v.calendar_id, v.pkid, 1, (SELECT pkid FROM segment_kinds WHERE code = 'intro'),
+                'Intro', w.pkid, u.state_id
+           FROM videos v, workflows w
+           JOIN workflow_state_usage u ON u.workflow_id = w.pkid AND u.is_initial
+          WHERE v.pkid = $1 AND w.kind = 'segment' AND w.is_default
+         RETURNING pkid",
+        video
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let use_at = |asset: Uuid, position: i32| {
+        sqlx::query_scalar!(
+            "INSERT INTO segment_assets (calendar_id, segment_id, asset_id, position)
+             VALUES ($1, $2, $3, $4) RETURNING pkid",
+            calendar,
+            segment,
+            asset,
+            position
+        )
+    };
+
+    // Places start at 1.
+    let mut tx = audit_tx(&pool).await;
+    let refused = refusal(use_at(one, 0).fetch_one(&mut *tx).await);
+    assert!(refused.contains("segment_assets_position_ok"), "{refused}");
+
+    // Two live uses can't share a place (checked when the change is saved).
+    let mut tx = audit_tx(&pool).await;
+    let first = use_at(one, 1).fetch_one(&mut *tx).await.unwrap();
+    use_at(two, 1).fetch_one(&mut *tx).await.unwrap();
+    let refused = refusal(tx.commit().await);
+    assert!(
+        refused.contains("segment_assets_position_unique"),
+        "{refused}"
+    );
+
+    // Swapping two places in one change is fine.
+    let mut tx = audit_tx(&pool).await;
+    let first = use_at(one, 1).fetch_one(&mut *tx).await.unwrap_or(first);
+    let second = use_at(two, 2).fetch_one(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let mut tx = audit_tx(&pool).await;
+    for (id, place) in [(first, 2), (second, 1)] {
+        sqlx::query!(
+            "UPDATE segment_assets SET position = $2 WHERE pkid = $1",
+            id,
+            place
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    // An archived use gives up its place.
+    let mut tx = audit_tx(&pool).await;
+    sqlx::query!(
+        "UPDATE segment_assets SET archived_at = now() WHERE pkid = $1",
+        second
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    use_at(two, 1).fetch_one(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
 }

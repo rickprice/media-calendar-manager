@@ -111,7 +111,7 @@ async fn a_starter_project_is_written_into_the_video_folder(pool: PgPool) {
     .await
     .unwrap();
     sqlx::query!(
-        "INSERT INTO segment_assets (calendar_id, segment_id, asset_id) VALUES ($1, $2, $3)",
+        "INSERT INTO segment_assets (calendar_id, segment_id, asset_id, position) VALUES ($1, $2, $3, 1)",
         calendar,
         intro,
         theme

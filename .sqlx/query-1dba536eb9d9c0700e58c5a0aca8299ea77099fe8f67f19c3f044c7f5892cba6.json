@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO segment_assets (calendar_id, segment_id, asset_id, position)\n         SELECT $1, pkid, $3, 1 FROM segments WHERE video_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1dba536eb9d9c0700e58c5a0aca8299ea77099fe8f67f19c3f044c7f5892cba6"
+}

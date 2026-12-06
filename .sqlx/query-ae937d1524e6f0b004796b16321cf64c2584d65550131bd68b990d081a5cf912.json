@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT x.pkid, a.name, x.needed_before::text AS \"needed_before!\"\n                 FROM segment_template_assets x JOIN assets a ON a.pkid = x.asset_id\n                WHERE x.segment_template_id = $1 AND x.archived_at IS NULL AND a.archived_at IS NULL\n                ORDER BY lower(a.name)",
+  "query": "SELECT x.pkid, a.name, x.needed_before::text AS \"needed_before!\"\n                 FROM segment_template_assets x JOIN assets a ON a.pkid = x.asset_id\n                WHERE x.segment_template_id = $1 AND x.archived_at IS NULL AND a.archived_at IS NULL\n                ORDER BY x.position",
   "describe": {
     "columns": [
       {
@@ -43,5 +43,5 @@
       null
     ]
   },
-  "hash": "25916425108b32c2452fe7da07113f1c7e5ce8494c05c817f07483204f96cc55"
+  "hash": "ae937d1524e6f0b004796b16321cf64c2584d65550131bd68b990d081a5cf912"
 }

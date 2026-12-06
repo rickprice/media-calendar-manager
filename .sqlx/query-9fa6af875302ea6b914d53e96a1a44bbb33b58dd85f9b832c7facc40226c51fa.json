@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO segment_assets (calendar_id, segment_id, asset_id, notes, needed_before,\n                                     position)\n         SELECT s.calendar_id, s.pkid, a.asset_id, a.notes, a.needed_before, a.position\n           FROM (SELECT (row_number() OVER (ORDER BY r.position))::int AS n, r.segment_template_id\n                   FROM video_template_segments r\n                   JOIN segment_templates g ON g.pkid = r.segment_template_id\n                                           AND g.archived_at IS NULL\n                  WHERE r.video_template_id = $1 AND r.archived_at IS NULL) l\n           JOIN segments s ON s.video_id = ANY($2) AND s.position = l.n AND s.archived_at IS NULL\n           JOIN segment_template_assets a ON a.segment_template_id = l.segment_template_id\n                                         AND a.archived_at IS NULL\n           JOIN assets x ON x.pkid = a.asset_id AND x.archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9fa6af875302ea6b914d53e96a1a44bbb33b58dd85f9b832c7facc40226c51fa"
+}

@@ -331,8 +331,8 @@ async fn a_segment_use_counts_as_recorded(pool: PgPool) {
     .await
     .unwrap();
     sqlx::query!(
-        "INSERT INTO segment_assets (calendar_id, segment_id, asset_id)
-         SELECT $1, pkid, $3 FROM segments WHERE video_id = $2",
+        "INSERT INTO segment_assets (calendar_id, segment_id, asset_id, position)
+         SELECT $1, pkid, $3, 1 FROM segments WHERE video_id = $2",
         calendar,
         video,
         theme
