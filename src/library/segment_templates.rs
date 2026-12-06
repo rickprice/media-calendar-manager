@@ -330,7 +330,7 @@ impl Resource for SegmentTemplates {
             r#"SELECT x.pkid, a.name, x.needed_before::text AS "needed_before!"
                  FROM segment_template_assets x JOIN assets a ON a.pkid = x.asset_id
                 WHERE x.segment_template_id = $1 AND x.archived_at IS NULL AND a.archived_at IS NULL
-                ORDER BY lower(a.name)"#,
+                ORDER BY x.position"#,
             ctx.id
         )
         .fetch_all(&mut *conn)
@@ -422,8 +422,9 @@ async fn add_to_video(
             return Ok(Err("Pick a video.".to_string()));
         };
         sqlx::query!(
-            "INSERT INTO segment_assets (calendar_id, segment_id, asset_id, notes, needed_before)
-             SELECT x.calendar_id, $2, x.asset_id, x.notes, x.needed_before
+            "INSERT INTO segment_assets (calendar_id, segment_id, asset_id, notes, needed_before,
+                                         position)
+             SELECT x.calendar_id, $2, x.asset_id, x.notes, x.needed_before, x.position
                FROM segment_template_assets x JOIN assets a ON a.pkid = x.asset_id
               WHERE x.segment_template_id = $1 AND x.archived_at IS NULL AND a.archived_at IS NULL",
             id,

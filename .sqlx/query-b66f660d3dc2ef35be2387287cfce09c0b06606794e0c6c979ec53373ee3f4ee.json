@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.name || ' in ' || g.title AS \"heading!\",\n                      x.segment_id::text AS \"segment_id!\", x.asset_id::text AS \"asset_id!\",\n                      x.needed_before::text AS \"needed_before!\", x.notes\n                 FROM segment_assets x\n                 JOIN segments g ON g.pkid = x.segment_id\n                 JOIN assets a ON a.pkid = x.asset_id\n                WHERE x.pkid = $1 AND x.archived_at IS NULL",
+  "query": "SELECT a.name || ' in ' || g.title AS \"heading!\",\n                      x.position::text AS \"position!\",\n                      x.segment_id::text AS \"segment_id!\", x.asset_id::text AS \"asset_id!\",\n                      x.needed_before::text AS \"needed_before!\", x.notes\n                 FROM segment_assets x\n                 JOIN segments g ON g.pkid = x.segment_id\n                 JOIN assets a ON a.pkid = x.asset_id\n                WHERE x.pkid = $1 AND x.archived_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -11,24 +11,30 @@
       },
       {
         "ordinal": 1,
-        "name": "segment_id!",
+        "name": "position!",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
         "ordinal": 2,
-        "name": "asset_id!",
+        "name": "segment_id!",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
         "ordinal": 3,
-        "name": "needed_before!",
+        "name": "asset_id!",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
         "ordinal": 4,
+        "name": "needed_before!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
         "name": "notes",
         "type_info": "Text",
         "origin": {
@@ -49,8 +55,9 @@
       null,
       null,
       null,
+      null,
       false
     ]
   },
-  "hash": "56e9969cdb7b365f261b1873245f1e51ecb0d6054e31aa8e7cc47040adc6ec64"
+  "hash": "b66f660d3dc2ef35be2387287cfce09c0b06606794e0c6c979ec53373ee3f4ee"
 }

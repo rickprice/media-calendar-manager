@@ -74,8 +74,9 @@ async fn setup(conn: &mut PgConnection) -> Setup {
     .await
     .unwrap();
     sqlx::query!(
-        "INSERT INTO segment_template_assets (calendar_id, segment_template_id, asset_id, needed_before)
-         VALUES ($1, $2, $3, '3 days')",
+        "INSERT INTO segment_template_assets (calendar_id, segment_template_id, asset_id, needed_before,
+                                              position)
+         VALUES ($1, $2, $3, '3 days', 1)",
         calendar,
         intro,
         music

@@ -19,8 +19,8 @@ use axum::{
     Form,
 };
 use kdenlive::{
-    Asset, Clip, FfProbe, Length, MediaKind, Options, Output, Placeholder, Probe, Segment, Spec,
-    TrackRef,
+    Asset, Clip, FfProbe, Fps, Length, MediaKind, Options, Output, Placeholder, Probe, Profile,
+    Segment, Spec, TrackRef,
 };
 use serde::Deserialize;
 use tower_sessions::Session;
@@ -96,12 +96,42 @@ fn tracks_for(kind: &str, media: MediaKind) -> Vec<TrackRef> {
     }
 }
 
-/// The starter project's description: the segments in rundown order, end to end. Each segment
-/// gets the first asset of each track its assets go on; a clip whose length can't be known
-/// (not measured, and the segment has no planned length) and everything else goes in the bin,
-/// in the segment's folder. A picture asset with no file yet stands in as a named placeholder
-/// on its track, and a sound one is named on the segment's guide ("still to come: …"), so the
-/// editor starts from a rough assembly. Video-wide assets go in a "Video" folder.
+/// How long a picture or a placeholder lasts when something follows it on its track.
+const STILL_SECONDS: f64 = 5.0;
+
+/// One asset of a segment that goes on the timeline, before it is given its place.
+enum Planned<'a> {
+    /// A file, on one track or (A-roll with sound) two. `frames` is its measured length; an
+    /// image, or a clip that couldn't be measured, has none.
+    File {
+        path: PathBuf,
+        media: MediaKind,
+        frames: Option<u64>,
+        tracks: Vec<TrackRef>,
+    },
+    /// A picture not shot or made yet, held by a named placeholder on its video track.
+    Hold { name: &'a str, track: TrackRef },
+}
+
+impl Planned<'_> {
+    fn tracks(&self) -> &[TrackRef] {
+        match self {
+            Planned::File { tracks, .. } => tracks,
+            Planned::Hold { track, .. } => std::slice::from_ref(track),
+        }
+    }
+}
+
+/// The starter project's description: the segments in rundown order, end to end. Within a
+/// segment its assets go in their order (`segment_assets.position`), end to end on each track:
+/// each starts where the one before it on its track ends (an A-roll clip with sound starts
+/// where both V1 and A1 are free). A picture asset with no file yet stands in as a named
+/// placeholder on its track, and a sound one is named on the segment's guide ("still to
+/// come: …"), so the editor starts from a rough assembly. A picture or placeholder lasts
+/// [`STILL_SECONDS`] when something follows it on its track, else to the end of the segment.
+/// A clip whose length can't be known (not measured, and the segment has no planned length)
+/// and anything with no track goes in the bin, in the segment's folder. Video-wide assets go
+/// in a "Video" folder.
 pub fn spec(
     title: &str,
     output: Output,
@@ -110,31 +140,30 @@ pub fn spec(
     probe: &dyn Probe,
     project_folder: &str,
 ) -> Spec {
+    // Places are worked out in whole frames, as the project counts them, so clips laid end to
+    // end meet exactly.
+    let fps = Profile::named(output.default_profile()).map_or(
+        Fps {
+            num: 24000,
+            den: 1001,
+        },
+        |p| p.fps,
+    );
+    let still = fps.frames(STILL_SECONDS);
     let mut bin = Vec::new();
     let mut out = Vec::new();
     for s in segments {
-        let mut clips = Vec::new();
-        let mut placeholders = Vec::new();
-        let mut to_come: Vec<&str> = Vec::new();
-        let mut used: Vec<TrackRef> = Vec::new();
         let planned = s.planned_seconds.map(f64::from);
-        // Files first, so a file always gets its track before a placeholder could.
-        let (files, missing): (Vec<&AssetIn>, Vec<&AssetIn>) =
-            s.assets.iter().partition(|a| a.path.is_some());
-        for a in files.into_iter().chain(missing) {
+        let mut to_come: Vec<&str> = Vec::new();
+        let mut plans = Vec::new();
+        for a in &s.assets {
             let Some(path) = &a.path else {
                 // Not shot or made yet: hold its place.
-                let tracks = tracks_for(&a.kind, MediaKind::Video);
-                match tracks.first() {
-                    Some(&track @ TrackRef::Video(_)) if !used.contains(&track) => {
-                        used.push(track);
-                        placeholders.push(Placeholder {
-                            name: a.name.clone(),
-                            track,
-                            at: None,
-                            length: None,
-                        });
-                    }
+                match tracks_for(&a.kind, MediaKind::Video).first() {
+                    Some(&track @ TrackRef::Video(_)) => plans.push(Planned::Hold {
+                        name: &a.name,
+                        track,
+                    }),
                     Some(_) => to_come.push(&a.name),
                     None => {}
                 }
@@ -146,30 +175,85 @@ pub fn spec(
                 .map(|i| i.kind)
                 .unwrap_or_else(|| kdenlive::probe::kind_from_name(&path));
             let measured = info.and_then(|i| i.seconds);
-            let length = match (media, measured, planned) {
-                (MediaKind::Image, _, _) => None,
-                (_, Some(_), _) => None,
-                (_, None, Some(p)) => Some(Length::Seconds(p)),
-                (_, None, None) => {
-                    bin.push(bin_asset(&path, &s.title));
-                    continue;
-                }
-            };
             let tracks = tracks_for(&a.kind, media);
-            if tracks.is_empty() || tracks.iter().any(|t| used.contains(t)) {
+            if tracks.is_empty()
+                || (media != MediaKind::Image && measured.is_none() && planned.is_none())
+            {
                 bin.push(bin_asset(&path, &s.title));
                 continue;
             }
-            for track in tracks {
-                used.push(track);
-                clips.push(Clip {
-                    asset: path.clone(),
-                    track,
-                    at: None,
-                    from: None,
+            plans.push(Planned::File {
+                path,
+                media,
+                frames: measured
+                    .filter(|_| media != MediaKind::Image)
+                    .map(|m| fps.frames(m)),
+                tracks,
+            });
+        }
+
+        let planned_frames = planned.map(|p| fps.frames(p));
+        let mut free: Vec<(TrackRef, u64)> = Vec::new();
+        let mut clips = Vec::new();
+        let mut placeholders = Vec::new();
+        for (i, plan) in plans.iter().enumerate() {
+            let tracks = plan.tracks();
+            let free_at = |t: &TrackRef| free.iter().find(|(f, _)| f == t).map_or(0, |(_, at)| *at);
+            let at = tracks.iter().map(free_at).max().unwrap_or(0);
+            let followed = plans[i + 1..]
+                .iter()
+                .any(|p| p.tracks().iter().any(|t| tracks.contains(t)));
+            // The length to give it (None: the file's own, or the rest of the segment) and how
+            // far it reaches, which matters only when something follows.
+            let (length, reach) = match plan {
+                Planned::File {
+                    frames: Some(f), ..
+                } => (None, *f),
+                Planned::File {
+                    media: MediaKind::Image,
+                    ..
+                }
+                | Planned::Hold { .. } => match followed {
+                    true => (Some(still), still),
+                    false => (None, 0),
+                },
+                // Not measured: the rest of the segment, or a still's length when that's used up
+                // or something follows.
+                Planned::File { .. } => {
+                    let rest = planned_frames
+                        .and_then(|p| p.checked_sub(at))
+                        .filter(|r| *r > 0 && !followed)
+                        .unwrap_or(still);
+                    (Some(rest), rest)
+                }
+            };
+            let start = (at > 0).then_some(Length::Frames(at));
+            let length = length.map(Length::Frames);
+            match plan {
+                Planned::File { path, tracks, .. } => {
+                    for &track in tracks {
+                        clips.push(Clip {
+                            asset: path.clone(),
+                            track,
+                            at: start,
+                            from: None,
+                            length,
+                            folder: None,
+                        });
+                    }
+                }
+                Planned::Hold { name, track } => placeholders.push(Placeholder {
+                    name: name.to_string(),
+                    track: *track,
+                    at: start,
                     length,
-                    folder: None,
-                });
+                }),
+            }
+            for &t in tracks {
+                match free.iter_mut().find(|(f, _)| *f == t) {
+                    Some(slot) => slot.1 = at + reach,
+                    None => free.push((t, at + reach)),
+                }
             }
         }
         let planned = match (planned, clips.is_empty()) {
@@ -336,7 +420,7 @@ pub async fn make(
              JOIN assets a ON a.pkid = sa.asset_id AND a.archived_at IS NULL
              JOIN asset_kinds k ON k.pkid = a.kind_id
             WHERE g.video_id = $1 AND sa.archived_at IS NULL
-            ORDER BY k.sort_order, lower(a.name)"#,
+            ORDER BY sa.position"#,
         id
     )
     .fetch_all(&mut *tx)
@@ -474,7 +558,7 @@ mod tests {
                 assets: vec![
                     asset("a_roll", "/nas/a.mp4"),
                     asset("b_roll", "/nas/b.mov"),
-                    asset("b_roll", "/nas/b2.mov"), // V2 taken: bin
+                    asset("b_roll", "/nas/b2.mov"), // after b.mov on V2
                     asset("music", "/nas/theme.wav"),
                     asset("thumbnail", "/nas/thumb.png"), // never placed
                 ],
@@ -495,24 +579,41 @@ mod tests {
             "/nas/project/cache",
         );
         let intro = &spec.segments[0];
-        let placed: Vec<(String, String)> = intro
+        let placed: Vec<(String, String, Option<Length>, Option<Length>)> = intro
             .clips
             .iter()
-            .map(|c| (c.asset.display().to_string(), c.track.to_string()))
+            .map(|c| {
+                (
+                    c.asset.display().to_string(),
+                    c.track.to_string(),
+                    c.at,
+                    c.length,
+                )
+            })
             .collect();
+        // Not measured: each runs to the end of the 30 seconds (719 frames at 23.98), except
+        // b.mov, which b2.mov follows: it gets 5 seconds (120 frames).
+        let rest = Some(Length::Frames(719));
         assert_eq!(
             placed,
             vec![
-                ("/nas/a.mp4".into(), "V1".into()),
-                ("/nas/a.mp4".into(), "A1".into()),
-                ("/nas/b.mov".into(), "V2".into()),
-                ("/nas/theme.wav".into(), "A3".into()),
+                ("/nas/a.mp4".into(), "V1".into(), None, rest),
+                ("/nas/a.mp4".into(), "A1".into(), None, rest),
+                (
+                    "/nas/b.mov".into(),
+                    "V2".into(),
+                    None,
+                    Some(Length::Frames(120))
+                ),
+                (
+                    "/nas/b2.mov".into(),
+                    "V2".into(),
+                    Some(Length::Frames(120)),
+                    Some(Length::Frames(599))
+                ),
+                ("/nas/theme.wav".into(), "A3".into(), None, rest),
             ]
         );
-        assert!(intro
-            .clips
-            .iter()
-            .all(|c| c.length == Some(Length::Seconds(30.0))));
         // Nothing placed and no planned length: a one-minute placeholder.
         assert!(spec.segments[1].clips.is_empty());
         assert_eq!(spec.segments[1].planned, Some(Length::Seconds(60.0)));
@@ -524,7 +625,6 @@ mod tests {
         assert_eq!(
             bin,
             vec![
-                ("/nas/b2.mov".into(), "Intro".into()),
                 ("/nas/thumb.png".into(), "Intro".into()),
                 ("/nas/bed.wav".into(), "Talk".into()),
                 ("/nas/en.srt".into(), "Video".into()),
@@ -553,7 +653,7 @@ mod tests {
                 kind: "Main".into(),
                 planned_seconds: Some(90),
                 assets: vec![
-                    planned("a_roll", "Second angle"), // V1 goes to the file below
+                    planned("a_roll", "Second angle"), // first on V1, then the file
                     asset("a_roll", "/nas/talk.mp4"),
                 ],
             },
@@ -590,15 +690,95 @@ mod tests {
             spec.segments[0].note.as_deref(),
             Some("still to come: Theme")
         );
-        assert!(holds(1).is_empty());
+        assert_eq!(holds(1), vec![("Second angle".into(), "V1".into())]);
         assert_eq!(
-            spec.segments[1].note.as_deref(),
-            Some("still to come: Second angle")
+            spec.segments[1].placeholders[0].length,
+            Some(Length::Frames(120))
         );
+        assert_eq!(spec.segments[1].clips[0].at, Some(Length::Frames(120)));
+        assert_eq!(spec.segments[1].note, None);
         // Only placeholders and no planned length: a minute, like an empty segment.
         assert_eq!(spec.segments[2].planned, Some(Length::Seconds(60.0)));
         assert!(spec.assets.is_empty());
         // And it lays out.
         kdenlive::generate(&spec, &GuessProbe, &Options::default()).unwrap();
+    }
+
+    /// Measured lengths, by file name.
+    struct Measured;
+
+    impl Probe for Measured {
+        fn probe(&self, path: &FsPath) -> Result<kdenlive::MediaInfo, String> {
+            let seconds = match path.file_name().and_then(|n| n.to_str()) {
+                Some("one.mov") => Some(2.5),
+                Some("two.mov") => Some(3.3),
+                Some("three.mov") => Some(4.1),
+                Some("host.mp4") => Some(10.0),
+                _ => None,
+            };
+            Ok(kdenlive::MediaInfo {
+                kind: kdenlive::probe::kind_from_name(path),
+                seconds,
+            })
+        }
+    }
+
+    #[test]
+    fn a_segments_assets_follow_each_other_in_their_order() {
+        let segments = vec![SegmentIn {
+            title: "Tour".into(),
+            kind: "Main".into(),
+            planned_seconds: Some(20),
+            assets: vec![
+                asset("b_roll", "/nas/one.mov"),
+                planned("graphic", "Map"),
+                asset("a_roll", "/nas/host.mp4"),
+                asset("photo", "/nas/old.jpg"),
+                asset("b_roll", "/nas/two.mov"),
+                asset("b_roll", "/nas/three.mov"),
+            ],
+        }];
+        let spec = spec(
+            "Show 3",
+            Output::LongForm,
+            &segments,
+            &[],
+            &Measured,
+            "/nas/project/cache",
+        );
+        let tour = &spec.segments[0];
+        let frames = |l: Option<Length>| match l {
+            None => 0,
+            Some(Length::Frames(f)) => f,
+            Some(other) => panic!("{other:?}"),
+        };
+        // V2, in order: one.mov (60 frames), the Map placeholder (120), old.jpg (120),
+        // two.mov (79), three.mov to its end. Each starts where the one before ends.
+        let v2: Vec<(String, u64)> = tour
+            .clips
+            .iter()
+            .filter(|c| c.track == TrackRef::Video(2))
+            .map(|c| (c.asset.display().to_string(), frames(c.at)))
+            .collect();
+        assert_eq!(
+            v2,
+            vec![
+                ("/nas/one.mov".into(), 0),
+                ("/nas/old.jpg".into(), 180),
+                ("/nas/two.mov".into(), 300),
+                ("/nas/three.mov".into(), 379),
+            ]
+        );
+        assert_eq!(tour.placeholders[0].name, "Map");
+        assert_eq!(frames(tour.placeholders[0].at), 60);
+        assert_eq!(frames(tour.placeholders[0].length), 120);
+        // The host is on its own tracks, from the start.
+        assert!(tour
+            .clips
+            .iter()
+            .filter(|c| c.asset.ends_with("host.mp4"))
+            .all(|c| c.at.is_none() && c.length.is_none()));
+        // It lays out with nothing overlapping.
+        kdenlive::generate(&spec, &Measured, &Options::default()).unwrap();
     }
 }

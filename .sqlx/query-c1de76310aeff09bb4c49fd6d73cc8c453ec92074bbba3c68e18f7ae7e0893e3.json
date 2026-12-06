@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO segment_template_assets (calendar_id, segment_template_id, asset_id,\n                                                  needed_before, notes, position)\n             SELECT g.calendar_id, g.pkid, $2, $3::text::interval, $4,\n                    coalesce($5, (SELECT coalesce(max(position), 0) + 1\n                                    FROM segment_template_assets\n                                   WHERE segment_template_id = g.pkid AND archived_at IS NULL))\n               FROM segment_templates g WHERE g.pkid = $1\n             RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "segment_template_assets",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c1de76310aeff09bb4c49fd6d73cc8c453ec92074bbba3c68e18f7ae7e0893e3"
+}

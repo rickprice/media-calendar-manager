@@ -1,0 +1,71 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT x.pkid, x.position, a.name, k.label AS kind,\n                              a.file_path IS NOT NULL AS \"has_file!\"\n                         FROM segment_assets x\n                         JOIN assets a ON a.pkid = x.asset_id AND a.archived_at IS NULL\n                         JOIN asset_kinds k ON k.pkid = a.kind_id\n                        WHERE x.segment_id = $1 AND x.archived_at IS NULL\n                        ORDER BY x.position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "segment_assets",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "position",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "segment_assets",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "assets",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "asset_kinds",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "has_file!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "4058a8fc1a357c7fd1315a180d1921bd45d53ac29d18cd0334060a143941e569"
+}

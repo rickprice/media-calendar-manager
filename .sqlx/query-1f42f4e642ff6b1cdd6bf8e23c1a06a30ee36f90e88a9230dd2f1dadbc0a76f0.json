@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO segment_template_assets (calendar_id, segment_template_id, asset_id, needed_before,\n                                              position)\n         VALUES ($1, $2, $3, '3 days', 1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1f42f4e642ff6b1cdd6bf8e23c1a06a30ee36f90e88a9230dd2f1dadbc0a76f0"
+}

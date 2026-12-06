@@ -597,3 +597,88 @@ async fn problem_rows_need_their_own_screen(pool: PgPool) {
     assert!(page.body.contains("Release missing"), "{}", page.body);
     assert!(page.body.contains("Not uploaded"));
 }
+
+#[sqlx::test]
+async fn a_new_segment_asset_goes_last_unless_given_a_place(pool: PgPool) {
+    let (_, mut admin) = admin_browser(&pool, "ann").await;
+    let mut tx = audit_tx(&pool).await;
+    let calendar = add_calendar(&mut tx, "Main").await;
+    let channel = add_channel(&mut tx, calendar, "Main YouTube", "0", None)
+        .await
+        .unwrap();
+    let series = add_series(&mut tx, channel, "Weekly", "UTC").await.unwrap();
+    let video = add_video(&mut tx, series, "Ep", "2099-06-10 10:00").await;
+    let assets = [
+        add_asset(&mut tx, calendar, "Church outside", "b_roll").await,
+        add_asset(&mut tx, calendar, "Candles", "b_roll").await,
+        add_asset(&mut tx, calendar, "Choir", "b_roll").await,
+    ];
+    let segment = sqlx::query_scalar!(
+        "INSERT INTO segments (calendar_id, video_id, position, kind_id, title, workflow_id, state_id)
+         SELECT v.calendar_id, v.pkid, 1, (SELECT pkid FROM segment_kinds WHERE code = 'intro'),
+                'Intro', w.pkid, u.state_id
+           FROM videos v, workflows w
+           JOIN workflow_state_usage u ON u.workflow_id = w.pkid AND u.is_initial
+          WHERE v.pkid = $1 AND w.kind = 'segment' AND w.is_default
+         RETURNING pkid",
+        video
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let segment_text = segment.to_string();
+
+    // The form opened for the segment offers the next place.
+    let page = admin
+        .get(&format!("/segment-assets/new?segment_id={segment}"))
+        .await;
+    assert!(page.body.contains("Place in the segment"), "{}", page.body);
+    assert!(page.body.contains(r#"name="position""#));
+    assert!(page.body.contains(r#"value="1""#), "{}", page.body);
+
+    for (asset, place) in [(assets[0], ""), (assets[1], ""), (assets[2], "1")] {
+        let page = submit(
+            &mut admin,
+            "/segment-assets/new",
+            "/segment-assets",
+            &[
+                ("segment_id", &segment_text),
+                ("asset_id", &asset.to_string()),
+                ("position", place),
+                ("needed_before", "0"),
+            ],
+        )
+        .await;
+        if place == "1" {
+            // Taken, said in words.
+            assert!(
+                page.body
+                    .contains("That segment already has an asset at that place."),
+                "{}",
+                page.body
+            );
+        } else {
+            assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
+        }
+    }
+    let order: Vec<String> = sqlx::query_scalar!(
+        r#"SELECT a.name FROM segment_assets x JOIN assets a ON a.pkid = x.asset_id
+            WHERE x.segment_id = $1 AND x.archived_at IS NULL ORDER BY x.position"#,
+        segment
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(order, vec!["Church outside", "Candles"]);
+
+    // The segment's page lists them in order, with a way to add another.
+    let page = admin.get(&format!("/segments/{segment}")).await;
+    assert_eq!(page.status, StatusCode::OK);
+    let first = page.body.find("Church outside").unwrap();
+    let second = page.body.find("Candles").unwrap();
+    assert!(first < second, "{}", page.body);
+    assert!(page
+        .body
+        .contains(&format!("/segment-assets/new?segment_id={segment}")));
+}

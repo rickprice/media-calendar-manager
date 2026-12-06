@@ -38,6 +38,10 @@ fn explain(constraint: &str) -> Option<&'static str> {
         "video_template_segments_position_ok" => "Positions start at 1.",
         "video_template_assets_unique" => "That template already uses that asset.",
         "segment_template_assets_unique" => "That library segment already uses that asset.",
+        "segment_template_assets_position_unique" => {
+            "That library segment already has an asset at that place."
+        }
+        "segment_template_assets_position_ok" => "Places start at 1.",
         "milestone_templates_name_unique" => {
             "That template already has a milestone with that name."
         }
@@ -498,7 +502,7 @@ impl Resource for TemplateAssets {
 
 pub struct SegmentTemplateAssets;
 
-static SEGMENT_ASSET_COLUMNS: [Column; 5] = [
+static SEGMENT_ASSET_COLUMNS: [Column; 6] = [
     Column {
         key: "calendar",
         label: "Calendar",
@@ -511,6 +515,13 @@ static SEGMENT_ASSET_COLUMNS: [Column; 5] = [
         label: "Library segment",
         sql: "g.name",
         kind: Kind::Text,
+        shown: true,
+    },
+    Column {
+        key: "position",
+        label: "Place",
+        sql: "x.position",
+        kind: Kind::Int,
         shown: true,
     },
     Column {
@@ -549,10 +560,10 @@ static SEGMENT_ASSET_DEF: ListDef = ListDef {
          AND c.archived_at IS NULL",
     ),
     columns: &SEGMENT_ASSET_COLUMNS,
-    sort: &[("segment", false), ("asset", false)],
+    sort: &[("segment", false), ("position", false)],
 };
 
-static SEGMENT_ASSET_FIELDS: [Field; 4] = [
+static SEGMENT_ASSET_FIELDS: [Field; 5] = [
     Field {
         name: "segment_template_id",
         label: "Library segment",
@@ -566,6 +577,13 @@ static SEGMENT_ASSET_FIELDS: [Field; 4] = [
         kind: FieldKind::Choice,
         required: true,
         help: "From the segment's calendar's library.",
+    },
+    Field {
+        name: "position",
+        label: "Place in the segment",
+        kind: FieldKind::Int,
+        required: false,
+        help: crate::planning::asset_uses::PLACE_HELP,
     },
     NEEDED_BEFORE,
     NOTES,
@@ -629,6 +647,32 @@ impl Resource for SegmentTemplateAssets {
         ]))
     }
 
+    /// A new asset goes after the library segment's last one.
+    async fn follow_on(
+        conn: &mut PgConnection,
+        values: &mut HashMap<String, String>,
+    ) -> Result<(), sqlx::Error> {
+        let Some(segment) = values
+            .get("segment_template_id")
+            .and_then(|v| v.parse::<Uuid>().ok())
+        else {
+            return Ok(());
+        };
+        if values.get("position").is_some_and(|p| !p.is_empty()) {
+            return Ok(());
+        }
+        let next = sqlx::query_scalar!(
+            r#"SELECT coalesce(max(position), 0) + 1 AS "next!"
+                 FROM segment_template_assets
+                WHERE segment_template_id = $1 AND archived_at IS NULL"#,
+            segment
+        )
+        .fetch_one(conn)
+        .await?;
+        values.insert("position".into(), next.to_string());
+        Ok(())
+    }
+
     async fn load(
         conn: &mut PgConnection,
         id: Uuid,
@@ -636,6 +680,7 @@ impl Resource for SegmentTemplateAssets {
     ) -> Result<Option<Record>, sqlx::Error> {
         let row = sqlx::query!(
             r#"SELECT a.name || ' in ' || g.name AS "heading!",
+                      x.position::text AS "position!",
                       x.segment_template_id::text AS "segment!", x.asset_id::text AS "asset!",
                       x.needed_before::text AS "needed_before!", x.notes
                  FROM segment_template_assets x
@@ -651,6 +696,7 @@ impl Resource for SegmentTemplateAssets {
             values: HashMap::from([
                 ("segment_template_id".into(), r.segment),
                 ("asset_id".into(), r.asset),
+                ("position".into(), r.position),
                 ("needed_before".into(), r.needed_before),
                 ("notes".into(), r.notes),
             ]),
@@ -660,14 +706,18 @@ impl Resource for SegmentTemplateAssets {
     async fn insert(conn: &mut PgConnection, input: &Input) -> Result<Uuid, sqlx::Error> {
         sqlx::query_scalar!(
             "INSERT INTO segment_template_assets (calendar_id, segment_template_id, asset_id,
-                                                  needed_before, notes)
-             SELECT g.calendar_id, g.pkid, $2, $3::text::interval, $4
+                                                  needed_before, notes, position)
+             SELECT g.calendar_id, g.pkid, $2, $3::text::interval, $4,
+                    coalesce($5, (SELECT coalesce(max(position), 0) + 1
+                                    FROM segment_template_assets
+                                   WHERE segment_template_id = g.pkid AND archived_at IS NULL))
                FROM segment_templates g WHERE g.pkid = $1
              RETURNING pkid",
             input.id("segment_template_id"),
             input.id("asset_id"),
             input.opt_text("needed_before"),
             input.text("notes"),
+            input.int("position"),
         )
         .fetch_one(conn)
         .await
@@ -677,13 +727,14 @@ impl Resource for SegmentTemplateAssets {
         sqlx::query!(
             "UPDATE segment_template_assets
                 SET segment_template_id = $2, asset_id = $3, needed_before = $4::text::interval,
-                    notes = $5
+                    notes = $5, position = coalesce($6, position)
               WHERE pkid = $1 AND archived_at IS NULL",
             id,
             input.id("segment_template_id"),
             input.id("asset_id"),
             input.opt_text("needed_before"),
             input.text("notes"),
+            input.int("position"),
         )
         .execute(conn)
         .await?;

@@ -16,6 +16,24 @@
     {% include "crud/form.html" %}
 </article>
 
+{% if let Some(assets) = assets %}
+<article>
+    <h2>Assets</h2>
+    {% if assets.is_empty() %}<p>None yet.</p>{% else %}
+    <table>
+        <thead><tr><th>Place</th><th>Asset</th><th>Kind</th><th>File</th></tr></thead>
+        <tbody>
+        {% for a in assets %}
+        <tr><td>{{ a.position }}</td><td><a href="/segment-assets/{{ a.pkid }}">{{ a.name }}</a></td><td>{{ a.kind }}</td><td>{% if a.has_file %}Yes{% else %}Not yet{% endif %}</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+    <small>The starter Kdenlive project lays them end to end on each track in this order. Open one to change its place.</small>
+    {% if can_add_asset %}<p><a href="/segment-assets/new?segment_id={{ id }}">Add an asset</a></p>{% endif %}
+</article>
+{% endif %}
+
 {% if can_archive %}
 <form method="post" action="{{ path }}/{{ id }}/archive">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

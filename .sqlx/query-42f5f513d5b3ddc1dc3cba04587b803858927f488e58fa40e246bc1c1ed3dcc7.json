@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE segment_template_assets\n                SET segment_template_id = $2, asset_id = $3, needed_before = $4::text::interval,\n                    notes = $5, position = coalesce($6, position)\n              WHERE pkid = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "42f5f513d5b3ddc1dc3cba04587b803858927f488e58fa40e246bc1c1ed3dcc7"
+}
