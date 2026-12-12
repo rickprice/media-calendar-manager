@@ -180,6 +180,12 @@ struct EpisodeRow {
     working_title: String,
     release: String,
     stage: String,
+    /// The episodes of the same format just before and after it, whose slots it can trade
+    /// with; None at either end, or when either is already out.
+    earlier: Option<Uuid>,
+    later: Option<Uuid>,
+    /// Released or published already, so it stays in its slot.
+    out: bool,
 }
 
 #[derive(Template)]
@@ -201,6 +207,8 @@ struct SeriesPage {
     cadences: Vec<CadenceRow>,
     can_set_cadence: bool,
     can_add_slots: bool,
+    /// Videos modify: may move episodes between slots.
+    can_move: bool,
     /// The video templates on the series' calendar, when the person may see them.
     slot_templates: Option<Vec<Choice>>,
     /// Its folder on the NAS, with the path to copy.
@@ -440,14 +448,32 @@ impl Resource for Series {
         let time_zone = head.time_zone;
         let episodes = if can_see_videos {
             sqlx::query!(
-                r#"SELECT v.pkid, coalesce(v.episode_number::text, '') AS "episode!", v.working_title,
-                          to_char(v.release_local, $2) AS "release!",
-                          coalesce(u.label, ws.label) AS "stage!"
-                     FROM videos v
-                     JOIN workflow_state_usage u ON u.workflow_id = v.workflow_id AND u.state_id = v.state_id
-                     JOIN workflow_states ws ON ws.pkid = v.state_id
-                    WHERE v.series_id = $1 AND v.archived_at IS NULL
-                    ORDER BY v.release_local, v.episode_number"#,
+                r#"SELECT e.pkid, e.episode AS "episode!", e.working_title, e.release AS "release!",
+                          e.stage AS "stage!", e.out AS "out!",
+                          CASE WHEN NOT e.out AND NOT e.earlier_out THEN e.earlier END AS earlier,
+                          CASE WHEN NOT e.out AND NOT e.later_out THEN e.later END AS later
+                     FROM (SELECT x.*,
+                                  lag(x.pkid) OVER w AS earlier,
+                                  coalesce(lag(x.out) OVER w, TRUE) AS earlier_out,
+                                  lead(x.pkid) OVER w AS later,
+                                  coalesce(lead(x.out) OVER w, TRUE) AS later_out
+                             FROM (SELECT v.pkid, v.format_id, v.release_local, v.episode_number,
+                                          coalesce(v.episode_number::text, '') AS episode,
+                                          v.working_title, to_char(v.release_local, $2) AS release,
+                                          coalesce(u.label, ws.label) AS stage,
+                                          (local_to_utc(v.release_local, tz.code) <= now()
+                                           OR EXISTS (SELECT 1 FROM publications p
+                                                       WHERE p.video_id = v.pkid AND p.archived_at IS NULL
+                                                         AND p.published_at IS NOT NULL)) AS out
+                                     FROM videos v
+                                     JOIN series s ON s.pkid = v.series_id
+                                     JOIN time_zones tz ON tz.pkid = s.time_zone_id
+                                     JOIN workflow_state_usage u ON u.workflow_id = v.workflow_id AND u.state_id = v.state_id
+                                     JOIN workflow_states ws ON ws.pkid = v.state_id
+                                    WHERE v.series_id = $1 AND v.archived_at IS NULL) x
+                           WINDOW w AS (PARTITION BY x.format_id
+                                        ORDER BY x.release_local, x.episode_number NULLS LAST, x.pkid)) e
+                    ORDER BY e.release_local, e.episode_number NULLS LAST, e.pkid"#,
                 ctx.id,
                 SHOW_TIME
             )
@@ -460,6 +486,9 @@ impl Resource for Series {
                 working_title: r.working_title,
                 release: r.release,
                 stage: r.stage,
+                earlier: r.earlier,
+                later: r.later,
+                out: r.out,
             })
             .collect()
         } else {
@@ -489,6 +518,7 @@ impl Resource for Series {
             planned: head.planned,
             cadences,
             can_add_slots: access.allows(Screen::Videos, Permission::Insert, scope),
+            can_move: access.allows(Screen::Videos, Permission::Modify, scope),
             can_set_cadence: access.allows(SCREEN, Permission::Modify, scope),
             slot_templates,
             folder: folders::view(&mut conn, head.folder_path).await?,

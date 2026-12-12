@@ -1,0 +1,83 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.pkid, e.episode AS \"episode!\", e.working_title, e.release AS \"release!\",\n                          e.stage AS \"stage!\", e.out AS \"out!\",\n                          CASE WHEN NOT e.out AND NOT e.earlier_out THEN e.earlier END AS earlier,\n                          CASE WHEN NOT e.out AND NOT e.later_out THEN e.later END AS later\n                     FROM (SELECT x.*,\n                                  lag(x.pkid) OVER w AS earlier,\n                                  coalesce(lag(x.out) OVER w, TRUE) AS earlier_out,\n                                  lead(x.pkid) OVER w AS later,\n                                  coalesce(lead(x.out) OVER w, TRUE) AS later_out\n                             FROM (SELECT v.pkid, v.format_id, v.release_local, v.episode_number,\n                                          coalesce(v.episode_number::text, '') AS episode,\n                                          v.working_title, to_char(v.release_local, $2) AS release,\n                                          coalesce(u.label, ws.label) AS stage,\n                                          (local_to_utc(v.release_local, tz.code) <= now()\n                                           OR EXISTS (SELECT 1 FROM publications p\n                                                       WHERE p.video_id = v.pkid AND p.archived_at IS NULL\n                                                         AND p.published_at IS NOT NULL)) AS out\n                                     FROM videos v\n                                     JOIN series s ON s.pkid = v.series_id\n                                     JOIN time_zones tz ON tz.pkid = s.time_zone_id\n                                     JOIN workflow_state_usage u ON u.workflow_id = v.workflow_id AND u.state_id = v.state_id\n                                     JOIN workflow_states ws ON ws.pkid = v.state_id\n                                    WHERE v.series_id = $1 AND v.archived_at IS NULL) x\n                           WINDOW w AS (PARTITION BY x.format_id\n                                        ORDER BY x.release_local, x.episode_number NULLS LAST, x.pkid)) e\n                    ORDER BY e.release_local, e.episode_number NULLS LAST, e.pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "episode!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "working_title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "working_title"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "release!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "stage!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "out!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "earlier",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "later",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "52780aae64f54178012fe80ab3759784dfc6ac45ff7def6aacc70d091e1e7e1f"
+}

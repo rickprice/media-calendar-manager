@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE videos v SET release_local = x.at\n           FROM unnest($1::uuid[], $2::timestamp[]) AS x(id, at)\n          WHERE v.pkid = x.id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "TimestampArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "914697314169b67251981345796f02aa65df792909581ea5b3bec7eecf063f1a"
+}

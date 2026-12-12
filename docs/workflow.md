@@ -74,6 +74,8 @@ Useful tools on the video page:
 - **Save as template** turns a finished video into a template for later series.
 - The **Calendar** and **Problems** screens show what is due and what is late across every video.
 
+Reordering ideas while planning: the series page lists its episodes in release order, with **Earlier** and **Later** buttons beside each, and a **Move an episode to another slot** form. The release dates stay where the cadences put them; only which video goes out on each changes. Moving an episode into another's slot makes the episodes in between each step one slot along. Episodes of another format (a Friday short between Monday long-forms) stay put, and an episode that is already out (released, or published on a channel) never moves, so a move across one is refused. A video keeps its episode number and its NAS folder: the number says which idea it is, like a TV production number, and the air order comes from the dates. Milestones and upload deadlines count back from the release, so they follow the video; booked shoots keep their dates, and the Problems screen shows any that now land too late.
+
 ## 4. Shoots and footage uploads
 
 A shoot is an appointment on the video (Appointments screen, or "Add an appointment" on the video page). It books rooms, crew and talent, and the database refuses double bookings. Shoot needs (with due times) and kit lists track what has to be ready, and the video page flags a shoot that ends too late for the finish.

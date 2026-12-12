@@ -16,6 +16,12 @@
 //! slots added later follow the new rules) and add more slots after the last episode. A video's
 //! page can move it and every later episode of its series by the same amount, when the whole run
 //! slips.
+//!
+//! While planning, the schedule stays put but what goes in each slot changes: a series page can
+//! move an episode into another episode's slot ([`move_to_slot`]). The episodes in between each
+//! step one slot towards the gap, so every slot stays filled and none is added. A video keeps
+//! its episode number (and so its folder): the number says which idea it is, and the release
+//! order comes from the slots.
 
 use std::collections::HashMap;
 
@@ -76,6 +82,14 @@ pub fn routes() -> Router<AppState> {
         .route(
             &format!("{}/{{id}}/shift-later", Videos::PATH),
             post(shift_later),
+        )
+        .route(
+            &format!("{}/{{id}}/move-to-slot", Videos::PATH),
+            post(move_to_slot_post),
+        )
+        .route(
+            &format!("{}/move-to-slot", Videos::PATH),
+            post(move_picked_post),
         )
 }
 
@@ -952,4 +966,192 @@ pub async fn shift_from(
     .execute(conn)
     .await?;
     Ok(done.rows_affected())
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MoveForm {
+    pub csrf_token: String,
+    /// The episode whose slot this one takes.
+    pub target: Uuid,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PickedMoveForm {
+    pub csrf_token: String,
+    pub video_id: Uuid,
+    pub target: Uuid,
+}
+
+/// The Earlier and Later buttons beside an episode on its series page.
+async fn move_to_slot_post(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    session: Session,
+    meta: RequestMeta,
+    Path(id): Path<Uuid>,
+    Form(form): Form<MoveForm>,
+) -> Result<Response, AppError> {
+    move_and_show(
+        state,
+        signed_in,
+        session,
+        meta,
+        id,
+        form.target,
+        form.csrf_token,
+    )
+    .await
+}
+
+/// The series page's "Move an episode to another slot" form, both picked from lists.
+async fn move_picked_post(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    session: Session,
+    meta: RequestMeta,
+    Form(form): Form<PickedMoveForm>,
+) -> Result<Response, AppError> {
+    move_and_show(
+        state,
+        signed_in,
+        session,
+        meta,
+        form.video_id,
+        form.target,
+        form.csrf_token,
+    )
+    .await
+}
+
+/// Moves video `id` into the slot of `target` (see [`move_to_slot`]): Videos modify on the
+/// video's calendar. Back to the series page either way.
+async fn move_and_show(
+    state: AppState,
+    signed_in: SignedIn,
+    session: Session,
+    meta: RequestMeta,
+    id: Uuid,
+    target: Uuid,
+    csrf_token: String,
+) -> Result<Response, AppError> {
+    let scope = crud::stored_scope::<Videos>(&state.pool, id).await?;
+    let mut tx = write::begin(
+        &state.pool,
+        &signed_in,
+        &session,
+        &meta,
+        &csrf_token,
+        Need::Screen(Screen::Videos, Permission::Modify, scope),
+    )
+    .await?;
+    let series_id = sqlx::query_scalar!(
+        "SELECT series_id FROM videos WHERE pkid = $1 AND archived_at IS NULL",
+        id
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(AppError::NotFound)?;
+    let outcome = move_to_slot(&mut tx, id, target)
+        .await
+        .map(|r| r.map(|_| ()));
+    let result = match outcome {
+        Ok(Ok(())) => tx.commit().await.map(Ok),
+        other => other,
+    };
+    done::<Series>(&state, &signed_in, &csrf_token, series_id, result).await
+}
+
+/// Puts live video `video_id` into the slot (release clock time) of live video `target_id`, an
+/// episode of the same series and format. Every episode of that format released between them
+/// steps one slot towards the gap it left, so the schedule itself doesn't change: earlier when
+/// the video moves later, later when it moves earlier. Episodes of other formats (a Friday
+/// short between two Monday long forms) stay where they are. Episode numbers and folders stay
+/// with their videos. An episode that is already out (its release has passed, or a channel has
+/// it published) never moves, so a move across one is refused. Returns how many videos moved,
+/// or why it can't.
+pub async fn move_to_slot(
+    conn: &mut PgConnection,
+    video_id: Uuid,
+    target_id: Uuid,
+) -> Result<Result<usize, String>, sqlx::Error> {
+    if video_id == target_id {
+        return Ok(Ok(0));
+    }
+    let pair = sqlx::query!(
+        r#"SELECT v.series_id, v.format_id = t.format_id AS "same_format!",
+                  least(v.release_local, t.release_local) AS "from!",
+                  greatest(v.release_local, t.release_local) AS "to!"
+             FROM videos v
+             JOIN videos t ON t.series_id = v.series_id AND t.pkid = $2 AND t.archived_at IS NULL
+            WHERE v.pkid = $1 AND v.archived_at IS NULL"#,
+        video_id,
+        target_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some(pair) = pair else {
+        return Ok(Err("Pick another episode of the same series.".to_string()));
+    };
+    if !pair.same_format {
+        return Ok(Err(
+            "An episode can only take the slot of one in the same format.".to_string(),
+        ));
+    }
+    // The episodes of that format from one slot to the other, in release order, locked so two
+    // moves at once can't both use the same slot.
+    let rows = sqlx::query!(
+        r#"SELECT v.pkid, v.release_local,
+                  coalesce('#' || v.episode_number || ' ', '') || v.working_title AS "label!",
+                  (local_to_utc(v.release_local, tz.code) <= now()
+                   OR EXISTS (SELECT 1 FROM publications p
+                               WHERE p.video_id = v.pkid AND p.archived_at IS NULL
+                                 AND p.published_at IS NOT NULL)) AS "out!"
+             FROM videos v
+             JOIN series s      ON s.pkid = v.series_id
+             JOIN time_zones tz ON tz.pkid = s.time_zone_id
+             JOIN videos this   ON this.pkid = $1
+            WHERE v.series_id = $2 AND v.archived_at IS NULL AND v.format_id = this.format_id
+              AND v.release_local BETWEEN $3 AND $4
+            ORDER BY v.release_local, v.episode_number NULLS LAST, v.pkid
+              FOR UPDATE OF v"#,
+        video_id,
+        pair.series_id,
+        pair.from,
+        pair.to
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let (Some(from), Some(to)) = (
+        rows.iter().position(|r| r.pkid == video_id),
+        rows.iter().position(|r| r.pkid == target_id),
+    ) else {
+        return Ok(Err("Pick another episode of the same series.".to_string()));
+    };
+    let (lo, hi) = (from.min(to), from.max(to));
+    let span = &rows[lo..=hi];
+    if let Some(out) = span.iter().find(|r| r.out) {
+        return Ok(Err(format!(
+            "{} is already out, so the episodes around it can't trade slots across it.",
+            out.label
+        )));
+    }
+    let slots: Vec<NaiveDateTime> = span.iter().map(|r| r.release_local).collect();
+    let mut order: Vec<Uuid> = span.iter().map(|r| r.pkid).collect();
+    let moving = order.remove(from - lo);
+    order.insert(to - lo, moving);
+    let (ids, at): (Vec<Uuid>, Vec<NaiveDateTime>) = order
+        .into_iter()
+        .zip(slots)
+        .filter(|(id, at)| span.iter().any(|r| r.pkid == *id && r.release_local != *at))
+        .unzip();
+    sqlx::query!(
+        "UPDATE videos v SET release_local = x.at
+           FROM unnest($1::uuid[], $2::timestamp[]) AS x(id, at)
+          WHERE v.pkid = x.id",
+        &ids,
+        &at
+    )
+    .execute(conn)
+    .await?;
+    Ok(Ok(ids.len()))
 }

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE videos SET format_id = (SELECT pkid FROM video_formats WHERE code = 'short')\n          WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0dc4812f051860c8799afa43838579361f87284490d949f89053243468179f64"
+}
