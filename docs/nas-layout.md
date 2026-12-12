@@ -7,9 +7,7 @@ path relative to it, so the layout below is also the shape of the paths you see 
 
 The app writes into this folder as well as reading it: it will create the folders for new
 episodes and shoots, write new Kdenlive starter projects and save files people upload from
-their phone or browser, but never delete or overwrite a file. The one thing it moves is an
-episode folder, renamed when the episode moves to another slot and takes that slot's number
-(rule 4). See [deployment.md](deployment.md) for mounting it read-write.
+their phone or browser, but never delete, move or overwrite a file. See [deployment.md](deployment.md) for mounting it read-write.
 
 Status: the app names and saves folders for calendars, series, videos and appointments,
 suggests where an asset's file goes, and writes a starter Kdenlive project (with the episode's
@@ -27,12 +25,9 @@ files for people to add (items 1 to 6 under [App changes](#app-changes)).
    `shoots` folder, one folder per shoot, and are never renamed, edited or moved. Edits point
    at them; they don't copy them. A shoot for one episode goes in that episode's `shoots`; a
    shoot meant for several videos goes in the calendar's `shoots` (rule 2 again).
-4. **A name is set once and changes only with its episode number.** A folder is named when it
-   is made. Renaming a video or moving its release date in the app does not move its folder.
-   Moving an episode into another slot on its series page gives it that slot's number, and
-   the app renames its folder to match (`E012_hope` to `E014_hope`) and changes every path it
-   saved inside it. Kdenlive projects inside the episode keep relative paths, so they still
-   open; an older starter project that saves full paths into the folder stops the move.
+4. **A name is set once and never changes.** A folder is named when it is made. Renaming a
+   video or moving its release date in the app does not move its folder, because paths saved
+   in the app (assets, projects) would break.
 
 ## The tree
 

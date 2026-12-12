@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE assets SET file_path = 'main-brand/weekly/E001/one/media/a.mp4' WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bedf4575457cbec452e71542e16294f82037724ab2d607b38437fa33a71adb97"
+}

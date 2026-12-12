@@ -145,7 +145,7 @@ async fn a_starter_project_is_written_into_the_video_folder(pool: PgPool) {
     assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
     assert!(page.location.unwrap().contains("notice=starter_made"));
 
-    let episode = root.join("main-brand/sunday-service/E012_hope");
+    let episode = root.join("main-brand/sunday-service/E012/hope");
     for sub in [
         "shoots",
         "project/cache",
@@ -166,7 +166,7 @@ async fn a_starter_project_is_written_into_the_video_folder(pool: PgPool) {
     // Kdenlive's project folder (cache and proxies) is the episode's project/cache.
     assert!(
         xml.contains(&format!(
-            "<property name=\"kdenlive:docproperties.storagefolder\">{root_text}/main-brand/sunday-service/E012_hope/project/cache/"
+            "<property name=\"kdenlive:docproperties.storagefolder\">{root_text}/main-brand/sunday-service/E012/hope/project/cache/"
         )),
         "{xml}"
     );
@@ -177,7 +177,7 @@ async fn a_starter_project_is_written_into_the_video_folder(pool: PgPool) {
             .unwrap();
     assert_eq!(
         saved.as_deref(),
-        Some("main-brand/sunday-service/E012_hope/project/sunday-service_E012.kdenlive")
+        Some("main-brand/sunday-service/E012/hope/project/sunday-service_E012.kdenlive")
     );
 
     // An editor's changes are never overwritten: the second goes next to it.

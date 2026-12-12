@@ -142,15 +142,15 @@ async fn new_rows_get_a_folder_that_never_moves_by_itself(pool: PgPool) {
     );
     assert_eq!(
         folder_of(&pool, "videos", numbered).await.as_deref(),
-        Some("main-brand/sunday-service/E012_advent-hope")
+        Some("main-brand/sunday-service/E012/advent-hope")
     );
     assert_eq!(
         folder_of(&pool, "videos", special).await.as_deref(),
-        Some("main-brand/sunday-service/2026-12-24_christmas-eve")
+        Some("main-brand/sunday-service/2026-12-24/christmas-eve")
     );
     assert_eq!(
         folder_of(&pool, "appointments", shoot).await.as_deref(),
-        Some("main-brand/sunday-service/E012_advent-hope/shoots/2026-12-03_sermon-studio-a")
+        Some("main-brand/sunday-service/E012/advent-hope/shoots/2026-12-03_sermon-studio-a")
     );
     assert_eq!(
         folder_of(&pool, "series", again).await.as_deref(),
@@ -173,13 +173,13 @@ async fn new_rows_get_a_folder_that_never_moves_by_itself(pool: PgPool) {
     tx.commit().await.unwrap();
     assert_eq!(
         folder_of(&pool, "videos", numbered).await.as_deref(),
-        Some("main-brand/sunday-service/E012_advent-hope")
+        Some("main-brand/sunday-service/E012/advent-hope")
     );
 
     // Two rows can't share a folder, and a folder can't leave the root.
     let mut tx = audit_tx(&pool).await;
     let shared = sqlx::query!(
-        "UPDATE videos SET folder_path = 'main-brand/sunday-service/E012_advent-hope' WHERE pkid = $1",
+        "UPDATE videos SET folder_path = 'main-brand/sunday-service/E012/advent-hope' WHERE pkid = $1",
         special
     )
     .execute(&mut *tx)
@@ -296,11 +296,11 @@ async fn the_screens_name_folders_and_take_a_typed_one(pool: PgPool) {
     let video = added(&page);
     assert_eq!(
         folder_of(&pool, "videos", video).await.as_deref(),
-        Some("main-brand/sunday-service/E007_hope")
+        Some("main-brand/sunday-service/E007/hope")
     );
     let page = admin.get(&format!("/videos/{video}")).await;
     assert!(
-        page.body.contains("main-brand/sunday-service/E007_hope"),
+        page.body.contains("main-brand/sunday-service/E007/hope"),
         "{}",
         page.body
     );
@@ -389,7 +389,7 @@ async fn a_bare_asset_file_name_goes_in_its_suggested_folder(pool: PgPool) {
     let page = admin.get(&format!("/assets/{bed}")).await;
     assert!(
         page.body
-            .contains("main-brand/sunday-service/E012_hope/media/audio"),
+            .contains("main-brand/sunday-service/E012/hope/media/audio"),
         "{}",
         page.body
     );
@@ -414,7 +414,7 @@ async fn a_bare_asset_file_name_goes_in_its_suggested_folder(pool: PgPool) {
             .unwrap();
     assert_eq!(
         stored.as_deref(),
-        Some("main-brand/sunday-service/E012_hope/media/audio/bed.wav")
+        Some("main-brand/sunday-service/E012/hope/media/audio/bed.wav")
     );
     let page = submit(
         &mut admin,

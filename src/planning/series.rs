@@ -453,9 +453,8 @@ impl Resource for Series {
             sqlx::query!(
                 r#"SELECT e.pkid, e.episode AS "episode!", e.working_title, e.release AS "release!",
                           e.stage AS "stage!", e.out AS "out!",
-                          CASE WHEN substring(e.folder_name, '^E([0-9]+)_')::int
-                                    IS DISTINCT FROM e.episode_number
-                                AND substring(e.folder_name, '^E([0-9]+)_') IS NOT NULL
+                          CASE WHEN e.folder_number IS DISTINCT FROM e.episode_number
+                                AND e.folder_number IS NOT NULL
                                THEN e.folder_name END AS stale_folder,
                           CASE WHEN NOT e.out AND NOT e.earlier_out THEN e.earlier END AS earlier,
                           CASE WHEN NOT e.out AND NOT e.later_out THEN e.later END AS later
@@ -467,7 +466,7 @@ impl Resource for Series {
                              FROM (SELECT v.pkid, v.format_id, v.release_local, v.episode_number,
                                           coalesce(v.episode_number::text, '') AS episode,
                                           v.working_title, to_char(v.release_local, $2) AS release,
-                                          regexp_replace(v.folder_path, '^.*/', '') AS folder_name,
+                                          f.folder_name, f.folder_number,
                                           coalesce(u.label, ws.label) AS stage,
                                           (local_to_utc(v.release_local, tz.code) <= now()
                                            OR EXISTS (SELECT 1 FROM publications p
@@ -478,6 +477,12 @@ impl Resource for Series {
                                      JOIN time_zones tz ON tz.pkid = s.time_zone_id
                                      JOIN workflow_state_usage u ON u.workflow_id = v.workflow_id AND u.state_id = v.state_id
                                      JOIN workflow_states ws ON ws.pkid = v.state_id
+                                    -- The slot its folder names: 'E012/hope' or 'E012_hope'.
+                                    CROSS JOIN LATERAL (
+                                         SELECT substring(v.folder_path, '([^/]+/[^/]+)$') AS folder_name,
+                                                coalesce(substring(v.folder_path, '/E([0-9]+)/[^/]+$'),
+                                                         substring(v.folder_path, '/E([0-9]+)_[^/]*$'))::int
+                                                    AS folder_number) f
                                     WHERE v.series_id = $1 AND v.archived_at IS NULL) x
                            WINDOW w AS (PARTITION BY x.format_id
                                         ORDER BY x.release_local, x.episode_number NULLS LAST, x.pkid)) e

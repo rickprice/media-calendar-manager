@@ -102,6 +102,10 @@ pub fn explain(constraint: &str) -> Option<&'static str> {
         }
         "cadences_template_on_calendar" => "Pick a video template on the series' calendar.",
         "videos_episode_unique" => "That series already has a video with that episode number.",
+        "videos_folder_path_unique" => {
+            "Another video already has a folder by that name in that slot, so the move would \
+             make them share one. Rename one of the folders first. Nothing moved."
+        }
         _ => return None,
     })
 }
@@ -1096,8 +1100,8 @@ async fn move_and_show(
 /// two Monday long forms) stay where they are. An episode that is already out (its release has
 /// passed, or a channel has it published) never moves, so a move across one is refused.
 ///
-/// A renumbered video whose folder is still named for its old number ('E012_title') gets the
-/// folder named for its new one, and every saved path inside it follows
+/// A moved video whose folder sits in its old slot's folder ('E012/title') moves into the new
+/// slot's folder ('E014/title'), and every saved path inside it follows
 /// ([`crate::admin::settings::move_paths`]). Returns the folders to rename on the NAS
 /// (from, to; below the file root), for [`rename_on_nas`] before the transaction commits, or
 /// why the move can't happen.
@@ -1185,9 +1189,7 @@ pub async fn move_to_slot(
         if was.release_local == slot_at && was.episode_number == slot_number {
             continue;
         }
-        if was.episode_number != slot_number {
-            renumbered.push((id, was.episode_number));
-        }
+        renumbered.push((id, was.episode_number, was.release_local));
         ids.push(id);
         at.push(slot_at);
         numbers.push(slot_number);
@@ -1213,26 +1215,39 @@ pub async fn move_to_slot(
     Ok(Ok(refolder(conn, &renumbered).await?))
 }
 
-/// After a renumbering, names afresh the folder of each video of `renumbered` (with its old
-/// episode number) whose folder is still named for the old number, and moves every saved path
-/// inside it along. A folder named some other way (typed in by hand) stays. Returns the
-/// folders that changed, (from, to), in order.
+/// After a move, gives each video of `renumbered` (with its old episode number and release)
+/// whose folder sits in the slot folder for its old slot ('weekly/E012/hope') the same folder
+/// in its new slot's ('weekly/E014/hope'), and moves every saved path inside it along. A folder
+/// saved before slot folders ('weekly/E012_hope') goes into the new slot folder the same way
+/// ('weekly/E014/hope'). A folder named some other way (typed in by hand) stays. Returns the
+/// folders that moved, (from, to), in order.
 async fn refolder(
     conn: &mut PgConnection,
-    renumbered: &[(Uuid, Option<i32>)],
+    renumbered: &[(Uuid, Option<i32>, NaiveDateTime)],
 ) -> Result<Vec<(String, String)>, sqlx::Error> {
-    let (ids, old): (Vec<Uuid>, Vec<Option<i32>>) = renumbered.iter().copied().unzip();
-    // Every new name is worked out while the old ones are still saved, so none takes a name
-    // another of them is about to leave.
+    let ids: Vec<Uuid> = renumbered.iter().map(|r| r.0).collect();
+    let old: Vec<Option<i32>> = renumbered.iter().map(|r| r.1).collect();
+    let was: Vec<NaiveDateTime> = renumbered.iter().map(|r| r.2).collect();
     let renames = sqlx::query!(
-        r#"SELECT v.folder_path AS "from!", video_folder(v.pkid) AS "to!"
+        r#"SELECT v.folder_path AS "from!",
+                  CASE WHEN regexp_replace(v.folder_path, '/[^/]+$', '') ~ ('/' || o.slot || '$')
+                       THEN regexp_replace(v.folder_path, '[^/]+/[^/]+$', '')
+                            || n.slot || '/' || regexp_replace(v.folder_path, '^.*/', '')
+                       ELSE regexp_replace(v.folder_path, '[^/]+$', '') || n.slot || '/'
+                            || substr(regexp_replace(v.folder_path, '^.*/', ''), length(o.slot) + 2)
+                  END AS "to!"
              FROM videos v
-             JOIN unnest($1::uuid[], $2::int[]) AS x(id, old) ON x.id = v.pkid
-            WHERE x.old IS NOT NULL AND v.folder_path IS NOT NULL
-              AND starts_with(regexp_replace(v.folder_path, '^.*/', ''),
-                              'E' || lpad(x.old::text, 3, '0') || '_')"#,
+             JOIN unnest($1::uuid[], $2::int[], $3::timestamp[]) AS x(id, old, was) ON x.id = v.pkid
+            CROSS JOIN LATERAL (SELECT episode_slot_folder(x.old, x.was) AS slot) o
+            CROSS JOIN LATERAL (SELECT episode_slot_folder(v.episode_number, v.release_local) AS slot) n
+            WHERE v.folder_path ~ '/'
+              AND (regexp_replace(v.folder_path, '/[^/]+$', '') ~ ('/' || o.slot || '$')
+                   OR starts_with(regexp_replace(v.folder_path, '^.*/', ''), o.slot || '_'))
+              AND o.slot <> n.slot
+            ORDER BY x.id"#,
         &ids,
-        &old as &[Option<i32>]
+        &old as &[Option<i32>],
+        &was
     )
     .fetch_all(&mut *conn)
     .await?;
@@ -1241,7 +1256,7 @@ async fn refolder(
         .filter(|r| r.from != r.to)
         .map(|r| (r.from, r.to))
         .collect();
-    // Two videos trading numbers: park each under a name nothing has, then give the real one.
+    // Two videos trading slots: park each under a name nothing has, then give the real one.
     let parked: Vec<String> = renames
         .iter()
         .map(|(from, _)| format!("{from}.moving-{}", Uuid::new_v4().simple()))
@@ -1255,11 +1270,12 @@ async fn refolder(
     Ok(renames)
 }
 
-/// Renames the folders `renames` (from, to; below the file root `root`) on the NAS, through
-/// parked names so two folders can trade. A folder that isn't there yet has nothing to move. A
-/// folder whose new name is already taken on the NAS, or that holds a Kdenlive project saving
-/// paths into it in full (an older starter project, which a rename would break), stops the
-/// whole move: every folder already renamed goes back and the reason is returned.
+/// Moves the folders `renames` (from, to; below the file root `root`) on the NAS, through
+/// parked names so two folders can trade, making the new slot folder when it isn't there. The
+/// old slot folder stays, even when empty. A folder that isn't there yet has nothing to move. A
+/// folder whose new place is already taken on the NAS, or that holds a Kdenlive project saving
+/// paths into it in full (an older starter project, which a move would break), stops the whole
+/// move: every folder already moved goes back and the reason is returned.
 pub async fn rename_on_nas(root: &str, renames: &[(String, String)]) -> Result<(), String> {
     use std::path::Path;
     let root = Path::new(root);
@@ -1301,7 +1317,15 @@ pub async fn rename_on_nas(root: &str, renames: &[(String, String)]) -> Result<(
     }
     let mut done: Vec<(std::path::PathBuf, std::path::PathBuf)> = Vec::new();
     for ((old, new), (_, park)) in todo.iter().zip(&parked) {
-        if let Err(err) = tokio::fs::rename(park, new).await {
+        // The new slot folder is made when the first video moves into it; an emptied one stays.
+        let moved = match new.parent() {
+            Some(slot) => match tokio::fs::create_dir_all(slot).await {
+                Ok(()) => tokio::fs::rename(park, new).await,
+                Err(err) => Err(err),
+            },
+            None => tokio::fs::rename(park, new).await,
+        };
+        if let Err(err) = moved {
             for (new, park) in &done {
                 let _ = tokio::fs::rename(new, park).await;
             }

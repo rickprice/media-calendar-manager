@@ -73,15 +73,15 @@ async fn show(pool: &PgPool) -> Show {
     }
     let clip = add_asset(&mut tx, calendar, "Clip", "a_roll").await;
     sqlx::query!(
-        "UPDATE assets SET file_path = 'main-brand/weekly/E001_one/media/a.mp4' WHERE pkid = $1",
+        "UPDATE assets SET file_path = 'main-brand/weekly/E001/one/media/a.mp4' WHERE pkid = $1",
         clip
     )
     .execute(&mut *tx)
     .await
     .unwrap();
     tx.commit().await.unwrap();
-    std::fs::create_dir_all(root.join("main-brand/weekly/E001_one/media")).unwrap();
-    std::fs::write(root.join("main-brand/weekly/E001_one/media/a.mp4"), b"clip").unwrap();
+    std::fs::create_dir_all(root.join("main-brand/weekly/E001/one/media")).unwrap();
+    std::fs::write(root.join("main-brand/weekly/E001/one/media/a.mp4"), b"clip").unwrap();
     let mut tx = audit_tx(pool).await;
     let user = add_user(&mut tx, "pat").await;
     grant_on_calendar(&mut tx, user, calendar, &["series", "videos"], true).await;
@@ -122,25 +122,27 @@ async fn a_moved_episode_takes_the_slots_number_and_its_folder_follows(pool: PgP
     assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
     assert_eq!(
         episode(&pool, s.two).await,
-        (1, "main-brand/weekly/E001_two".to_string())
+        (1, "main-brand/weekly/E001/two".to_string())
     );
     assert_eq!(
         episode(&pool, s.one).await,
-        (2, "main-brand/weekly/E002_one".to_string())
+        (2, "main-brand/weekly/E002/one".to_string())
     );
     // The folder on the NAS moved, and the saved path to the clip with it.
     assert!(s
         .root
-        .join("main-brand/weekly/E002_one/media/a.mp4")
+        .join("main-brand/weekly/E002/one/media/a.mp4")
         .is_file());
-    assert!(!s.root.join("main-brand/weekly/E001_one").exists());
+    assert!(!s.root.join("main-brand/weekly/E001/one").exists());
+    // The emptied slot folder stays.
+    assert!(s.root.join("main-brand/weekly/E001").is_dir());
     let clip = sqlx::query_scalar!(
         r#"SELECT file_path AS "p!" FROM assets WHERE file_path LIKE '%a.mp4'"#
     )
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(clip, "main-brand/weekly/E002_one/media/a.mp4");
+    assert_eq!(clip, "main-brand/weekly/E002/one/media/a.mp4");
     let page = s.planner.get(&series_uri).await;
     assert!(!page.body.contains("Folder still named"), "{}", page.body);
 }
@@ -148,7 +150,7 @@ async fn a_moved_episode_takes_the_slots_number_and_its_folder_follows(pool: PgP
 #[sqlx::test]
 async fn a_project_with_full_paths_into_the_folder_stops_the_move(pool: PgPool) {
     let mut s = show(&pool).await;
-    let folder = s.root.join("main-brand/weekly/E001_one");
+    let folder = s.root.join("main-brand/weekly/E001/one");
     std::fs::create_dir_all(folder.join("project")).unwrap();
     std::fs::write(
         folder.join("project/one.kdenlive"),
@@ -169,8 +171,44 @@ async fn a_project_with_full_paths_into_the_folder_stops_the_move(pool: PgPool) 
     assert!(page.body.contains("full paths"), "{}", page.body);
     assert_eq!(
         episode(&pool, s.one).await,
-        (1, "main-brand/weekly/E001_one".to_string())
+        (1, "main-brand/weekly/E001/one".to_string())
     );
     assert_eq!(episode(&pool, s.two).await.0, 2);
     assert!(folder.join("media/a.mp4").is_file());
+}
+
+#[sqlx::test]
+async fn a_folder_saved_before_slot_folders_moves_into_the_new_slot(pool: PgPool) {
+    let mut s = show(&pool).await;
+    let old = s.root.join("main-brand/weekly/E001_one");
+    std::fs::rename(s.root.join("main-brand/weekly/E001/one"), &old).unwrap();
+    let mut tx = audit_tx(&pool).await;
+    media_calendar_manager::admin::settings::move_paths(
+        &mut tx,
+        "main-brand/weekly/E001/one",
+        "main-brand/weekly/E001_one",
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let series_uri = format!("/series/{}", s.series);
+    let page = s.planner.get(&series_uri).await;
+    assert!(!page.body.contains("Folder still named"), "{}", page.body);
+    let page = submit(
+        &mut s.planner,
+        &series_uri,
+        &format!("/videos/{}/move-to-slot", s.one),
+        &[("target", &s.two.to_string())],
+    )
+    .await;
+    assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
+    assert_eq!(
+        episode(&pool, s.one).await,
+        (2, "main-brand/weekly/E002/one".to_string())
+    );
+    assert!(s
+        .root
+        .join("main-brand/weekly/E002/one/media/a.mp4")
+        .is_file());
+    assert!(!old.exists());
 }
