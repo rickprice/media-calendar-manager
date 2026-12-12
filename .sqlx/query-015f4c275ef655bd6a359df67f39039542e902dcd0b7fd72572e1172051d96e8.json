@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE clearances SET file_path = $2 || substr(file_path, length($1) + 1)\n          WHERE starts_with(file_path, $1 || '/')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "015f4c275ef655bd6a359df67f39039542e902dcd0b7fd72572e1172051d96e8"
+}

@@ -755,6 +755,82 @@ async fn moving_the_rest_of_the_run_needs_videos_modify(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn an_episode_moves_into_another_slot_from_the_series_page(pool: PgPool) {
+    let mut tx = audit_tx(&pool).await;
+    let s = setup(&mut tx).await;
+    let one = add_video(&mut tx, s.series, "One", "2030-03-05 10:00").await;
+    let two = add_video(&mut tx, s.series, "Two", "2030-03-12 10:00").await;
+    let three = add_video(&mut tx, s.series, "Three", "2030-03-19 10:00").await;
+    tx.commit().await.unwrap();
+    let series_uri = format!("/series/{}", s.series);
+    let mut viewer = person_viewing(&pool, "vic", s.calendar).await;
+    let page = viewer.get(&series_uri).await;
+    assert!(!page.body.contains("move-to-slot"), "{}", page.body);
+    let page = submit(
+        &mut viewer,
+        &series_uri,
+        &format!("/videos/{three}/move-to-slot"),
+        &[("target", &one.to_string())],
+    )
+    .await;
+    assert_eq!(page.status, StatusCode::FORBIDDEN);
+
+    let mut planner = person(&pool, "pat", s.calendar, &["series", "videos"]).await;
+    let page = planner.get(&series_uri).await;
+    assert!(page.body.contains("Move an episode to another slot"));
+    assert!(page.body.contains(&format!("/videos/{three}/move-to-slot")));
+    let page = submit(
+        &mut planner,
+        &series_uri,
+        "/videos/move-to-slot",
+        &[
+            ("video_id", &three.to_string()),
+            ("target", &one.to_string()),
+        ],
+    )
+    .await;
+    assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
+    // The Later button beside One trades it with Two.
+    let page = submit(
+        &mut planner,
+        &series_uri,
+        &format!("/videos/{one}/move-to-slot"),
+        &[("target", &two.to_string())],
+    )
+    .await;
+    assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
+    let order = sqlx::query_scalar!(
+        r#"SELECT working_title || ' ' || to_char(release_local, 'MM-DD') AS "t!" FROM videos
+            WHERE series_id = $1 ORDER BY release_local"#,
+        s.series
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(order, ["Three 03-05", "Two 03-12", "One 03-19"]);
+    let audited = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM audit_events
+            WHERE action = 'videos.update' AND object_id = ANY($1)"#,
+        &[one, two, three][..]
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(audited >= 5, "{audited}");
+}
+
+/// Someone who may see series and videos on `calendar` but change nothing.
+async fn person_viewing(pool: &PgPool, login: &str, calendar: Uuid) -> Browser {
+    let mut tx = audit_tx(pool).await;
+    let user = add_user(&mut tx, login).await;
+    grant_on_calendar(&mut tx, user, calendar, &["series", "videos"], false).await;
+    tx.commit().await.unwrap();
+    let mut browser = Browser::new(pool).await;
+    browser.sign_in(login, GOOD_PASSWORD).await;
+    browser
+}
+
+#[sqlx::test]
 async fn template_parts_stay_on_their_calendar(pool: PgPool) {
     let mut tx = audit_tx(&pool).await;
     let s = setup(&mut tx).await;

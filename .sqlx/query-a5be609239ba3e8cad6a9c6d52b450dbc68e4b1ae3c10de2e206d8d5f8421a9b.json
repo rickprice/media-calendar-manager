@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT v.series_id, v.format_id = t.format_id AS \"same_format!\",\n                  least(v.release_local, t.release_local) AS \"from!\",\n                  greatest(v.release_local, t.release_local) AS \"to!\"\n             FROM videos v\n             JOIN videos t ON t.series_id = v.series_id AND t.pkid = $2 AND t.archived_at IS NULL\n            WHERE v.pkid = $1 AND v.archived_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "series_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "series_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "same_format!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "from!",
+        "type_info": "Timestamp",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "to!",
+        "type_info": "Timestamp",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "a5be609239ba3e8cad6a9c6d52b450dbc68e4b1ae3c10de2e206d8d5f8421a9b"
+}

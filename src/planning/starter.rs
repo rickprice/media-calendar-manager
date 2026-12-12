@@ -318,13 +318,23 @@ fn create_new(folder: &FsPath, base: &str) -> std::io::Result<(String, std::fs::
 }
 
 /// The project's file name: the series' folder name and the episode's code,
-/// `sunday-service_E012` (or `sunday-service_2026-12-24`).
+/// `sunday-service_E012` (or `sunday-service_2026-12-24`), from a video folder inside its slot
+/// folder (`sunday-service/E012/advent-hope`) or one saved before slot folders
+/// (`sunday-service/E012_advent-hope`).
 pub fn project_base(video_folder: &str) -> String {
-    let mut parts = video_folder.rsplit('/');
-    let episode = parts.next().unwrap_or("video");
-    let series = parts.next().unwrap_or("video");
-    let code = episode.split('_').next().unwrap_or(episode);
-    format!("{series}_{code}")
+    let parts: Vec<&str> = video_folder.rsplit('/').collect();
+    let is_slot = |part: &str| {
+        (part.len() > 1 && part.starts_with('E') && part[1..].chars().all(|c| c.is_ascii_digit()))
+            || (part.len() == 10 && part.chars().filter(|c| *c == '-').count() == 2)
+    };
+    match parts.as_slice() {
+        [_, slot, series, ..] if is_slot(slot) => format!("{series}_{slot}"),
+        [episode, series, ..] => {
+            let code = episode.split('_').next().unwrap_or(episode);
+            format!("{series}_{code}")
+        }
+        _ => "video_video".to_string(),
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -544,6 +554,14 @@ mod tests {
         );
         assert_eq!(
             project_base("main-brand/sunday-service/2026-12-24_christmas-eve"),
+            "sunday-service_2026-12-24"
+        );
+        assert_eq!(
+            project_base("main-brand/sunday-service/E012/advent-hope"),
+            "sunday-service_E012"
+        );
+        assert_eq!(
+            project_base("main-brand/sunday-service/2026-12-24/christmas-eve"),
             "sunday-service_2026-12-24"
         );
     }

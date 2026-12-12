@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE found_file_folders SET folder = $2 || substr(folder, length($1) + 1)\n          WHERE folder = $1 OR starts_with(folder, $1 || '/')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6750ebcc4382fb38f74100bea06185e5476b64e1af9f60860cdd56cc64ad14e2"
+}

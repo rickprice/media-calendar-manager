@@ -185,7 +185,8 @@ struct MoveForm {
 }
 
 /// After a folder was moved on the NAS: every saved path at or inside `from` (calendar, series,
-/// video and appointment folders, video projects, asset files, model thumbnails) now starts with
+/// video, appointment, person, place and paperwork folders, video projects, asset files, found
+/// files, signed forms, scans, model thumbnails) now starts with
 /// `to` instead, in one audited transaction. The app moves no files itself, so the new folder
 /// must already be there.
 async fn move_folder(
@@ -319,6 +320,91 @@ pub async fn move_paths(conn: &mut PgConnection, from: &str, to: &str) -> Result
     moved += sqlx::query!(
         "UPDATE assets SET file_path = $2 || substr(file_path, length($1) + 1)
           WHERE starts_with(file_path, $1 || '/')",
+        from,
+        to
+    )
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    moved += sqlx::query!(
+        "UPDATE found_files SET path = $2 || substr(path, length($1) + 1)
+          WHERE starts_with(path, $1 || '/')",
+        from,
+        to
+    )
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    moved += sqlx::query!(
+        "UPDATE found_file_folders SET folder = $2 || substr(folder, length($1) + 1)
+          WHERE folder = $1 OR starts_with(folder, $1 || '/')",
+        from,
+        to
+    )
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    moved += sqlx::query!(
+        "UPDATE talent SET folder_path = $2 || substr(folder_path, length($1) + 1)
+          WHERE folder_path = $1 OR starts_with(folder_path, $1 || '/')",
+        from,
+        to
+    )
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    moved += sqlx::query!(
+        "UPDATE locations SET folder_path = $2 || substr(folder_path, length($1) + 1)
+          WHERE folder_path = $1 OR starts_with(folder_path, $1 || '/')",
+        from,
+        to
+    )
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    moved += sqlx::query!(
+        "UPDATE paperwork_folders SET folder_path = $2 || substr(folder_path, length($1) + 1)
+          WHERE folder_path = $1 OR starts_with(folder_path, $1 || '/')",
+        from,
+        to
+    )
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    moved += sqlx::query!(
+        "UPDATE talent_releases SET file_path = $2 || substr(file_path, length($1) + 1)
+          WHERE starts_with(file_path, $1 || '/')",
+        from,
+        to
+    )
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    moved += sqlx::query!(
+        "UPDATE location_releases SET file_path = $2 || substr(file_path, length($1) + 1)
+          WHERE starts_with(file_path, $1 || '/')",
+        from,
+        to
+    )
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    moved += sqlx::query!(
+        "UPDATE clearances SET file_path = $2 || substr(file_path, length($1) + 1)
+          WHERE starts_with(file_path, $1 || '/')",
+        from,
+        to
+    )
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    moved += sqlx::query!(
+        "UPDATE paperwork_scans
+            SET path = CASE WHEN starts_with(path, $1 || '/')
+                            THEN $2 || substr(path, length($1) + 1) ELSE path END,
+                filed_path = CASE WHEN starts_with(filed_path, $1 || '/')
+                                  THEN $2 || substr(filed_path, length($1) + 1) ELSE filed_path END
+          WHERE starts_with(path, $1 || '/') OR starts_with(filed_path, $1 || '/')",
         from,
         to
     )

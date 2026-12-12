@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE publications SET published_at = now() WHERE video_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "af987c8b90b16824a39e9c7a9b064c3ce32b6fd7c955521d0af7958069fec603"
+}
