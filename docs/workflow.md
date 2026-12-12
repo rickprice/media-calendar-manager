@@ -148,6 +148,8 @@ Both extend [`crates/kdenlive/templates/base.kdenlive.xml`](../crates/kdenlive/t
 
 **Proxies.** Proxy clips are on: when the project first opens, Kdenlive makes small copies of every video wider than 1000 pixels (and images wider than 2000) and edits with those. Kdenlive's project folder is `project/cache` inside the video's folder, so proxies stay on the NAS, are shared by every editor, and are safe to delete later.
 
+**Older projects.** A project made before starter projects used relative paths (saved in `project/`) gets a relative copy in the video's folder from **Upgrade NAS folders** under Admin > Settings, which also moves old `E012_title` folders into their slot folders. It lists what it would do before it does anything; see "Versions" in [nas-layout.md](nas-layout.md).
+
 **Opening it.** Open the project straight from the NAS using the copied path. Paths inside the video's folder are relative, and files from the calendar's library or shared shoots are found through the mount, which is the same path everywhere. A series can also keep a hand-made starter in `_package/project/` for editors who prefer it.
 
 ## 8. Editing: the Kdenlive asset sync

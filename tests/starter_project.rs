@@ -145,7 +145,7 @@ async fn a_starter_project_is_written_into_the_video_folder(pool: PgPool) {
     assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
     assert!(page.location.unwrap().contains("notice=starter_made"));
 
-    let episode = root.join("main-brand/sunday-service/E012_hope");
+    let episode = root.join("main-brand/sunday-service/E012/hope");
     for sub in [
         "shoots",
         "project/cache",
@@ -157,10 +157,10 @@ async fn a_starter_project_is_written_into_the_video_folder(pool: PgPool) {
     }
     // The project sits in the episode folder and names every file from there, with no root,
     // so the folder can move and the project still opens.
-    let first = episode.join("sunday-service_E012_hope.kdenlive");
+    let first = episode.join("sunday-service_hope.kdenlive");
     let xml = std::fs::read_to_string(&first).unwrap();
     assert!(xml.contains("Sunday Service 12: Hope"), "{xml}");
-    assert!(xml.contains(">../../library/music/theme.wav<"), "{xml}");
+    assert!(xml.contains(">../../../library/music/theme.wav<"), "{xml}");
     assert!(!xml.contains(&root_text), "{xml}");
     assert!(!xml.contains(" root="), "{xml}");
     assert!(xml.contains("Sermon"));
@@ -173,13 +173,13 @@ async fn a_starter_project_is_written_into_the_video_folder(pool: PgPool) {
     let about = |folder: &str| {
         std::fs::read_to_string(root.join(folder).join("media-calendar.toml")).unwrap()
     };
-    let note = about("main-brand/sunday-service/E012_hope");
+    let note = about("main-brand/sunday-service/E012/hope");
     for line in [
         "kind = \"video\"",
         "title = \"Hope\"",
         "series = \"Sunday Service\"",
         "episode = 12",
-        "project = \"sunday-service_E012_hope.kdenlive\"",
+        "project = \"sunday-service_hope.kdenlive\"",
     ] {
         assert!(note.lines().any(|l| l == line), "{line} in {note}");
     }
@@ -196,7 +196,7 @@ async fn a_starter_project_is_written_into_the_video_folder(pool: PgPool) {
             .unwrap();
     assert_eq!(
         saved.as_deref(),
-        Some("main-brand/sunday-service/E012_hope/sunday-service_E012_hope.kdenlive")
+        Some("main-brand/sunday-service/E012/hope/sunday-service_hope.kdenlive")
     );
 
     // An editor's changes are never overwritten: the second goes next to it.
@@ -210,16 +210,14 @@ async fn a_starter_project_is_written_into_the_video_folder(pool: PgPool) {
     .await;
     assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
     assert_eq!(std::fs::read_to_string(&first).unwrap(), "edited by hand");
-    assert!(episode
-        .join("sunday-service_E012_hope_v02.kdenlive")
-        .is_file());
-    assert!(about("main-brand/sunday-service/E012_hope")
-        .contains("project = \"sunday-service_E012_hope_v02.kdenlive\""));
+    assert!(episode.join("sunday-service_hope_v02.kdenlive").is_file());
+    assert!(about("main-brand/sunday-service/E012/hope")
+        .contains("project = \"sunday-service_hope_v02.kdenlive\""));
 
     // The page shows it to anyone who can see the video, to copy.
     let page = browser.get(&format!("/videos/{video}")).await;
     assert!(
-        page.body.contains("sunday-service_E012_hope_v02.kdenlive"),
+        page.body.contains("sunday-service_hope_v02.kdenlive"),
         "{}",
         page.body
     );

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE assets SET file_path = 'main/sun/E012_hope/media/a.png' WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d0f0d863c974286d6b9065f2cab6994ff8451e73f888eafd767f87434e8cddc8"
+}

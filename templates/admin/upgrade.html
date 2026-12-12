@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+
+{% block title %}Upgrade NAS folders{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<h1>Upgrade NAS folders</h1>
+<p>Brings folders and files made by older versions of the app up to the current ones: folder
+   layout {{ layout }} (each video's folder inside its slot folder, <code>E012/title</code>),
+   starter projects version {{ template }} (paths relative to the project's own folder) and
+   <code>media-calendar.toml</code> format {{ format }}. Nothing is deleted or written over: an
+   old project stays where it was and the video points at a rewritten copy. See
+   docs/nas-layout.md, "Versions".</p>
+{% if let Some(done) = done %}
+<article>
+    <h2>Done</h2>
+    {% if done.is_empty() %}
+    <p role="status">Nothing needed changing. Every folder file is up to date.</p>
+    {% else %}
+    <table>
+        <thead><tr><th>Video</th><th>What happened</th></tr></thead>
+        <tbody>
+        {% for d in done %}
+        <tr><td>{{ d.title }}</td><td>{% if d.ok %}{{ d.said }}{% else %}<strong>{{ d.said }}</strong>{% endif %}</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+</article>
+{% endif %}
+<article>
+    <h2>Still to do</h2>
+    {% if root.is_none() %}
+    <p role="alert"><strong>There is no file root yet: set it under Settings first.</strong></p>
+    {% else if steps.is_empty() %}
+    <p>Nothing: every video's folder and project is current.</p>
+    {% else %}
+    <p>This is what Upgrade would do. Nothing has changed yet.</p>
+    <table>
+        <thead><tr><th>Video</th><th>Folder</th><th>Project</th><th>Problem</th></tr></thead>
+        <tbody>
+        {% for s in steps %}
+        <tr>
+            <td><a href="/videos/{{ s.video }}">{{ s.title }}</a></td>
+            <td>{% if let Some((from, to)) = s.folder %}<code>{{ from }}</code> to <code>{{ to }}</code>{% endif %}</td>
+            <td>{% if let Some(p) = s.project %}rewrite <code>{{ p }}</code> with relative paths{% endif %}</td>
+            <td>{% if let Some(p) = s.problem %}<strong>{{ p }}</strong>{% endif %}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    <form method="post" action="/admin/settings/upgrade">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit">Upgrade</button>
+        <small>Close Kdenlive projects of these videos first. Rows with a problem are left as they are.</small>
+    </form>
+    {% endif %}
+</article>
+{% endblock %}

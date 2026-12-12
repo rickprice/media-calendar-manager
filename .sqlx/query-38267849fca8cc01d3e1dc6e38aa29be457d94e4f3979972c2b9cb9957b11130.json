@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE location_releases SET file_path = $2 || substr(file_path, length($1) + 1)\n          WHERE starts_with(file_path, $1 || '/')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "38267849fca8cc01d3e1dc6e38aa29be457d94e4f3979972c2b9cb9957b11130"
+}

@@ -23,18 +23,55 @@
     <p>No videos yet. <a href="/videos/new?series_id={{ id }}">Add one</a>.</p>
     {% else %}
     <table>
-        <thead><tr><th>#</th><th>Working title</th><th>Release ({{ time_zone }})</th><th>Stage</th></tr></thead>
+        <thead><tr><th>#</th><th>Working title</th><th>Release ({{ time_zone }})</th><th>Stage</th>{% if can_move %}<th>Slot</th>{% endif %}</tr></thead>
         <tbody>
         {% for e in episodes %}
         <tr>
             <td>{{ e.episode }}</td>
-            <td><a href="/videos/{{ e.pkid }}">{{ e.working_title }}</a></td>
+            <td><a href="/videos/{{ e.pkid }}">{{ e.working_title }}</a>{% if let Some(folder) = e.stale_folder %}<br><small>Folder still named {{ folder }}</small>{% endif %}</td>
             <td>{{ e.release }}</td>
             <td>{{ e.stage }}</td>
+            {% if can_move %}
+            <td>
+                {% if let Some(earlier) = e.earlier %}
+                <form method="post" action="/videos/{{ e.pkid }}/move-to-slot">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <input type="hidden" name="target" value="{{ earlier }}">
+                    <button type="submit" class="secondary outline" title="Trade slots with the episode before">Earlier</button>
+                </form>
+                {% endif %}
+                {% if let Some(later) = e.later %}
+                <form method="post" action="/videos/{{ e.pkid }}/move-to-slot">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <input type="hidden" name="target" value="{{ later }}">
+                    <button type="submit" class="secondary outline" title="Trade slots with the episode after">Later</button>
+                </form>
+                {% endif %}
+                {% if e.out %}<small>Out</small>{% endif %}
+            </td>
+            {% endif %}
         </tr>
         {% endfor %}
         </tbody>
     </table>
+    {% if can_move && episodes.len() > 1 %}
+    <details>
+        <summary>Move an episode to another slot</summary>
+        <form method="post" action="/videos/move-to-slot">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <label for="mv_video">Episode *</label>
+            <select id="mv_video" name="video_id" required>
+                {% for e in episodes %}{% if !e.out %}<option value="{{ e.pkid }}">{% if !e.episode.is_empty() %}#{{ e.episode }} {% endif %}{{ e.working_title }} ({{ e.release }})</option>{% endif %}{% endfor %}
+            </select>
+            <label for="mv_target">Into the slot of *</label>
+            <select id="mv_target" name="target" required>
+                {% for e in episodes %}{% if !e.out %}<option value="{{ e.pkid }}">{{ e.release }}: {% if !e.episode.is_empty() %}#{{ e.episode }} {% endif %}{{ e.working_title }}</option>{% endif %}{% endfor %}
+            </select>
+            <small>The release dates and episode numbers stay with the slots; only which video fills each changes. The episodes in between each step one slot along, and episodes of another format stay put. A folder is renamed to the new number only while nothing is in it yet; a folder already in use keeps its name.</small>
+            <button type="submit">Move it</button>
+        </form>
+    </details>
+    {% endif %}
     {% endif %}
 </article>
 {% endif %}

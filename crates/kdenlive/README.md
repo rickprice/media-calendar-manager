@@ -42,6 +42,10 @@ cargo run -p kdenlive --bin kdenlive-starter -- show.yaml -o show.kdenlive
   with it keeps its full path. In code, set `Spec::saved_in` to the folder the file goes in.
   Kdenlive itself writes full paths for files outside the project's folder when it saves, so
   keep the project beside the media it uses.
+- Every project records the starter-project version that made it
+  (`kdenlive:docproperties.mediacalendartemplate`, `kdenlive::TEMPLATE_VERSION`, now 2).
+  `kdenlive::template_version` reads it back (1 when missing), and `kdenlive::relocate` rewrites
+  an older saved project for a new folder with relative paths, touching only path properties.
 
 ## The YAML
 

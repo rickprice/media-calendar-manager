@@ -291,7 +291,7 @@ fn bin_asset(path: &FsPath, folder: &str) -> Asset {
 
 /// `base.kdenlive`, or `base_v02.kdenlive`, `base_v03.kdenlive` … : the first name not taken in
 /// `folder`, created empty so nothing else can take it. Never opens an existing file.
-fn create_new(folder: &FsPath, base: &str) -> std::io::Result<(String, std::fs::File)> {
+pub(crate) fn create_new(folder: &FsPath, base: &str) -> std::io::Result<(String, std::fs::File)> {
     for n in 1..1000 {
         let name = if n == 1 {
             format!("{base}.kdenlive")

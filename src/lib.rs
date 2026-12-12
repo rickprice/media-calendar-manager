@@ -24,6 +24,7 @@ pub mod shoots;
 pub mod signed;
 pub mod slates;
 pub mod tz;
+pub mod upgrade;
 pub mod uploads;
 pub mod workflows;
 

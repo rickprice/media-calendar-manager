@@ -60,6 +60,7 @@ struct File<'a> {
     storage_folder: Option<String>,
     categories: String,
     kdenlive_version: &'a str,
+    template_version: u32,
     session_id: String,
     project_tractor: String,
 }
@@ -342,6 +343,7 @@ pub(crate) fn write(p: &Project, ids: &mut Ids) -> Result<String, askama::Error>
             .map(|f| format!("{}/{document_id}", f.trim_end_matches('/'))),
         categories: pretty(&categories),
         kdenlive_version: KDENLIVE_VERSION,
+        template_version: crate::TEMPLATE_VERSION,
         session_id: braced(ids.uuid()),
         project_tractor: names.next("tractor"),
     };

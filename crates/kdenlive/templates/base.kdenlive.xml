@@ -237,6 +237,9 @@
   <property name="kdenlive:docproperties.generateproxy">1</property>
   <property name="kdenlive:docproperties.guidesCategories">{{ categories }}</property>
   <property name="kdenlive:docproperties.kdenliveversion">{{ kdenlive_version }}</property>
+{#- Which starter-project version made this file (kdenlive::TEMPLATE_VERSION), so a migration
+    can find old ones. Kdenlive keeps settings it doesn't know when it saves. #}
+  <property name="kdenlive:docproperties.mediacalendartemplate">{{ template_version }}</property>
   <property name="kdenlive:docproperties.previewextension"/>
   <property name="kdenlive:docproperties.previewparameters"/>
   <property name="kdenlive:docproperties.profile">{{ profile.name }}</property>

@@ -2,7 +2,10 @@
 //! the folder their files live in, as a path below the file root. When one is made without a
 //! folder typed in, the database suggests one from the names (`calendar_folder()` and the rest
 //! in migration 0017) and it is saved. It never changes on its own after that: renaming a video
-//! or moving its release leaves its files, and every saved path into them, where they are.
+//! or moving its release leaves its files, and every saved path into them, where they are. The
+//! one exception is an episode moved into another slot on its series page: it takes that
+//! slot's number, and its folder is renamed on the NAS to match
+//! ([`crate::library::wizard::move_to_slot`]).
 
 use sqlx::PgConnection;
 use uuid::Uuid;

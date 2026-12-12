@@ -36,7 +36,8 @@ files for people to add (items 1 to 6 under [App changes](#app-changes)).
    (`E012/advent-hope` to `E014/advent-hope`, making `E014/` if needed) and changes every path
    it saved inside it. Kdenlive projects inside the video folder use relative paths, so they
    still open (see "Kdenlive paths"). A folder saved in the old style (`E012_advent-hope`) is
-   moved to the new style on its first reorder. Renaming a video or moving its release date
+   moved to the new style on its first reorder, or all at once by **Upgrade NAS folders**
+   (see "Versions"). Renaming a video or moving its release date
    doesn't move anything.
 
 ## The tree
@@ -465,7 +466,8 @@ Every calendar, series, video and shoot folder holds a small `media-calendar.tom
 the app writes: the record's id and page, its title, series, episode number, release (on the
 series' clock), format and state. The app rewrites it every hour (and when it makes a starter
 project) whenever one of those changes, so it is right even when a folder's name is not.
-Edit things in the app, not in the file. The app never makes a folder just for this file,
+Its first lines say which `format` the file is and which folder `layout` the folder follows
+(see "Versions"). Edit things in the app, not in the file. The app never makes a folder just for this file,
 and leaves alone a file of that name that it didn't write. The file scanner skips it.
 
 From a shell at the top of the NAS folder, with ripgrep:
@@ -494,7 +496,42 @@ When a saved project's `root` folder is gone (the folder moved), Kdenlive uses t
 file's own folder instead, and so does the app's project sync.
 
 Projects made before this change sit in `project/`, so their own files are full paths once
-Kdenlive has saved them; make a new starter project, or point Kdenlive at the moved files.
+Kdenlive has saved them. **Upgrade NAS folders** (see "Versions") writes each one a copy with
+relative paths in the video's folder and points the video at it.
+
+## Versions
+
+Everything the app writes on the NAS carries a version number, so a later version of the app
+can tell old files from new and bring them up to date:
+
+| What | Where the number is | Versions |
+| --- | --- | --- |
+| Folder layout | `layout =` in each `media-calendar.toml` | 1: episode folders named `E012_title`. 2: a slot folder with the video's folder inside, `E012/title`. |
+| The folder file itself | `format =` in each `media-calendar.toml` | 1: the keys described under "Finding a folder". |
+| Starter projects | `kdenlive:docproperties.mediacalendartemplate` in the `.kdenlive` | 1 (no number): full paths, saved in `project/`. 2: paths relative to the project's own folder, no fixed root. |
+
+Kdenlive keeps settings it doesn't know when it saves, so a project keeps its number after an
+editor works on it. The numbers live in code as `folder_files::LAYOUT`, `folder_files::FORMAT`
+and `kdenlive::TEMPLATE_VERSION`; raise one whenever what it describes changes in a way old
+files need upgrading for, and teach the upgrade below the step.
+
+**Upgrade NAS folders** (Admin > Settings, admins only) brings older folders and files up to
+the current versions. It first lists, video by video, what it would do, and changes nothing.
+Press **Upgrade** and, for each video:
+
+1. a layout 1 folder (`sunday/E012_hope`) moves into its slot folder (`sunday/E012/hope`): it
+   is renamed on the NAS, the slot folder made if needed, and every path the app saved inside
+   it follows, in one audited transaction (a folder not on the NAS yet only has its paths
+   changed);
+2. a project older than version 2 gets a copy, `<series>_<video>.kdenlive`, in the video's
+   folder, with every path made relative to it and the version recorded, and the video points
+   at the copy. The old project stays where it was, unchanged;
+3. every `media-calendar.toml` is rewritten with its new `layout`.
+
+Nothing is deleted or written over: a taken name gets `_v02`, and a video whose new folder is
+already taken (on the NAS or by another video) is left, with the reason listed. Close the
+videos' projects in Kdenlive first. Running it again finds nothing to do. To find what still
+needs it from a shell: `rg -l -g media-calendar.toml 'layout = 1'`.
 
 ## Kdenlive projects stay in step
 
@@ -607,3 +644,6 @@ All six are built; the notes below say how each works and what is still left out
    new shoot or episode folders as new appointments or videos; for now each clip is listed
    on its own, guessed as A-roll, and a new folder's files are listed under the nearest
    folder the app knows.
+7. **Versions and Upgrade NAS folders** (built). Folder files carry `format` and `layout`,
+   starter projects their template version, and Admin > Settings > Upgrade NAS folders moves
+   old folders into slot folders and gives old projects relative copies (see "Versions").

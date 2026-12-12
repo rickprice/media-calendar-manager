@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.pkid, a.name, a.location, v.working_title AS video, v.episode_number,\n                  s.title AS series,\n                  to_char(a.starts_at AT TIME ZONE tz.code, 'YYYY-MM-DD HH24:MI') || ' ' || tz.code\n                      AS \"starts!\",\n                  a.folder_path AS \"folder!\", a.archived_at IS NOT NULL AS \"archived!\"\n             FROM appointments a\n             JOIN videos v ON v.pkid = a.video_id\n             JOIN series s ON s.pkid = v.series_id\n             JOIN time_zones tz ON tz.pkid = s.time_zone_id\n            WHERE a.folder_path IS NOT NULL AND ($1::uuid IS NULL OR a.video_id = $1)",
+  "query": "SELECT a.pkid, a.name, a.location, v.working_title AS video, v.episode_number,\n                  v.folder_path AS video_folder,\n                  s.title AS series,\n                  to_char(a.starts_at AT TIME ZONE tz.code, 'YYYY-MM-DD HH24:MI') || ' ' || tz.code\n                      AS \"starts!\",\n                  a.folder_path AS \"folder!\", a.archived_at IS NOT NULL AS \"archived!\"\n             FROM appointments a\n             JOIN videos v ON v.pkid = a.video_id\n             JOIN series s ON s.pkid = v.series_id\n             JOIN time_zones tz ON tz.pkid = s.time_zone_id\n            WHERE a.folder_path IS NOT NULL AND ($1::uuid IS NULL OR a.video_id = $1)",
   "describe": {
     "columns": [
       {
@@ -60,6 +60,17 @@
       },
       {
         "ordinal": 5,
+        "name": "video_folder",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "folder_path"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
         "name": "series",
         "type_info": "Text",
         "origin": {
@@ -70,13 +81,13 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "starts!",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "folder!",
         "type_info": "Text",
         "origin": {
@@ -87,7 +98,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "archived!",
         "type_info": "Bool",
         "origin": "Expression"
@@ -104,11 +115,12 @@
       true,
       false,
       true,
+      true,
       false,
       null,
       true,
       null
     ]
   },
-  "hash": "686284efcea8aebde6eb1456bcfeee59c21c6e0955f227d7494e30e83ab997a6"
+  "hash": "843290be7adb31e2419dc01c5cc72cdd66f7ceb9d63fd4d22df93cc73a9a019d"
 }

@@ -228,6 +228,10 @@ Keep the previous binary (`cp` it to `media-calendar-manager.prev` before step 3
 refuses to start on a database it can't migrate, and an old binary refuses one with migrations
 it doesn't know, so the binary and the database move together.
 
+After an upgrade, open **Admin > Settings > Upgrade NAS folders**. If it lists anything
+(folders or Kdenlive projects made by an older version), check the list and press Upgrade; it
+never deletes or writes over a file. See "Versions" in [nas-layout.md](nas-layout.md).
+
 ### Upgrading to stage 1 from the first version
 
 Stage 1 changes the `users` table. Accounts made on the old register page are kept: each one's

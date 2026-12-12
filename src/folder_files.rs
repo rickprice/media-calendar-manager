@@ -22,6 +22,40 @@ use crate::{error::AppError, files};
 /// The file's name, the same in every folder.
 pub const NAME: &str = "media-calendar.toml";
 
+/// The version of this file's own shape. Raise it when a key is renamed or changes meaning,
+/// so a reader (or a migration) can tell old files from new.
+pub const FORMAT: u32 = 1;
+
+/// The folder layout the app makes now (docs/nas-layout.md, "Versions"): 1, episode folders
+/// named `E012_title`; 2, a fixed slot folder with the video's folder inside, `E012/title`.
+pub const LAYOUT: u32 = 2;
+
+/// Which layout a video's saved folder follows: 2 inside a slot folder (`…/E012/hope`,
+/// `…/2026-12-24/hope`), 1 named the old way (`…/E012_hope`), None when typed some other way.
+pub fn video_layout(folder: &str) -> Option<u32> {
+    let mut parts = folder.rsplit('/');
+    let name = parts.next()?;
+    if parts.next().is_some_and(is_slot) {
+        return Some(2);
+    }
+    match name.split_once('_') {
+        Some((slot, rest)) if is_slot(slot) && !rest.is_empty() => Some(1),
+        _ => None,
+    }
+}
+
+/// An episode slot folder's name: `E` and digits, or a date `YYYY-MM-DD`.
+pub fn is_slot(name: &str) -> bool {
+    let b = name.as_bytes();
+    let episode = b.len() > 1 && b[0] == b'E' && b[1..].iter().all(u8::is_ascii_digit);
+    let date = b.len() == 10
+        && b.iter().enumerate().all(|(i, c)| match i {
+            4 | 7 => *c == b'-',
+            _ => c.is_ascii_digit(),
+        });
+    episode || date
+}
+
 /// How every file the app writes starts; a file that doesn't is someone else's and is left
 /// alone.
 pub const MARK: &str = "# What this folder holds, written by Media Calendar Manager.";
@@ -31,6 +65,8 @@ pub const MARK: &str = "# What this folder holds, written by Media Calendar Mana
 struct FolderFile<'a> {
     /// In words, for the comments: "video".
     what: &'a str,
+    format: u32,
+    layout: Option<u32>,
     /// The rest are TOML values, quoted already.
     kind: String,
     id: String,
@@ -69,6 +105,7 @@ pub fn quoted(text: &str) -> String {
 /// that are numbers or booleans already.
 fn render(
     what: &str,
+    layout: Option<u32>,
     kind: &str,
     id: Uuid,
     page: &str,
@@ -76,6 +113,8 @@ fn render(
 ) -> String {
     let file = FolderFile {
         what,
+        format: FORMAT,
+        layout,
         kind: quoted(kind),
         id: quoted(&id.to_string()),
         page: quoted(&format!("{page}/{id}")),
@@ -147,6 +186,7 @@ pub async fn notes(conn: &mut PgConnection, video: Option<Uuid>) -> Result<Vec<N
     {
         let text = render(
             "calendar",
+            Some(LAYOUT),
             "calendar",
             r.pkid,
             "/admin/calendars",
@@ -177,6 +217,7 @@ pub async fn notes(conn: &mut PgConnection, video: Option<Uuid>) -> Result<Vec<N
     {
         let text = render(
             "series",
+            Some(LAYOUT),
             "series",
             r.pkid,
             "/series",
@@ -214,6 +255,7 @@ pub async fn notes(conn: &mut PgConnection, video: Option<Uuid>) -> Result<Vec<N
     {
         let text = render(
             "video",
+            video_layout(&r.folder),
             "video",
             r.pkid,
             "/videos",
@@ -242,6 +284,7 @@ pub async fn notes(conn: &mut PgConnection, video: Option<Uuid>) -> Result<Vec<N
 
     for r in sqlx::query!(
         r#"SELECT a.pkid, a.name, a.location, v.working_title AS video, v.episode_number,
+                  v.folder_path AS video_folder,
                   s.title AS series,
                   to_char(a.starts_at AT TIME ZONE tz.code, 'YYYY-MM-DD HH24:MI') || ' ' || tz.code
                       AS "starts!",
@@ -256,8 +299,14 @@ pub async fn notes(conn: &mut PgConnection, video: Option<Uuid>) -> Result<Vec<N
     .fetch_all(&mut *conn)
     .await?
     {
+        // A shoot inside its video's folder follows the video's layout.
+        let layout = match &r.video_folder {
+            Some(v) if r.folder.starts_with(&format!("{v}/")) => video_layout(v),
+            _ => Some(LAYOUT),
+        };
         let text = render(
             "shoot",
+            layout,
             "shoot",
             r.pkid,
             "/appointments",
@@ -367,6 +416,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn layouts_are_told_from_the_folder() {
+        assert_eq!(video_layout("main/sun/E012/hope"), Some(2));
+        assert_eq!(video_layout("main/sun/2026-12-24/christmas-eve"), Some(2));
+        assert_eq!(video_layout("main/sun/E012_hope"), Some(1));
+        assert_eq!(video_layout("main/sun/2026-12-24_christmas-eve"), Some(1));
+        assert_eq!(video_layout("main/sun/special"), None);
+        assert!(!is_slot("Extra") && !is_slot("2026-1-24"));
+    }
+
+    #[test]
     fn quotes_for_toml() {
         assert_eq!(quoted(r#"Say "hi" \ bye"#), r#""Say \"hi\" \\ bye""#);
         assert_eq!(quoted("a\nb\u{7f}"), r#""a\nb\u007F""#);
@@ -378,6 +437,7 @@ mod tests {
         let id = Uuid::nil();
         let text = render(
             "video",
+            Some(2),
             "video",
             id,
             "/videos",
@@ -391,6 +451,8 @@ mod tests {
         assert!(text.starts_with(MARK), "{text}");
         let lines: Vec<&str> = text.lines().filter(|l| !l.starts_with('#')).collect();
         assert!(lines.contains(&"kind = \"video\""), "{text}");
+        assert!(lines.contains(&"format = 1"), "{text}");
+        assert!(lines.contains(&"layout = 2"), "{text}");
         assert!(lines.contains(&"title = \"Advent \\\"hope\\\"\""), "{text}");
         assert!(lines.contains(&"episode = 12"), "{text}");
         assert!(
