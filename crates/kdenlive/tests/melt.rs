@@ -1,5 +1,6 @@
 //! Renders a generated project with `melt` (the engine Kdenlive plays and renders with) and
-//! checks what comes out. Skipped when `ffmpeg` or `melt` isn't installed.
+//! checks what comes out. The project's paths are relative to its own folder, so it still
+//! plays after its folder is moved. Skipped when `ffmpeg` or `melt` isn't installed.
 
 use kdenlive::{generate, FfProbe, Options, Spec};
 use std::path::Path;
@@ -75,10 +76,17 @@ fn melt_renders_the_rundown() {
         eprintln!("skipped: needs ffmpeg, ffprobe and melt");
         return;
     }
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kdenlive-melt");
-    std::fs::create_dir_all(&dir).unwrap();
+    // An episode folder and a shoot folder beside it, as on the NAS. The project is written
+    // relative to the episode folder, then the whole show is moved before melt plays it.
+    let base = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kdenlive-melt");
+    let _ = std::fs::remove_dir_all(&base);
+    let show = base.join("show");
+    let shoot = show.join("shoots/2026-12-05_studio");
+    let media = show.join("E01/media");
+    std::fs::create_dir_all(&shoot).unwrap();
+    std::fs::create_dir_all(&media).unwrap();
     ffmpeg(
-        &dir,
+        &shoot,
         &[
             "-f",
             "lavfi",
@@ -99,7 +107,7 @@ fn melt_renders_the_rundown() {
         ],
     );
     ffmpeg(
-        &dir,
+        &media,
         &[
             "-f",
             "lavfi",
@@ -114,17 +122,19 @@ fn melt_renders_the_rundown() {
 title: Melt check
 profile: atsc_720p_25
 media_root: {}
+project_folder: {}
+saved_in: {}
 segments:
   - title: Intro
     kind: intro
     planned: 2
     clips:
-      - {{ asset: theme.wav, track: A3, length: 2 }}
+      - {{ asset: E01/media/theme.wav, track: A3, length: 2 }}
   - title: Song
     kind: song
     clips:
-      - {{ asset: cam.mp4, track: V1 }}
-      - {{ asset: cam.mp4, track: A1 }}
+      - {{ asset: shoots/2026-12-05_studio/cam.mp4, track: V1 }}
+      - {{ asset: shoots/2026-12-05_studio/cam.mp4, track: A1 }}
   - title: Interview
     kind: interview
     planned: 2
@@ -132,18 +142,30 @@ segments:
     kind: song
     planned: 1
     clips:
-      - {{ asset: cam.mp4, track: V1, length: 1 }}
+      - {{ asset: shoots/2026-12-05_studio/cam.mp4, track: V1, length: 1 }}
     placeholders:
       - {{ name: Logo, track: V2, at: 0.5 }}
 "#,
-        dir.display()
+        show.display(),
+        show.join("E01/project/cache").display(),
+        show.join("E01").display(),
     );
     let spec = Spec::from_yaml(&yaml).unwrap();
     let project = generate(&spec, &FfProbe, &Options::default()).unwrap();
     assert!(project.warnings.is_empty(), "{:?}", project.warnings);
-    let kdenlive = dir.join("show.kdenlive");
-    std::fs::write(&kdenlive, project.xml).unwrap();
+    assert!(
+        !project.xml.contains(&*show.to_string_lossy()),
+        "every path should be relative"
+    );
+    assert!(project
+        .xml
+        .contains(">../shoots/2026-12-05_studio/cam.mp4<"));
+    std::fs::write(show.join("E01/show.kdenlive"), project.xml).unwrap();
 
+    let moved = base.join("moved");
+    std::fs::rename(&show, &moved).unwrap();
+    let kdenlive = moved.join("E01/show.kdenlive");
+    let dir = base;
     let rendered = dir.join("out.mp4");
     let _ = std::fs::remove_file(&rendered);
     // melt may warn that qtblend needs X; the checks below don't need compositing.
@@ -195,5 +217,66 @@ segments:
     assert!(
         r < 100 && g > 120 && b > 180,
         "logo placeholder should be blue, got {r},{g},{b}"
+    );
+}
+
+/// An old project (full paths, a root, saved in `project/`) is moved with its folder and
+/// rewritten with `relocate`: melt still plays every clip from the new place.
+#[test]
+fn melt_plays_an_old_project_after_relocate() {
+    if !have("ffmpeg") || !have("ffprobe") || !have("melt") {
+        eprintln!("skipped: needs ffmpeg, ffprobe and melt");
+        return;
+    }
+    let base = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kdenlive-relocate");
+    let _ = std::fs::remove_dir_all(&base);
+    let old = base.join("show/E01_hope");
+    std::fs::create_dir_all(old.join("media")).unwrap();
+    std::fs::create_dir_all(old.join("project")).unwrap();
+    ffmpeg(
+        &old.join("media"),
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "color=white:size=1280x720:rate=25:duration=2",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "cam.mp4",
+        ],
+    );
+    // The old way: full paths, root = the project folder.
+    let yaml = format!(
+        "title: Old\nprofile: atsc_720p_25\nmedia_root: {}\nproject_folder: {}\nsegments:\n  - title: A\n    clips:\n      - {{ asset: media/cam.mp4, track: V1 }}\n",
+        old.display(),
+        old.join("project/cache").display()
+    );
+    let spec = Spec::from_yaml(&yaml).unwrap();
+    let project = generate(&spec, &FfProbe, &Options::default()).unwrap();
+    assert!(project.xml.contains(&*old.to_string_lossy()));
+    let old_file = old.join("project/show_E01.kdenlive");
+    std::fs::write(&old_file, &project.xml).unwrap();
+
+    let new = base.join("show/E01/hope");
+    let rewritten =
+        kdenlive::relocate(&project.xml, &old_file, &new, &[(old.clone(), new.clone())]).unwrap();
+    std::fs::create_dir_all(new.parent().unwrap()).unwrap();
+    std::fs::rename(&old, &new).unwrap();
+    let new_file = new.join("show_hope.kdenlive");
+    std::fs::write(&new_file, &rewritten).unwrap();
+    assert!(rewritten.contains(">media/cam.mp4<"), "{rewritten}");
+
+    let rendered = base.join("out.mp4");
+    run(Command::new("melt")
+        .arg(&new_file)
+        .arg("-quiet")
+        .arg("-consumer")
+        .arg(format!("avformat:{}", rendered.display()))
+        .args(["vcodec=libx264", "preset=ultrafast", "an=1"]));
+    assert!(
+        colour_at(&rendered, 1.0).iter().all(|c| *c > 200),
+        "the clip plays"
     );
 }

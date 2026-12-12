@@ -27,6 +27,13 @@ pub struct Spec {
     /// uses the output file's folder when this is left out.
     #[serde(default)]
     pub project_folder: Option<PathBuf>,
+    /// The folder the `.kdenlive` file will be saved in. When given, files and the project
+    /// folder are written relative to it and the project names no fixed root, so it opens
+    /// from wherever that folder ends up (Kdenlive and melt both take paths from the
+    /// project file's own folder then). A file with no folder in common with it besides `/`
+    /// keeps its full path. The command-line tool uses the output file's folder.
+    #[serde(default)]
+    pub saved_in: Option<PathBuf>,
     #[serde(default)]
     pub tracks: Tracks,
     /// The rundown, in order. Each segment starts where the one before it ends.

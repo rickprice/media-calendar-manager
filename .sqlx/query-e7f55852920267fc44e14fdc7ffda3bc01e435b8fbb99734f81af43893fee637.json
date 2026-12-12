@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE videos SET folder_path = 'main/sunday/E001/advent-hope' WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e7f55852920267fc44e14fdc7ffda3bc01e435b8fbb99734f81af43893fee637"
+}

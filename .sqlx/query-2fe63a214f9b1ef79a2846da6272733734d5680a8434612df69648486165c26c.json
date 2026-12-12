@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE videos SET folder_path = 'main/sun/E012_hope',\n                project_path = 'main/sun/E012_hope/project/sun_E012.kdenlive' WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2fe63a214f9b1ef79a2846da6272733734d5680a8434612df69648486165c26c"
+}

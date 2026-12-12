@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.pkid, c.name, c.folder_path AS \"folder!\", c.archived_at IS NOT NULL AS \"archived!\"\n             FROM calendars c\n            WHERE c.folder_path IS NOT NULL\n              AND ($1::uuid IS NULL OR c.pkid = (SELECT calendar_id FROM videos WHERE pkid = $1))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "calendars",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "calendars",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "folder!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "calendars",
+            "name": "folder_path"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "archived!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "41a7ca1bcce19a3f6a8c7d9a1c7a437315937fc1c95f449054fc9cbed34a09af"
+}

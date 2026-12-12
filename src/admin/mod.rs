@@ -37,6 +37,7 @@ pub fn router() -> Router<AppState> {
         .merge(crud::resource_routes::<auditor_calendars::AuditorCalendars>())
         .merge(crud::resource_routes::<file_folders::FileFolders>())
         .merge(settings::routes())
+        .merge(crate::upgrade::routes())
         .merge(crud::list_routes::<activity::Activity>())
         .merge(crud::preview_routes())
 }

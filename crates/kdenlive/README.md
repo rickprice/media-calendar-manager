@@ -36,6 +36,16 @@ cargo run -p kdenlive --bin kdenlive-starter -- show.yaml -o show.kdenlive
   then come from the YAML, and the kind of file is guessed from its extension.
 - Relative `media_root` and `project_folder` are relative to the YAML file. The project
   folder (where Kdenlive keeps its cache) defaults to the output file's folder.
+- Every path in the project is written relative to the output file's folder, with no fixed
+  `root`, so the project still opens after its folder is moved or renamed (Kdenlive and melt
+  take relative paths from the project file's folder). A file with nothing but `/` in common
+  with it keeps its full path. In code, set `Spec::saved_in` to the folder the file goes in.
+  Kdenlive itself writes full paths for files outside the project's folder when it saves, so
+  keep the project beside the media it uses.
+- Every project records the starter-project version that made it
+  (`kdenlive:docproperties.mediacalendartemplate`, `kdenlive::TEMPLATE_VERSION`, now 2).
+  `kdenlive::template_version` reads it back (1 when missing), and `kdenlive::relocate` rewrites
+  an older saved project for a new folder with relative paths, touching only path properties.
 
 ## The YAML
 

@@ -867,7 +867,7 @@ async fn open_copy(
 }
 
 /// Where a content clearance's signed copy goes: the calendar's `paperwork/clearances`, named
-/// for the video and the need, such as `E012_advent-hope_chapter-1`. None for a location need
+/// for the video's own folder and the need, such as `advent-hope_chapter-1`. None for a location need
 /// (its release is the location's) or a calendar with no folder.
 struct Placement {
     folder: String,

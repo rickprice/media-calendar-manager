@@ -14,12 +14,14 @@
 mod build;
 pub mod probe;
 mod read;
+mod relocate;
 pub mod spec;
 mod time;
 mod write;
 
 pub use probe::{FfProbe, GuessProbe, MediaInfo, MediaKind, Probe};
 pub use read::{used_files, ReadError};
+pub use relocate::{relocate, template_version, VERSION_PROPERTY};
 pub use spec::{Asset, Clip, Output, Placeholder, Segment, Spec, TrackRef, Tracks};
 pub use time::{Fps, Length, Profile};
 
@@ -27,6 +29,13 @@ use std::path::PathBuf;
 
 /// The Kdenlive release whose project format this crate writes.
 pub const KDENLIVE_VERSION: &str = "26.04.3";
+
+/// The version of the starter-project layout this crate writes, recorded in every project it
+/// makes ([`VERSION_PROPERTY`]) so old ones can be found and upgraded ([`relocate`]). 1: full
+/// paths, project in `project/` (no number recorded). 2: paths relative to the project's own
+/// folder, no fixed root. Raise it whenever what a starter project holds changes in a way a
+/// migration has to know about.
+pub const TEMPLATE_VERSION: u32 = 2;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

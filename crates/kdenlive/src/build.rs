@@ -107,6 +107,8 @@ pub(crate) struct Project {
     pub profile: Profile,
     pub output: Output,
     pub title: String,
+    /// The `root` the paths are taken from; empty when they are relative to the project
+    /// file's own folder ([`Spec::saved_in`]).
     pub root: String,
     /// Kdenlive's project folder (Project Settings > Project folder), for its cache and
     /// proxies.
@@ -194,15 +196,16 @@ impl Builder<'_> {
         };
         let folder = self.folder(folder);
         let id = self.id();
+        let resource = match &self.spec.saved_in {
+            Some(saved_in) => written_path(&path, saved_in),
+            None => path.to_string_lossy().into_owned(),
+        };
         self.clips.push(BinClip {
             id,
             control: ids.uuid(),
             name: None,
             folder: Some(folder),
-            source: Source::File {
-                resource: path.to_string_lossy().into_owned(),
-                kind,
-            },
+            source: Source::File { resource, kind },
             length,
             probe_error,
         });
@@ -455,22 +458,27 @@ pub(crate) fn build(spec: &Spec, probe: &dyn Probe, ids: &mut Ids) -> Result<Pro
         }
     }
 
-    let root = spec
-        .project_folder
-        .clone()
-        .or_else(|| spec.media_root.clone())
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    // Paths relative to the project file need no root: Kdenlive and melt take them from the
+    // file's own folder.
+    let root = match spec.saved_in {
+        Some(_) => String::new(),
+        None => spec
+            .project_folder
+            .clone()
+            .or_else(|| spec.media_root.clone())
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+    };
 
     Ok(Project {
         profile,
         output: spec.output,
         title: spec.title.clone(),
         root,
-        project_folder: spec
-            .project_folder
-            .as_ref()
-            .map(|p| p.to_string_lossy().into_owned()),
+        project_folder: spec.project_folder.as_ref().map(|p| match &spec.saved_in {
+            Some(saved_in) => written_path(p, saved_in),
+            None => p.to_string_lossy().into_owned(),
+        }),
         folders: b.folders,
         sequence_folder,
         sequence_id,
@@ -483,4 +491,78 @@ pub(crate) fn build(spec: &Spec, probe: &dyn Probe, ids: &mut Ids) -> Result<Pro
         total: cursor,
         warnings: b.warnings,
     })
+}
+
+/// `path` as the project file in `saved_in` should name it: relative to that folder
+/// (`../media/a.mov`), or the full path when the two have nothing in common but `/` or either
+/// isn't a plain absolute path.
+pub(crate) fn written_path(path: &Path, saved_in: &Path) -> String {
+    relative_to(path, saved_in)
+        .unwrap_or_else(|| path.to_path_buf())
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn relative_to(path: &Path, base: &Path) -> Option<PathBuf> {
+    use std::path::Component;
+    let plain = |p: &Path| -> Option<Vec<std::ffi::OsString>> {
+        if !p.is_absolute() {
+            return None;
+        }
+        let mut parts = Vec::new();
+        for c in p.components() {
+            match c {
+                Component::Normal(n) => parts.push(n.to_os_string()),
+                Component::RootDir | Component::CurDir => {}
+                Component::Prefix(_) | Component::ParentDir => return None,
+            }
+        }
+        Some(parts)
+    };
+    let (path, base) = (plain(path)?, plain(base)?);
+    let common = path.iter().zip(&base).take_while(|(a, b)| a == b).count();
+    if common == 0 {
+        return None;
+    }
+    let mut out = PathBuf::new();
+    for _ in common..base.len() {
+        out.push("..");
+    }
+    for part in &path[common..] {
+        out.push(part);
+    }
+    if out.as_os_str().is_empty() {
+        out.push(".");
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::written_path;
+    use std::path::Path;
+
+    #[test]
+    fn paths_are_written_from_the_project_file_folder() {
+        let at = Path::new("/nas/mcm/main/sunday/E012_advent");
+        let w = |p: &str| written_path(Path::new(p), at);
+        assert_eq!(
+            w("/nas/mcm/main/sunday/E012_advent/media/a.mov"),
+            "media/a.mov"
+        );
+        assert_eq!(
+            w("/nas/mcm/main/sunday/E012_advent/project/cache"),
+            "project/cache"
+        );
+        assert_eq!(
+            w("/nas/mcm/main/shoots/2026/2026-12-05_x/A-cam/A001/C0001.MP4"),
+            "../../shoots/2026/2026-12-05_x/A-cam/A001/C0001.MP4"
+        );
+        assert_eq!(w("/nas/mcm/main/sunday/E012_advent"), ".");
+        // Nothing in common but `/`: the full path.
+        assert_eq!(w("/home/ed/Downloads/x.mov"), "/home/ed/Downloads/x.mov");
+        // Not plain absolute paths: as given.
+        assert_eq!(w("clips/a.mov"), "clips/a.mov");
+        assert_eq!(w("/nas/mcm/../x.mov"), "/nas/mcm/../x.mov");
+    }
 }

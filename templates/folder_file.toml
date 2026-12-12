@@ -1,0 +1,28 @@
+{#-
+  The media-calendar.toml the app keeps in each calendar, series, episode and shoot folder on
+  the NAS (src/folder_files.rs), so a folder says what it holds even after its name goes out
+  of date. Values arrive already quoted for TOML; edit the words around them freely.
+-#}
+# What this folder holds, written by Media Calendar Manager.
+# The app rewrites this file every hour when the {{ what }} changes, so edits here are lost:
+# change things in the app. Folder names never change on their own, so after a video moves
+# to another slot, trust this file over the folder's name.
+#
+# Find a folder from a shell (ripgrep), from the top of the NAS folder:
+#   rg -i -g media-calendar.toml "advent hope"
+#   rg -l -g media-calendar.toml 'state = "Editing"'
+
+# format: the version of this file's own shape. layout: the folder layout this folder
+# follows (1: episode folders named E012_title; 2: slot folders, E012/title). The app's
+# "Upgrade NAS folders" (Admin > Settings) brings old ones up to date.
+format = {{ format }}
+{%- if let Some(layout) = layout %}
+layout = {{ layout }}
+{%- endif %}
+kind = {{ kind }}
+id = {{ id }}
+# The {{ what }}'s page, after the app's address:
+page = {{ page }}
+{%- for (key, value) in entries %}
+{{ key }} = {{ value }}
+{%- endfor %}

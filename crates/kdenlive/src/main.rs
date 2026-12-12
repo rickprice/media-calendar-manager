@@ -60,8 +60,10 @@ fn run() -> Result<(), String> {
     let project_dir = absolute(output.parent().unwrap_or(Path::new("")));
     spec.project_folder = Some(match spec.project_folder.take() {
         Some(folder) => yaml_dir.join(folder),
-        None => project_dir,
+        None => project_dir.clone(),
     });
+    // Paths in the project are written relative to where it is saved.
+    spec.saved_in = Some(project_dir);
 
     let probe: &dyn Probe = if probe_files { &FfProbe } else { &GuessProbe };
     let project = generate(&spec, probe, &Options::default()).map_err(|e| e.to_string())?;

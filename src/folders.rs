@@ -15,6 +15,60 @@ use crate::{
     files,
 };
 
+/// The folders every video gets inside its own folder, all made together the first time the
+/// video needs a folder on the NAS (docs/nas-layout.md, "Folders are made when they are
+/// needed").
+pub const EPISODE_FOLDERS: [&str; 12] = [
+    "shoots",
+    "project",
+    "project/cache",
+    "media/footage",
+    "media/graphics",
+    "media/photos",
+    "media/audio",
+    "captions",
+    "thumbnails",
+    "exports",
+    "exports/review",
+    "exports/master",
+];
+
+/// When `folder` (below the file root) is a video's folder or inside one, makes that video's
+/// folder on the NAS with every one of [`EPISODE_FOLDERS`] that is missing, and its
+/// `media-calendar.toml`, before something is put there. Folders are made lazily: saving a
+/// video makes nothing on the NAS, the first upload, filed card or starter project does. A
+/// folder that can't be made is left for the caller's own write to report. Returns the video.
+pub async fn prepare(
+    conn: &mut PgConnection,
+    root: &str,
+    folder: &str,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    let Some(video) = sqlx::query!(
+        r#"SELECT pkid, folder_path AS "folder!" FROM videos
+            WHERE folder_path IS NOT NULL
+              AND ($1 = folder_path OR starts_with($1, folder_path || '/'))
+            ORDER BY length(folder_path) DESC LIMIT 1"#,
+        folder
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    else {
+        return Ok(None);
+    };
+    for sub in EPISODE_FOLDERS {
+        if crate::uploads::make_folder(root, &format!("{}/{sub}", video.folder))
+            .await
+            .is_none()
+        {
+            tracing::warn!("couldn't make {}/{sub} in the file root", video.folder);
+        }
+    }
+    if let Err(err) = crate::folder_files::refresh_with(conn, root, Some(video.pkid)).await {
+        tracing::warn!("folder files for {}: {err:?}", video.folder);
+    }
+    Ok(Some(video.pkid))
+}
+
 /// The form field each of them carries.
 pub const FIELD: Field = Field {
     name: "folder_path",

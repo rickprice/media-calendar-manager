@@ -1,12 +1,19 @@
 //! "Make starter project" on a video: writes a Kdenlive project into the video's folder on the
 //! NAS, built from its rundown and the assets each segment uses (the `kdenlive` crate), and
-//! saves its path on the video. It also makes the episode's usual folders
-//! (docs/nas-layout.md). It never deletes, moves or overwrites a file: when the project is
+//! saves its path on the video. It also makes the video's usual folders when they aren't there
+//! yet (docs/nas-layout.md). It never deletes, moves or overwrites a file: when the project is
 //! already there, the new one gets the next free `_v02`, `_v03` name.
 //!
-//! Clip paths are full paths under the server's file root. The share is mounted at that same
-//! path on every editing computer, so the project opens anywhere as it is. Files are measured
-//! with `ffprobe` when it is installed.
+//! The project sits in the video's own folder (`<series>/E012/<video>`), beside `media/` and
+//! `shoots/`, and is named `<series>_<video>.kdenlive`, with no episode number, since a reorder
+//! moves the folder to another slot. It names every file relative to that folder
+//! (`media/footage/a.mov`, `../../../library/…`), with no fixed
+//! root. Kdenlive keeps a path relative when it saves only if the file is inside the
+//! project's folder, so the video's own files stay relative and the video's folder can be
+//! moved or renamed with the project still opening. Files elsewhere (the calendar's library
+//! and shared shoots) become full paths on Kdenlive's first save, which works because the
+//! share is mounted at the same path on every computer. Kdenlive's cache and proxies go in
+//! `project/cache`. Files are measured with `ffprobe` when it is installed.
 
 use std::{
     io::Write,
@@ -40,21 +47,7 @@ use crate::{
     files, AppState,
 };
 
-/// The folders every episode gets, inside its own folder.
-pub const EPISODE_FOLDERS: [&str; 12] = [
-    "shoots",
-    "project",
-    "project/cache",
-    "media/footage",
-    "media/graphics",
-    "media/photos",
-    "media/audio",
-    "captions",
-    "thumbnails",
-    "exports",
-    "exports/review",
-    "exports/master",
-];
+pub use crate::folders::EPISODE_FOLDERS;
 
 /// A placeholder's length for a segment with no planned length and nothing placed in it.
 const DEFAULT_SECONDS: f64 = 60.0;
@@ -281,6 +274,7 @@ pub fn spec(
         profile: None,
         media_root: None,
         project_folder: Some(PathBuf::from(project_folder)),
+        saved_in: None,
         tracks: Default::default(),
         segments: out,
         assets: bin,
@@ -297,7 +291,7 @@ fn bin_asset(path: &FsPath, folder: &str) -> Asset {
 
 /// `base.kdenlive`, or `base_v02.kdenlive`, `base_v03.kdenlive` … : the first name not taken in
 /// `folder`, created empty so nothing else can take it. Never opens an existing file.
-fn create_new(folder: &FsPath, base: &str) -> std::io::Result<(String, std::fs::File)> {
+pub(crate) fn create_new(folder: &FsPath, base: &str) -> std::io::Result<(String, std::fs::File)> {
     for n in 1..1000 {
         let name = if n == 1 {
             format!("{base}.kdenlive")
@@ -317,24 +311,22 @@ fn create_new(folder: &FsPath, base: &str) -> std::io::Result<(String, std::fs::
     Err(std::io::Error::other("no free project name"))
 }
 
-/// The project's file name: the series' folder name and the episode's code,
-/// `sunday-service_E012` (or `sunday-service_2026-12-24`), from a video folder inside its slot
-/// folder (`sunday-service/E012/advent-hope`) or one saved before slot folders
-/// (`sunday-service/E012_advent-hope`).
-pub fn project_base(video_folder: &str) -> String {
-    let parts: Vec<&str> = video_folder.rsplit('/').collect();
-    let is_slot = |part: &str| {
-        (part.len() > 1 && part.starts_with('E') && part[1..].chars().all(|c| c.is_ascii_digit()))
-            || (part.len() == 10 && part.chars().filter(|c| *c == '-').count() == 2)
+/// The project's file name: the series' folder name and the video's own folder name,
+/// `sunday-service_advent-hope`. No episode number: a reorder moves the video's folder to
+/// another slot (`E012/advent-hope` to `E013/advent-hope`), and the project's name stays
+/// right. Without a series folder, the folder above the video's slot stands in.
+pub fn project_base(series_folder: Option<&str>, video_folder: &str) -> String {
+    let last = |p: &str| p.rsplit('/').next().unwrap_or("video").to_string();
+    let video = last(video_folder);
+    let series = match series_folder {
+        Some(s) => last(s),
+        None => video_folder
+            .rsplit('/')
+            .nth(2)
+            .unwrap_or("video")
+            .to_string(),
     };
-    match parts.as_slice() {
-        [_, slot, series, ..] if is_slot(slot) => format!("{series}_{slot}"),
-        [episode, series, ..] => {
-            let code = episode.split('_').next().unwrap_or(episode);
-            format!("{series}_{code}")
-        }
-        _ => "video_video".to_string(),
-    }
+    format!("{series}_{video}")
 }
 
 #[derive(Debug, Deserialize)]
@@ -381,7 +373,7 @@ pub async fn make(
     };
     let video = sqlx::query!(
         r#"SELECT v.folder_path, v.working_title, v.episode_number, s.title AS series,
-                  f.code AS format
+                  s.folder_path AS series_folder, f.code AS format
              FROM videos v JOIN series s ON s.pkid = v.series_id
              JOIN video_formats f ON f.pkid = v.format_id
             WHERE v.pkid = $1 AND v.archived_at IS NULL FOR UPDATE OF v"#,
@@ -474,10 +466,10 @@ pub async fn make(
     let project_folder = full(&format!("{folder}/project/cache"));
     // A Short gets the vertical template; everything else the long-form one.
     let output = Output::for_format(&video.format);
-    let base = project_base(&folder);
+    let base = project_base(video.series_folder.as_deref(), &folder);
     // Measuring files and writing to the share block, so off the async threads.
     let written = tokio::task::spawn_blocking(move || -> Result<String, String> {
-        let spec = spec(
+        let mut spec = spec(
             &title,
             output,
             &segments,
@@ -485,6 +477,8 @@ pub async fn make(
             &FfProbe,
             &project_folder,
         );
+        // Paths relative to the video's folder, where the project is saved.
+        spec.saved_in = Some(episode_dir.clone());
         let project = kdenlive::generate(&spec, &FfProbe, &Options::default())
             .map_err(|e| format!("The project couldn't be laid out: {e}"))?;
         for sub in EPISODE_FOLDERS {
@@ -495,9 +489,8 @@ pub async fn make(
                 )
             })?;
         }
-        let project_dir = episode_dir.join("project");
-        let (name, mut file) = create_new(&project_dir, &base)
-            .map_err(|e| format!("Couldn't write in {}: {e}", project_dir.display()))?;
+        let (name, mut file) = create_new(&episode_dir, &base)
+            .map_err(|e| format!("Couldn't write in {}: {e}", episode_dir.display()))?;
         file.write_all(project.xml.as_bytes())
             .and_then(|()| file.sync_all())
             .map_err(|e| format!("Couldn't write {name}: {e}"))?;
@@ -512,7 +505,7 @@ pub async fn make(
             return refuse(&message).await;
         }
     };
-    let path = format!("{folder}/project/{name}");
+    let path = format!("{folder}/{name}");
     sqlx::query!(
         "UPDATE videos SET project_path = $2 WHERE pkid = $1",
         id,
@@ -521,6 +514,11 @@ pub async fn make(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    // The video's folders exist now: say in them what they hold. A failure only waits for
+    // the hourly pass.
+    if let Err(err) = crate::folder_files::refresh(&state.pool, Some(id)).await {
+        tracing::warn!("folder files after starter project: {err:?}");
+    }
     Ok(Redirect::to(&format!("{}/{id}?notice=starter_made", Videos::PATH)).into_response())
 }
 
@@ -549,20 +547,15 @@ mod tests {
     #[test]
     fn project_names_come_from_the_folders() {
         assert_eq!(
-            project_base("main-brand/sunday-service/E012_advent-hope"),
-            "sunday-service_E012"
+            project_base(
+                Some("main-brand/sunday-service"),
+                "main-brand/sunday-service/E012/advent-hope"
+            ),
+            "sunday-service_advent-hope"
         );
         assert_eq!(
-            project_base("main-brand/sunday-service/2026-12-24_christmas-eve"),
-            "sunday-service_2026-12-24"
-        );
-        assert_eq!(
-            project_base("main-brand/sunday-service/E012/advent-hope"),
-            "sunday-service_E012"
-        );
-        assert_eq!(
-            project_base("main-brand/sunday-service/2026-12-24/christmas-eve"),
-            "sunday-service_2026-12-24"
+            project_base(None, "main-brand/sunday-service/2026-12-24/christmas-eve"),
+            "sunday-service_christmas-eve"
         );
     }
 

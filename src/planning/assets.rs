@@ -102,6 +102,8 @@ async fn upload_file(
         Err(message) => return refuse(message).await,
     };
     let name = received.name.clone();
+    // A video's folder is made whole the first time a file goes in it.
+    crate::folders::prepare(&mut *state.pool.acquire().await?, &root.path, &folder).await?;
     let path = match received.place(&root.path, &folder, &name).await? {
         Ok(path) => path,
         Err(message) => return refuse(message).await,

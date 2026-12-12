@@ -134,8 +134,9 @@ fn storable(path: &str) -> bool {
 
 /// Every file below `root/<start>`, by its path below `root`. Hidden files and folders, links,
 /// `paperwork/` (names of people in releases) and folders whose rule has no kind (`project/`,
-/// `exports/`…) are skipped, along with everything inside them. Blocking: run it off the async
-/// threads.
+/// `exports/`…) are skipped, along with everything inside them. So are Kdenlive projects
+/// (`.kdenlive`, which sit in video folders) and the app's own `media-calendar.toml`
+/// folder files. Blocking: run it off the async threads.
 pub fn walk(root: &FsPath, start: &str, rules: &[Rule]) -> Vec<Seen> {
     let mut seen = Vec::new();
     let mut folders = vec![start.to_string()];
@@ -153,6 +154,11 @@ pub fn walk(root: &FsPath, start: &str, rules: &[Rule]) -> Vec<Seen> {
             let Ok(kind) = entry.file_type() else {
                 continue;
             };
+            if kind.is_file()
+                && (name == crate::folder_files::NAME || name.to_lowercase().ends_with(".kdenlive"))
+            {
+                continue;
+            }
             let path = format!("{folder}/{name}");
             if kind.is_dir() {
                 let dirs: Vec<&str> = path.split('/').collect();
@@ -286,8 +292,9 @@ pub async fn scan(pool: &PgPool, meta: &RequestMeta) -> Result<Option<Scanned>, 
     Ok(Some(done))
 }
 
-/// Syncs every video's Kdenlive project (`project_sync`) and then scans, every hour while
-/// the server runs, the first a minute after it starts. A failed scan
+/// Syncs every video's Kdenlive project (`project_sync`), scans, and then brings every
+/// folder's `media-calendar.toml` up to date (`folder_files`), every hour while the server
+/// runs, the first a minute after it starts. A failed scan
 /// is logged and the next one tries again.
 pub fn scan_every_hour(pool: PgPool) {
     tokio::spawn(async move {
@@ -306,6 +313,15 @@ pub fn scan_every_hour(pool: PgPool) {
                 }
                 Ok(None) => {}
                 Err(err) => tracing::warn!("file scan failed: {err:?}"),
+            }
+            // Last, so folders the scan or an upload made are described too.
+            match crate::folder_files::refresh(&pool, None).await {
+                Ok(done) => tracing::info!(
+                    written = done.written,
+                    skipped = done.skipped,
+                    "folder files"
+                ),
+                Err(err) => tracing::warn!("folder files failed: {err:?}"),
             }
         }
     });
@@ -1411,7 +1427,7 @@ mod tests {
     }
 
     #[test]
-    fn walking_skips_hidden_linked_private_and_kindless_folders() {
+    fn walking_skips_hidden_linked_private_and_kindless_folders_projects_and_folder_files() {
         let root = std::env::temp_dir().join(format!("mcm-walk-{}", Uuid::new_v4()));
         for dir in [
             "main/library/music",
@@ -1425,6 +1441,8 @@ mod tests {
         for file in [
             "main/library/music/theme.wav",
             "main/E1/project/cut.kdenlive",
+            "main/E1/show_E001.kdenlive",
+            "main/E1/media-calendar.toml",
             "main/paperwork/release.pdf",
             "main/.trash/old.wav",
             "main/inbox/.DS_Store",

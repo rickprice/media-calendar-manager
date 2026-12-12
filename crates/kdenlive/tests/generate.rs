@@ -452,6 +452,46 @@ fn sets_the_project_folder() {
     );
 }
 
+/// Saved in a known folder, the project names its files and its project folder from there and
+/// has no root, so it opens wherever that folder is moved to.
+#[test]
+fn paths_are_relative_to_where_it_is_saved() {
+    let yaml = r#"
+title: A
+media_root: /nas/main
+project_folder: /nas/main/sun/E01/project/cache
+saved_in: /nas/main/sun/E01
+segments:
+  - title: S
+    clips:
+      - { asset: sun/E01/media/a.mov, track: V1 }
+      - { asset: shoots/x/cam.mov, track: V2 }
+assets:
+  - path: /home/ed/b.mov
+"#;
+    let xml = make(yaml).unwrap();
+    let doc = roxmltree::Document::parse(&xml).unwrap();
+    assert_eq!(doc.root_element().attribute("root"), None);
+    let resources: Vec<&str> = doc
+        .descendants()
+        .filter(|n| n.has_tag_name("chain") || n.has_tag_name("producer"))
+        .filter_map(|n| prop(n, "resource"))
+        .collect();
+    assert!(resources.contains(&"media/a.mov"), "{resources:?}");
+    assert!(
+        resources.contains(&"../../shoots/x/cam.mov"),
+        "{resources:?}"
+    );
+    // Nothing in common with the project's folder but `/`: kept whole.
+    assert!(resources.contains(&"/home/ed/b.mov"), "{resources:?}");
+    let bin = by_id(&doc, "main_bin");
+    let id = prop(bin, "kdenlive:docproperties.documentid").unwrap();
+    assert_eq!(
+        prop(bin, "kdenlive:docproperties.storagefolder"),
+        Some(format!("project/cache/{id}").as_str())
+    );
+}
+
 #[test]
 fn same_input_same_file() {
     assert_eq!(make(SHOW).unwrap(), make(SHOW).unwrap());
