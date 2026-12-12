@@ -4,8 +4,9 @@
 //! (`<entry producer="…">`). The project bin (`main_bin`) also lists every file, used or not,
 //! so it doesn't count: a file only in the bin isn't used yet. Generated clips (colours,
 //! titles) have no file. A proxied clip names its own file in `kdenlive:originalurl`, and a
-//! speed change in `warp_resource`. Relative paths are relative to the project's `root`
-//! (or the project's folder when it has none).
+//! speed change in `warp_resource`. Relative paths are relative to the project's `root`, or,
+//! as Kdenlive does, to the project file's own folder when it has no root or the root folder
+//! isn't there any more (the project was moved).
 
 use std::{
     collections::{BTreeSet, HashSet},
@@ -39,7 +40,10 @@ pub fn used_files(xml: &str, project_file: &Path) -> Result<Vec<PathBuf>, ReadEr
     if !mlt.has_tag_name("mlt") {
         return Err(ReadError::NotMlt);
     }
-    let base = match mlt.attribute("root").filter(|r| !r.is_empty()) {
+    let base = match mlt
+        .attribute("root")
+        .filter(|r| !r.is_empty() && Path::new(r).is_dir())
+    {
         Some(root) => PathBuf::from(root),
         None => project_file
             .parent()
@@ -168,6 +172,29 @@ mod tests {
             <playlist id="p"><entry producer="c"/></playlist></mlt>"#;
         let files = used_files(xml, Path::new("/nas/E01/project/e.kdenlive")).unwrap();
         assert_eq!(files, vec![PathBuf::from("/nas/E01/project/clips/a.mov")]);
+    }
+
+    #[test]
+    fn a_root_that_is_gone_means_the_project_moved() {
+        // Kdenlive does the same: a missing root becomes the project file's folder.
+        let xml = r#"<mlt producer="main_bin" root="/old/place/E01">
+            <chain id="c"><property name="resource">media/a.mov</property></chain>
+            <playlist id="p"><entry producer="c"/></playlist></mlt>"#;
+        let files = used_files(xml, Path::new("/nas/E01_moved/e.kdenlive")).unwrap();
+        assert_eq!(files, vec![PathBuf::from("/nas/E01_moved/media/a.mov")]);
+    }
+
+    #[test]
+    fn a_root_that_is_there_wins() {
+        let root = std::env::temp_dir();
+        let xml = format!(
+            r#"<mlt producer="main_bin" root="{}">
+            <chain id="c"><property name="resource">media/a.mov</property></chain>
+            <playlist id="p"><entry producer="c"/></playlist></mlt>"#,
+            root.display()
+        );
+        let files = used_files(&xml, Path::new("/nas/E01/e.kdenlive")).unwrap();
+        assert_eq!(files, vec![root.join("media/a.mov")]);
     }
 
     #[test]

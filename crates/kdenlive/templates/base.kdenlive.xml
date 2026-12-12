@@ -11,7 +11,9 @@
   same <property name="..."> line in both files and copy the value across.
 -#}
 <?xml version='1.0' encoding='utf-8'?>
-<mlt LC_NUMERIC="C" producer="main_bin" root="{{ root }}" title="{{ title }}" version="7.38.0">
+{#- No root when the paths are relative to this file's own folder: Kdenlive and melt then
+    take them from wherever the file is. #}
+<mlt LC_NUMERIC="C" producer="main_bin"{% if !root.is_empty() %} root="{{ root }}"{% endif %} title="{{ title }}" version="7.38.0">
  <profile colorspace="{{ profile.colorspace }}" description="{{ profile.description }}" display_aspect_den="{{ profile.aspect_den }}" display_aspect_num="{{ profile.aspect_num }}" frame_rate_den="{{ profile.fps_den }}" frame_rate_num="{{ profile.fps_num }}" height="{{ profile.height }}" progressive="1" sample_aspect_den="1" sample_aspect_num="1" width="{{ profile.width }}"/>
  <producer id="{{ black }}" in="0" out="{{ last }}">
   <property name="length">2147483647</property>

@@ -87,9 +87,9 @@ media-calendar-manager/                      the file root (FILE_ROOT)
         │   ├── shoots/                      shoots for this episode only
         │   │   └── 2026-12-03_sermon-studio-a/
         │   │       └── A-cam/A001/          same layout as the calendar's shoots
+        │   ├── media-calendar.toml          what this folder holds (the app writes it)
+        │   ├── sunday-service_E012.kdenlive the Kdenlive project, paths relative to here
         │   ├── project/
-        │   │   ├── sunday-service_E012.kdenlive
-        │   │   ├── sunday-service_E012_starter.yaml
         │   │   └── cache/                   Kdenlive proxies and thumbnails (rebuildable)
         │   ├── media/                       made for this episode only
         │   │   ├── footage/                 screen recordings, phone clips, not from a shoot
@@ -123,7 +123,7 @@ media-calendar-manager/                      the file root (FILE_ROOT)
 | Graphics, photos, voice-over, screen recordings for one episode | `<episode>/media/` | Only this episode uses it. |
 | Photos taken at a shoot | that shoot's `stills/`, as they came off the camera | Like footage, they are originals. |
 | Photos used across series (host headshots, the building), licensed photos | `<calendar>/library/photos/` | Kept apart from logos and designed graphics. |
-| The Kdenlive project | `<episode>/project/` | Next to what it edits. |
+| The Kdenlive project | `<episode>/` | Beside what it edits, so its paths stay relative (see "Kdenlive paths"). |
 | Proxies and Kdenlive's thumbnails | `<episode>/project/cache/` | Shared by every editor, and safe to delete. |
 | Review cuts | `<episode>/exports/review/` | Throwaway; delete after the episode is live. |
 | The finished master | `<episode>/exports/master/` | The one file every channel version is made from. Keep forever. |
@@ -434,9 +434,46 @@ Each of those is an ordinary write, so it goes through the usual access check an
 the audit log under the person who did it. Outside folders set to add by themselves, a stray file never turns into a wrong
 asset by itself, and someone without access to a calendar never sees its found files.
 
+## Finding a folder
+
+Every calendar, series, episode and shoot folder holds a small `media-calendar.toml` that
+the app writes: the record's id and page, its title, series, episode number, release (on the
+series' clock), format and state. The app rewrites it every hour (and when it makes a starter
+project) whenever one of those changes, so it is right even when a folder's name is not.
+Edit things in the app, not in the file. The app never makes a folder just for this file,
+and leaves alone a file of that name that it didn't write. The file scanner skips it.
+
+From a shell at the top of the NAS folder, with ripgrep:
+
+```sh
+rg -i -g media-calendar.toml "advent hope"          # which folder is that video?
+rg -l -g media-calendar.toml 'state = "Editing"'    # every folder being edited
+rg -l -g media-calendar.toml 'id = "4f1c…"'         # the folder of a record from the app
+```
+
+## Kdenlive paths
+
+A starter project sits in its episode folder and names every file relative to that folder
+(`media/footage/a.mov`, `shoots/2026-12-03_sermon/A-cam/A001/C0001.MP4`,
+`../../library/music/theme.wav`), with no fixed `root`, so it opens wherever the folder is.
+Kdenlive's cache and proxies go in `project/cache` (also relative).
+
+When Kdenlive saves, it keeps a path relative only if the file is **inside the project's
+folder**, and writes a full path for anything else (checked in the Kdenlive 26.04.3 and MLT
+source). That is why the project lives in the episode folder and not in `project/`: an
+episode's own files (`media/`, `shoots/`, `captions/`) stay relative, so renaming or moving the
+episode folder never breaks the project. Files from the calendar's `library/` or `shoots/`
+become full paths after the first save; that still works because the NAS is mounted at the
+same path everywhere, and renaming an episode folder doesn't touch them. When a saved project's
+`root` folder is gone (the folder was renamed), Kdenlive uses the project file's own folder
+instead, and so does the app's project sync.
+
+Projects made before this change sit in `project/`, so their episode files are full paths
+once Kdenlive has saved them.
+
 ## Kdenlive projects stay in step
 
-Editors work in Kdenlive, so a video's project (its `project/` folder) is the truth about
+Editors work in Kdenlive, so a video's project (the `.kdenlive` in its folder) is the truth about
 which files the video uses; the app follows it. Every hour, before it looks for new files,
 the app reads each video's project (and "Sync from Kdenlive now" on the video page does it at
 once, for anyone with Assets insert on that calendar):

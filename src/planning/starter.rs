@@ -4,9 +4,14 @@
 //! (docs/nas-layout.md). It never deletes, moves or overwrites a file: when the project is
 //! already there, the new one gets the next free `_v02`, `_v03` name.
 //!
-//! Clip paths are full paths under the server's file root. The share is mounted at that same
-//! path on every editing computer, so the project opens anywhere as it is. Files are measured
-//! with `ffprobe` when it is installed.
+//! The project sits in the episode's own folder, beside `media/` and `shoots/`, and names
+//! every file relative to that folder (`media/footage/a.mov`, `../../shoots/…`), with no fixed
+//! root. Kdenlive keeps a path relative when it saves only if the file is inside the
+//! project's folder, so the episode's own files stay relative and the episode folder can be
+//! moved or renamed with the project still opening. Files elsewhere (the calendar's library
+//! and shared shoots) become full paths on Kdenlive's first save, which works because the
+//! share is mounted at the same path on every computer. Kdenlive's cache and proxies go in
+//! `project/cache`. Files are measured with `ffprobe` when it is installed.
 
 use std::{
     io::Write,
@@ -281,6 +286,7 @@ pub fn spec(
         profile: None,
         media_root: None,
         project_folder: Some(PathBuf::from(project_folder)),
+        saved_in: None,
         tracks: Default::default(),
         segments: out,
         assets: bin,
@@ -467,7 +473,7 @@ pub async fn make(
     let base = project_base(&folder);
     // Measuring files and writing to the share block, so off the async threads.
     let written = tokio::task::spawn_blocking(move || -> Result<String, String> {
-        let spec = spec(
+        let mut spec = spec(
             &title,
             output,
             &segments,
@@ -475,6 +481,8 @@ pub async fn make(
             &FfProbe,
             &project_folder,
         );
+        // Paths relative to the episode folder, where the project is saved.
+        spec.saved_in = Some(episode_dir.clone());
         let project = kdenlive::generate(&spec, &FfProbe, &Options::default())
             .map_err(|e| format!("The project couldn't be laid out: {e}"))?;
         for sub in EPISODE_FOLDERS {
@@ -485,9 +493,8 @@ pub async fn make(
                 )
             })?;
         }
-        let project_dir = episode_dir.join("project");
-        let (name, mut file) = create_new(&project_dir, &base)
-            .map_err(|e| format!("Couldn't write in {}: {e}", project_dir.display()))?;
+        let (name, mut file) = create_new(&episode_dir, &base)
+            .map_err(|e| format!("Couldn't write in {}: {e}", episode_dir.display()))?;
         file.write_all(project.xml.as_bytes())
             .and_then(|()| file.sync_all())
             .map_err(|e| format!("Couldn't write {name}: {e}"))?;
@@ -502,7 +509,7 @@ pub async fn make(
             return refuse(&message).await;
         }
     };
-    let path = format!("{folder}/project/{name}");
+    let path = format!("{folder}/{name}");
     sqlx::query!(
         "UPDATE videos SET project_path = $2 WHERE pkid = $1",
         id,
@@ -511,6 +518,11 @@ pub async fn make(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    // The episode's folders exist now: say in them what they hold. A failure only waits for
+    // the hourly pass.
+    if let Err(err) = crate::folder_files::refresh(&state.pool, Some(id)).await {
+        tracing::warn!("folder files after starter project: {err:?}");
+    }
     Ok(Redirect::to(&format!("{}/{id}?notice=starter_made", Videos::PATH)).into_response())
 }
 

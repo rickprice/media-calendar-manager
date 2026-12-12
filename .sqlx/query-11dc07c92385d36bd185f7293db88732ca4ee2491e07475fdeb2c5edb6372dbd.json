@@ -1,0 +1,138 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT v.pkid, v.working_title, v.episode_number, s.title AS series,\n                  c.name AS calendar, f.label AS format, ws.label AS state,\n                  to_char(v.release_local, 'YYYY-MM-DD HH24:MI') || ' ' || tz.code AS \"release!\",\n                  v.project_path, v.folder_path AS \"folder!\",\n                  v.archived_at IS NOT NULL AS \"archived!\"\n             FROM videos v\n             JOIN series s ON s.pkid = v.series_id\n             JOIN calendars c ON c.pkid = v.calendar_id\n             JOIN time_zones tz ON tz.pkid = s.time_zone_id\n             JOIN video_formats f ON f.pkid = v.format_id\n             JOIN workflow_states ws ON ws.pkid = v.state_id\n            WHERE v.folder_path IS NOT NULL AND ($1::uuid IS NULL OR v.pkid = $1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "working_title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "working_title"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "episode_number",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "episode_number"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "series",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "series",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "calendar",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "calendars",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "format",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "video_formats",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "workflow_states",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "release!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "project_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "project_path"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "folder!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "folder_path"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "archived!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      null,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "11dc07c92385d36bd185f7293db88732ca4ee2491e07475fdeb2c5edb6372dbd"
+}

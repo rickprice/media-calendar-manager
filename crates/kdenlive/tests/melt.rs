@@ -1,5 +1,6 @@
 //! Renders a generated project with `melt` (the engine Kdenlive plays and renders with) and
-//! checks what comes out. Skipped when `ffmpeg` or `melt` isn't installed.
+//! checks what comes out. The project's paths are relative to its own folder, so it still
+//! plays after its folder is moved. Skipped when `ffmpeg` or `melt` isn't installed.
 
 use kdenlive::{generate, FfProbe, Options, Spec};
 use std::path::Path;
@@ -75,10 +76,17 @@ fn melt_renders_the_rundown() {
         eprintln!("skipped: needs ffmpeg, ffprobe and melt");
         return;
     }
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kdenlive-melt");
-    std::fs::create_dir_all(&dir).unwrap();
+    // An episode folder and a shoot folder beside it, as on the NAS. The project is written
+    // relative to the episode folder, then the whole show is moved before melt plays it.
+    let base = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kdenlive-melt");
+    let _ = std::fs::remove_dir_all(&base);
+    let show = base.join("show");
+    let shoot = show.join("shoots/2026-12-05_studio");
+    let media = show.join("E01/media");
+    std::fs::create_dir_all(&shoot).unwrap();
+    std::fs::create_dir_all(&media).unwrap();
     ffmpeg(
-        &dir,
+        &shoot,
         &[
             "-f",
             "lavfi",
@@ -99,7 +107,7 @@ fn melt_renders_the_rundown() {
         ],
     );
     ffmpeg(
-        &dir,
+        &media,
         &[
             "-f",
             "lavfi",
@@ -114,17 +122,19 @@ fn melt_renders_the_rundown() {
 title: Melt check
 profile: atsc_720p_25
 media_root: {}
+project_folder: {}
+saved_in: {}
 segments:
   - title: Intro
     kind: intro
     planned: 2
     clips:
-      - {{ asset: theme.wav, track: A3, length: 2 }}
+      - {{ asset: E01/media/theme.wav, track: A3, length: 2 }}
   - title: Song
     kind: song
     clips:
-      - {{ asset: cam.mp4, track: V1 }}
-      - {{ asset: cam.mp4, track: A1 }}
+      - {{ asset: shoots/2026-12-05_studio/cam.mp4, track: V1 }}
+      - {{ asset: shoots/2026-12-05_studio/cam.mp4, track: A1 }}
   - title: Interview
     kind: interview
     planned: 2
@@ -132,18 +142,30 @@ segments:
     kind: song
     planned: 1
     clips:
-      - {{ asset: cam.mp4, track: V1, length: 1 }}
+      - {{ asset: shoots/2026-12-05_studio/cam.mp4, track: V1, length: 1 }}
     placeholders:
       - {{ name: Logo, track: V2, at: 0.5 }}
 "#,
-        dir.display()
+        show.display(),
+        show.join("E01/project/cache").display(),
+        show.join("E01").display(),
     );
     let spec = Spec::from_yaml(&yaml).unwrap();
     let project = generate(&spec, &FfProbe, &Options::default()).unwrap();
     assert!(project.warnings.is_empty(), "{:?}", project.warnings);
-    let kdenlive = dir.join("show.kdenlive");
-    std::fs::write(&kdenlive, project.xml).unwrap();
+    assert!(
+        !project.xml.contains(&*show.to_string_lossy()),
+        "every path should be relative"
+    );
+    assert!(project
+        .xml
+        .contains(">../shoots/2026-12-05_studio/cam.mp4<"));
+    std::fs::write(show.join("E01/show.kdenlive"), project.xml).unwrap();
 
+    let moved = base.join("moved");
+    std::fs::rename(&show, &moved).unwrap();
+    let kdenlive = moved.join("E01/show.kdenlive");
+    let dir = base;
     let rendered = dir.join("out.mp4");
     let _ = std::fs::remove_file(&rendered);
     // melt may warn that qtblend needs X; the checks below don't need compositing.

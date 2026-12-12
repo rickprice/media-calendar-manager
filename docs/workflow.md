@@ -93,7 +93,7 @@ Files become assets through the **Found files** screen; folders, not file names,
 
 **Where files go.** Each file lives at the level of the widest thing that uses it: the episode's `media/` for one episode, the series' `_package/` for every episode of a series, the calendar's `library/` for several series. Camera originals stay in `shoots/` as they came off the card. The full layout is in [nas-layout.md](nas-layout.md).
 
-**The scan.** Every hour (or on **Look for new files**) the server walks each calendar's folder and lists every file no asset has yet. It guesses the video from the folder and the kind from the folder rules: `<X>-cam/` is A-roll, `stills/` and `photos/` are Photo, `library/music/` is Music bed, `media/audio/` is Voice-over, `thumbnails/` is Thumbnail, `captions/` is Captions. It skips hidden files, `paperwork/`, `project/`, `exports/` and `reports/`. Files in `inbox/` or unknown folders are listed for a person to file.
+**The scan.** Every hour (or on **Look for new files**) the server walks each calendar's folder and lists every file no asset has yet. It guesses the video from the folder and the kind from the folder rules: `<X>-cam/` is A-roll, `stills/` and `photos/` are Photo, `library/music/` is Music bed, `media/audio/` is Voice-over, `thumbnails/` is Thumbnail, `captions/` is Captions. It skips hidden files, Kdenlive projects, the app's own `media-calendar.toml` files, `paperwork/`, `project/`, `exports/` and `reports/`. Files in `inbox/` or unknown folders are listed for a person to file.
 
 **Acting on finds** (Found files modify, plus Assets insert or modify):
 
@@ -126,7 +126,7 @@ While any release a video needs is missing or expired, the database refuses to m
 
 **Make starter project** on the video page (Videos modify) writes a ready-to-edit Kdenlive project into the episode's folder and makes the episode's folders on the NAS.
 
-**Where it goes:** `<episode>/project/<series>_<episode>.kdenlive`. It never overwrites: a second one is saved as `_v02`, and so on. The video page then shows the full path to copy into Kdenlive.
+**Where it goes:** `<episode>/<series>_<episode>.kdenlive`, in the episode folder itself, with every path relative to that folder so the folder can be renamed or moved (see "Kdenlive paths" in [nas-layout.md](nas-layout.md)). It never overwrites: a second one is saved as `_v02`, and so on. The video page then shows the full path to copy into Kdenlive.
 
 **What is in it:**
 
@@ -148,7 +148,7 @@ Both extend [`crates/kdenlive/templates/base.kdenlive.xml`](../crates/kdenlive/t
 
 **Proxies.** Proxy clips are on: when the project first opens, Kdenlive makes small copies of every video wider than 1000 pixels (and images wider than 2000) and edits with those. Kdenlive's project folder is `<episode>/project/cache`, so proxies stay on the NAS, are shared by every editor, and are safe to delete later.
 
-**Opening it.** Open the project straight from the NAS using the copied path. The mount is the same path everywhere, so the clip paths work on every editing computer. A series can also keep a hand-made starter in `_package/project/` for editors who prefer it.
+**Opening it.** Open the project straight from the NAS using the copied path. Paths inside the episode are relative, and files from the calendar's library or shared shoots are found through the mount, which is the same path everywhere. A series can also keep a hand-made starter in `_package/project/` for editors who prefer it.
 
 ## 8. Editing: the Kdenlive asset sync
 

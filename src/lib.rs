@@ -8,6 +8,7 @@ pub mod crud;
 pub mod csrf;
 pub mod error;
 pub mod files;
+pub mod folder_files;
 pub mod folders;
 pub mod found_files;
 pub mod frame_rate;
