@@ -5,9 +5,12 @@ on the company's NAS. Everything lives under one folder, `media-calendar-manager
 folder is the app's **file root** (`FILE_ROOT`, or Admin > Settings). The app stores every
 path relative to it, so the layout below is also the shape of the paths you see in the app.
 
-The app writes into this folder as well as reading it: it will create the folders for new
-episodes and shoots, write new Kdenlive starter projects and save files people upload from
-their phone or browser, but never delete, move or overwrite a file. See [deployment.md](deployment.md) for mounting it read-write.
+The app writes into this folder as well as reading it: it creates folders when they are
+first needed, writes new Kdenlive starter projects, saves files people upload from their
+phone or browser, and keeps a small `media-calendar.toml` in each folder it knows. It never
+deletes or overwrites a file. The one thing it moves is a video's folder, from one episode
+slot to another, when the video is reordered on its series page (rule 4). See
+[deployment.md](deployment.md) for mounting it read-write.
 
 Status: the app names and saves folders for calendars, series, videos and appointments,
 suggests where an asset's file goes, and writes a starter Kdenlive project (with the episode's
@@ -25,9 +28,16 @@ files for people to add (items 1 to 6 under [App changes](#app-changes)).
    `shoots` folder, one folder per shoot, and are never renamed, edited or moved. Edits point
    at them; they don't copy them. A shoot for one episode goes in that episode's `shoots`; a
    shoot meant for several videos goes in the calendar's `shoots` (rule 2 again).
-4. **A name is set once and never changes.** A folder is named when it is made. Renaming a
-   video or moving its release date in the app does not move its folder, because paths saved
-   in the app (assets, projects) would break.
+4. **Slots stay put; videos move between them.** A series has a fixed folder per episode
+   slot, named for its number (`E012`, or the planned date when it has none), and each video
+   lives in a folder of its own inside its slot, named for the video (`E012/advent-hope`).
+   Slot folders are never renamed or deleted. When a video is reordered into another slot on
+   its series page, the app moves the video's folder, whole, into the new slot
+   (`E012/advent-hope` to `E014/advent-hope`, making `E014/` if needed) and changes every path
+   it saved inside it. Kdenlive projects inside the video folder use relative paths, so they
+   still open (see "Kdenlive paths"). A folder saved in the old style (`E012_advent-hope`) is
+   moved to the new style on its first reorder. Renaming a video or moving its release date
+   doesn't move anything.
 
 ## The tree
 
@@ -83,52 +93,55 @@ media-calendar-manager/                      the file root (FILE_ROOT)
         │   ├── music/                       theme and beds
         │   ├── graphics/                    lower-third and thumbnail templates
         │   └── project/                     the series' starter Kdenlive project
-        ├── E012_advent-hope/                one folder per episode
-        │   ├── shoots/                      shoots for this episode only
-        │   │   └── 2026-12-03_sermon-studio-a/
-        │   │       └── A-cam/A001/          same layout as the calendar's shoots
-        │   ├── media-calendar.toml          what this folder holds (the app writes it)
-        │   ├── sunday-service_E012.kdenlive the Kdenlive project, paths relative to here
-        │   ├── project/
-        │   │   └── cache/                   Kdenlive proxies and thumbnails (rebuildable)
-        │   ├── media/                       made for this episode only
-        │   │   ├── footage/                 screen recordings, phone clips, not from a shoot
-        │   │   ├── graphics/
-        │   │   ├── photos/                  edited or sent-in photos for this episode
-        │   │   └── audio/                   voice-over, music edits
-        │   ├── captions/
-        │   │   └── sunday-service_E012_en.srt
-        │   ├── thumbnails/
-        │   │   └── sunday-service_E012_thumb_v02.png
-        │   └── exports/
-        │       ├── review/                  cuts sent round for notes
-        │       │   └── sunday-service_E012_review_v03.mp4
-        │       ├── master/                  the finished, high-quality file
-        │       │   └── sunday-service_E012_master_v04.mov
-        │       ├── youtube-main/            one folder per channel that gets its own file
-        │       │   └── sunday-service_E012_youtube-main_v04.mp4
-        │       └── facebook-page/
-        └── 2026-12-24_christmas-eve/        an episode with no number (see Names)
+        ├── E012/                            a slot: one per episode number, never renamed
+        │   └── advent-hope/                 the video in that slot; moves when it is reordered
+        │       ├── media-calendar.toml      what this folder holds (the app writes it)
+        │       ├── sunday-service_advent-hope.kdenlive   the project, paths relative to here
+        │       ├── shoots/                  shoots for this video only
+        │       │   └── 2026-12-03_sermon-studio-a/
+        │       │       └── A-cam/A001/      same layout as the calendar's shoots
+        │       ├── project/
+        │       │   └── cache/               Kdenlive proxies and thumbnails (rebuildable)
+        │       ├── media/                   made for this video only
+        │       │   ├── footage/             screen recordings, phone clips, not from a shoot
+        │       │   ├── graphics/
+        │       │   ├── photos/              edited or sent-in photos for this video
+        │       │   └── audio/               voice-over, music edits
+        │       ├── captions/
+        │       │   └── sunday-service_advent-hope_en.srt
+        │       ├── thumbnails/
+        │       │   └── sunday-service_advent-hope_thumb_v02.png
+        │       └── exports/
+        │           ├── review/              cuts sent round for notes
+        │           │   └── sunday-service_advent-hope_review_v03.mp4
+        │           ├── master/              the finished, high-quality file
+        │           │   └── sunday-service_advent-hope_master_v04.mov
+        │           ├── youtube-main/        one folder per channel that gets its own file
+        │           │   └── sunday-service_advent-hope_youtube-main_v04.mp4
+        │           └── facebook-page/
+        ├── E013/                            made when a video first needs a folder there
+        └── 2026-12-24/                      a slot with no episode number (see Names)
+            └── christmas-eve/
 ```
 
 ## What goes where
 
 | You have | It goes in | Why there |
 | --- | --- | --- |
-| Cards from a shoot for one episode | `<episode>/shoots/<date>_<shoot>/<cam>/<roll>/` | Only this episode uses it, so it sits beside the edit. |
+| Cards from a shoot for one video | `<video>/shoots/<date>_<shoot>/<cam>/<roll>/` | Only this video uses it, so it sits beside the edit. |
 | Cards from a shoot for several videos (B-roll day, a conference, an interview cut into a series) | `<calendar>/shoots/<year>/<date>_<shoot>/<cam>/<roll>/` | Several videos draw on it, so no one episode owns it. |
 | A clip a guest emailed, a phone video | `<calendar>/inbox/`, then filed | Somewhere to land before anyone decides what it is. |
 | Music, sound effects, stock, logos used by several series | `<calendar>/library/<kind>/` | The calendar's asset library, like the app's. |
 | The series' open, theme, lower-third template | `<calendar>/<series>/_package/` | Every episode of the series uses it, no other series does. |
-| Graphics, photos, voice-over, screen recordings for one episode | `<episode>/media/` | Only this episode uses it. |
+| Graphics, photos, voice-over, screen recordings for one video | `<video>/media/` | Only this video uses it. |
 | Photos taken at a shoot | that shoot's `stills/`, as they came off the camera | Like footage, they are originals. |
 | Photos used across series (host headshots, the building), licensed photos | `<calendar>/library/photos/` | Kept apart from logos and designed graphics. |
-| The Kdenlive project | `<episode>/` | Beside what it edits, so its paths stay relative (see "Kdenlive paths"). |
-| Proxies and Kdenlive's thumbnails | `<episode>/project/cache/` | Shared by every editor, and safe to delete. |
-| Review cuts | `<episode>/exports/review/` | Throwaway; delete after the episode is live. |
-| The finished master | `<episode>/exports/master/` | The one file every channel version is made from. Keep forever. |
-| A channel's own upload (its crop, length, bumper) | `<episode>/exports/<channel>/` | Only when it differs from the master. A follower that posts the same file needs no folder. |
-| Thumbnails, captions | `<episode>/thumbnails/`, `<episode>/captions/` | Delivered with the video; named for the channel when they differ. |
+| The Kdenlive project | `<video>/` | Beside what it edits, so its paths stay relative (see "Kdenlive paths"). |
+| Proxies and Kdenlive's thumbnails | `<video>/project/cache/` | Shared by every editor, and safe to delete. |
+| Review cuts | `<video>/exports/review/` | Throwaway; delete after the episode is live. |
+| The finished master | `<video>/exports/master/` | The one file every channel version is made from. Keep forever. |
+| A channel's own upload (its crop, length, bumper) | `<video>/exports/<channel>/` | Only when it differs from the master. A follower that posts the same file needs no folder. |
+| Thumbnails, captions | `<video>/thumbnails/`, `<video>/captions/` | Delivered with the video; named for the channel when they differ. |
 | Signed talent releases | `_company/paperwork/talent/<person>/` | Kept with the person (talent is company-wide), named for the day it was filed. One release covers every video until it expires. Personal data: give `paperwork` folders tighter NAS permissions than the rest. |
 | Signed location releases | `_company/paperwork/locations/<place>/` | Kept with the location, named for the day it was filed. One release covers every video until it expires. |
 | Scanned paperwork | `_company/paperwork/inbox/`, then filed | The office scanner saves here. A scan with a paperwork label is filed by itself (see "Scanned paperwork"); the rest wait for a person. |
@@ -160,7 +173,7 @@ shells and in URLs:
 - **Lowercase letters, digits and hyphens** inside a part: `advent-hope`, `pastor-ann`.
   No spaces, accents or punctuation. Keep a part under about 40 characters.
 - **Underscores separate parts**: `2026-12-05_interview-pastor-ann`,
-  `sunday-service_E012_master_v04.mov`.
+  `sunday-service_advent-hope_master_v04.mov`.
 - **Dates are ISO 8601**, `YYYY-MM-DD`, so folders sort by date.
 - **A leading underscore** marks a folder that is not a calendar, series or episode
   (`_company`, `_package`), and sorts it first.
@@ -173,26 +186,30 @@ Each kind of folder gets its name from the app:
 | --- | --- | --- |
 | Calendar | the calendar's name | `main-brand` |
 | Series | the series' title | `sunday-service` |
-| Episode with a number | `E` + number to 3 digits + working title | `E012_advent-hope` |
-| Episode without a number | planned release date + working title | `2026-12-24_christmas-eve` |
+| Episode slot with a number | `E` + number to 3 digits | `E012` |
+| Episode slot without a number | the release date it was first planned for | `2026-12-24` |
+| Video (inside its slot) | the video's working title | `advent-hope` |
 | Shoot | the appointment's date + name (under its year in the calendar's `shoots`) | `2026-12-05_interview-pastor-ann` |
 | Channel exports | the channel's name | `youtube-main` |
 | Camera / roll | camera letter + `-cam`, then letter + 3-digit roll, in the order the cards were shot | `A-cam/A001`, `sound/S001` |
 
-Episodes are named by number because a number doesn't move; a release date often does. An
-episode without a number keeps the date it was first planned for, even if the release moves
-later; the app shows the real date.
+Slots are named by number because a slot's number never changes; what changes is which
+video sits in it. A slot without a number keeps the date it was first planned for, even if
+the release moves later; the app shows the real date. The video's own folder is named for the
+video, so it says what it holds wherever it is moved.
 
 **Files that leave their folder** (exports, thumbnails, captions, projects) start with the
-series and episode, so a file found on someone's desktop or attached to an email still says
-what it is:
+series and the video's folder name, so a file found on someone's desktop or attached to an
+email still says what it is. The episode number is left out because it changes when the
+video is reordered:
 
 ```text
-<series>_<episode>_<what>[_<channel>]_v<NN>.<ext>
-sunday-service_E012_master_v04.mov
-sunday-service_E012_youtube-main_v04.mp4
-sunday-service_E012_thumb_youtube-main_v02.png
-sunday-service_E012_en.srt
+<series>_<video>_<what>[_<channel>]_v<NN>.<ext>
+sunday-service_advent-hope.kdenlive
+sunday-service_advent-hope_master_v04.mov
+sunday-service_advent-hope_youtube-main_v04.mp4
+sunday-service_advent-hope_thumb_youtube-main_v02.png
+sunday-service_advent-hope_en.srt
 ```
 
 Camera originals keep the names the camera gave them (`C0001.MP4`, `A001C003_261205_R1AB.mov`).
@@ -324,10 +341,10 @@ Everything the app stores is a path below the file root, so for the example abov
 
 | Thing | Path the app stores |
 | --- | --- |
-| The episode's folder | `main-brand/sunday-service/E012_advent-hope` |
-| Its Kdenlive project | `main-brand/sunday-service/E012_advent-hope/project/sunday-service_E012.kdenlive` |
+| The video's folder | `main-brand/sunday-service/E012/advent-hope` |
+| Its Kdenlive project | `main-brand/sunday-service/E012/advent-hope/sunday-service_advent-hope.kdenlive` |
 | A clip from a shared shoot (asset) | `main-brand/shoots/2026/2026-12-05_interview-pastor-ann/A-cam/A001/C0003.MP4` |
-| A clip from the episode's own shoot (asset) | `main-brand/sunday-service/E012_advent-hope/shoots/2026-12-03_sermon-studio-a/A-cam/A001/C0001.MP4` |
+| A clip from the video's own shoot (asset) | `main-brand/sunday-service/E012/advent-hope/shoots/2026-12-03_sermon-studio-a/A-cam/A001/C0001.MP4` |
 | The series' theme (asset) | `main-brand/sunday-service/_package/music/sunday-service_theme.wav` |
 | An equipment model's thumbnail | `_company/gear/sony-fx3.jpg` |
 | Jane Doe's signed release, filed on 3 December 2026 | `_company/paperwork/talent/jane-doe/2026-12-03_release.pdf` |
@@ -336,14 +353,23 @@ The NAS is mounted at the file root's path on the server and on every editing co
 the full path is the same everywhere (`/mnt/media/media-calendar-manager/main-brand/…`).
 Everything stays on the NAS: projects, proxies (`project/cache`), renders and originals.
 
-The app should **suggest** a folder from the names when an episode, series, calendar or
-shoot is made, **save** it, and **never change it on its own**. It always reads the saved
-path, not one worked out again from today's names. So renaming a video, moving its date, or
-moving it to another series leaves its files where they are and every link still works.
+The app **suggests** a folder from the names when a calendar, series, video or shoot is
+made and **saves** it. It always reads the saved path, not one worked out again from today's
+names, so renaming a video or moving its date leaves its files where they are. The one change
+it makes by itself is a reorder: the video's folder moves to its new slot and every saved path
+inside it follows, in one audited step.
+
+**Folders are made when they are needed.** Saving a folder in the app makes nothing on the
+NAS. A video's folder is made, with its full set of subfolders (`shoots`, `project/cache`,
+`media/…`, `captions`, `thumbnails`, `exports/…`) and its `media-calendar.toml`, the first
+time something needs it: a starter project, or an upload into it. Its slot folder is made then
+too. A reorder moves a video's folder only if it is already on the NAS, making just the bare
+slot folder to hold it; otherwise only the saved paths change. So planning ideas that never get
+made leave no empty folders behind.
 
 **Kdenlive starter projects.** "Make starter project" on a video's page (needs Videos
-modify) writes `<episode>/project/<series>_<episode>.kdenlive`, or `…_v02.kdenlive` and on if
-that name is taken, and makes the episode's folders. It never overwrites a file. The project
+modify) writes `<video>/<series>_<video>.kdenlive`, or `…_v02.kdenlive` and on if
+that name is taken, and makes the video's folders if they aren't there yet. It never overwrites a file. The project
 holds:
 
 - the segments in running order, each with a guide, at its planned length (a one-minute
@@ -356,10 +382,9 @@ holds:
   thumbnails, captions and anything
   whose length can't be known go in the bin, in the segment's folder. Video-wide assets go
   in a "Video" bin folder;
-- clip paths in full under the file root (`FILE_ROOT`, else the one saved under Admin >
-  Settings). The NAS is mounted at that same path on the server and on every editing
-  computer, so the project opens anywhere as it is;
-- `<episode>/project/cache` as Kdenlive's project folder, for proxies.
+- every path relative to the video's folder, with no fixed root, so the project opens
+  wherever the folder is (see "Kdenlive paths");
+- `project/cache` (inside the video's folder) as Kdenlive's project folder, for proxies.
 
 Files are measured on the server with `ffprobe` when it is installed; without it, a placed
 clip runs for its segment's planned length. The path is saved on the video
@@ -374,12 +399,12 @@ Folders, not file names, say what a file is. The scanner (item 6 below) walks th
 works out each new file from where it sits:
 
 - **What it belongs to** comes from the folders the app has saved: a file under
-  `main-brand/sunday-service/E012_advent-hope/` belongs to that video, one under a shoot's
+  `main-brand/sunday-service/E012/advent-hope/` belongs to that video, one under a shoot's
   folder to that shoot, one under `library/` or `_package/` to the calendar's library.
 - **What kind it is** comes from the folder it is in, using the table below.
 - **The file name helps but never decides.** A name in the
-  `<series>_<episode>_<what>[_<channel>]_v<NN>` pattern tells versions apart and flags a file
-  that looks like it is in the wrong episode. Camera originals and files from outside keep
+  `<series>_<video>_<what>[_<channel>]_v<NN>` pattern tells versions apart and flags a file
+  that looks like it is in the wrong video. Camera originals and files from outside keep
   whatever names they came with, so a scheme that relied on names could never catch them.
 
 | Folder | Asset kind in the app |
@@ -400,7 +425,7 @@ works out each new file from where it sits:
 | `captions/` | Captions |
 | `library/other/` | Other |
 | `exports/<channel>/`, `exports/master/` | Not an asset: the file for that channel's publication, or the master |
-| `exports/review/`, `project/`, `project/cache/`, `shoots/…/reports/` | Ignored |
+| `exports/review/`, `project/`, `project/cache/`, `shoots/…/reports/`, `*.kdenlive`, `media-calendar.toml` | Ignored |
 | Camera card folders that hold no footage: `XDROOT/General`, `Sub`, `Edit`, `Take`, `Thmbnl` (Sony); `CONTENTS/CLIP`, `ICON`, `PROXY`, `VOICE` (Panasonic P2) | Ignored (see "MXF cards" below) |
 | `inbox/`, or any folder not in this list | Listed for a person to file; never imported |
 
@@ -436,7 +461,7 @@ asset by itself, and someone without access to a calendar never sees its found f
 
 ## Finding a folder
 
-Every calendar, series, episode and shoot folder holds a small `media-calendar.toml` that
+Every calendar, series, video and shoot folder holds a small `media-calendar.toml` that
 the app writes: the record's id and page, its title, series, episode number, release (on the
 series' clock), format and state. The app rewrites it every hour (and when it makes a starter
 project) whenever one of those changes, so it is right even when a folder's name is not.
@@ -453,23 +478,23 @@ rg -l -g media-calendar.toml 'id = "4f1c…"'         # the folder of a record f
 
 ## Kdenlive paths
 
-A starter project sits in its episode folder and names every file relative to that folder
+A starter project sits in its video's folder and names every file relative to that folder
 (`media/footage/a.mov`, `shoots/2026-12-03_sermon/A-cam/A001/C0001.MP4`,
-`../../library/music/theme.wav`), with no fixed `root`, so it opens wherever the folder is.
+`../../../library/music/theme.wav`), with no fixed `root`, so it opens wherever the folder is.
 Kdenlive's cache and proxies go in `project/cache` (also relative).
 
 When Kdenlive saves, it keeps a path relative only if the file is **inside the project's
 folder**, and writes a full path for anything else (checked in the Kdenlive 26.04.3 and MLT
-source). That is why the project lives in the episode folder and not in `project/`: an
-episode's own files (`media/`, `shoots/`, `captions/`) stay relative, so renaming or moving the
-episode folder never breaks the project. Files from the calendar's `library/` or `shoots/`
-become full paths after the first save; that still works because the NAS is mounted at the
-same path everywhere, and renaming an episode folder doesn't touch them. When a saved project's
-`root` folder is gone (the folder was renamed), Kdenlive uses the project file's own folder
-instead, and so does the app's project sync.
+source). That is why the project lives in the video's folder and not in `project/`: the
+video's own files (`media/`, `shoots/`, `captions/`) stay relative, so moving the video's
+folder to another slot never breaks the project. Files from the series' `_package/` or the
+calendar's `library/` or `shoots/` become full paths after the first save; that still works
+because the NAS is mounted at the same path everywhere, and a reorder doesn't move them.
+When a saved project's `root` folder is gone (the folder moved), Kdenlive uses the project
+file's own folder instead, and so does the app's project sync.
 
-Projects made before this change sit in `project/`, so their episode files are full paths
-once Kdenlive has saved them.
+Projects made before this change sit in `project/`, so their own files are full paths once
+Kdenlive has saved them; make a new starter project, or point Kdenlive at the moved files.
 
 ## Kdenlive projects stay in step
 
@@ -523,11 +548,17 @@ mkdir -p main-brand/{inbox,shoots,paperwork/clearances}
 mkdir -p main-brand/library/{b-roll,stock,graphics,photos,lower-thirds,music,sfx,other}
 ```
 
-Then for each series, and each episode in it:
+Then for each series:
 
 ```sh
 mkdir -p main-brand/sunday-service/_package/{open,close,music,graphics,project}
-mkdir -p main-brand/sunday-service/E012_advent-hope/{shoots,project/cache,media/{footage,graphics,photos,audio},captions,thumbnails,exports/{review,master}}
+```
+
+Leave the slot and video folders to the app: it makes `E012/advent-hope/` and everything in
+it the first time the video needs them. By hand, the same thing is:
+
+```sh
+mkdir -p main-brand/sunday-service/E012/advent-hope/{shoots,project/cache,media/{footage,graphics,photos,audio},captions,thumbnails,exports/{review,master}}
 ```
 
 ## App changes
@@ -536,15 +567,16 @@ All six are built; the notes below say how each works and what is still left out
 
 1. **A saved folder** (built, migration 0017). `folder_path` on calendars, series, videos
    and appointments: a path below the file root, named from the names above when the row is
-   made (`calendar_folder()`, `series_folder()`, `video_folder()`, `appointment_folder()`),
-   never changed on its own, editable on each form ("Folder on the NAS"; empty keeps it).
+   made (`calendar_folder()`, `series_folder()`, `video_folder()`, `appointment_folder()`;
+   a video's is `<series>/E012/<title>`), changed on its own only when a reorder moves a
+   video to another slot, editable on each form ("Folder on the NAS"; empty keeps it).
    Unique among all rows of its table, archived ones included, so a second "Sunday service"
-   gets `sunday-service-2`. An appointment's folder starts in its episode's `shoots/`;
+   gets `sunday-service-2`. An appointment's folder starts in its video's `shoots/`;
    change it to the calendar's `shoots/` for a shoot meant for several videos. The series,
    video and appointment pages show the folder with the full path to copy.
 2. **Suggested asset paths** (built). Each asset kind has a library folder and an episode
    folder (`asset_kinds.library_folder`, `episode_folder`). An asset with no file shows the
-   folder its file would go in: the episode's when exactly one video uses it, else the
+   folder its file would go in: the video's when exactly one video uses it, else the
    calendar's `library/<kind>/`. A file typed as a bare name (`intro.wav`) is saved in that
    folder.
 3. **One Kdenlive project per video** (built, migration 0018). The generator makes one project per episode, but the
@@ -552,7 +584,7 @@ All six are built; the notes below say how each works and what is still left out
    from the folder above, fits how the starter is used; segments can keep theirs for anyone
    editing a segment on its own.
 4. **"Make starter project" on a video** (built). Fills a `kdenlive::Spec` from the rundown and its
-   assets and writes it to `<episode>/project/`. The app writes it into the file root,
+   assets and writes it into the video's folder, with relative paths. The app writes it into the file root,
    which is why [deployment.md](deployment.md) mounts the share read-write. It never
    overwrites: if a project is already there, the new one gets the next free name.
 5. **Move a folder** (built, Admin > Settings). An admin action that changes every stored path starting with one prefix

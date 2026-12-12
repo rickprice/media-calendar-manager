@@ -15,7 +15,7 @@ The app plans, tracks and checks every step up to the finished file; rendering i
 7. **File signed releases** for talent, locations and content clearances. Without them a publication can't be marked uploaded or live.
 8. **Make the starter Kdenlive project** from the video page and edit on the NAS, with proxies.
 9. **Let the Kdenlive sync** record which files the edit uses, hourly or on demand.
-10. **Export** in Kdenlive with the YouTube preset, into the episode's `exports/` folder (manual).
+10. **Export** in Kdenlive with the YouTube preset, into the video's `exports/` folder (manual).
 11. **Upload to YouTube by hand** before each channel's upload-by time, then press Uploaded, and Went live once it is public, on each publication (manual).
 
 ## 1. One-time setup
@@ -64,7 +64,7 @@ What each new video gets from its template:
 - **Assets** the video and its segments use (shared library assets, or planned ones still "Needed").
 - **Milestones and kits**, dated as offsets that count back from the video's finish.
 - **A Draft publication** on the primary channel and each live follower, with the template's publishing defaults (title, description, tags, visibility). A channel the template leaves out starts Skipped.
-- **A saved NAS folder:** `E012_advent-hope` when it has an episode number, else its first planned date and title, such as `2026-12-24_christmas-eve`. The name never changes, even if the video is renamed or moved.
+- **A saved NAS folder:** the video's own folder inside its episode slot, `E012/advent-hope` (or `2026-12-24/christmas-eve` with no episode number). Slot folders never change. Reordering the video into another slot moves its folder, whole, into that slot (`E014/advent-hope`), and every saved path inside it follows. Nothing is made on the NAS yet: the folder, with all its subfolders, is created the first time it is needed (a starter project or an upload). Each folder the app knows gets a `media-calendar.toml` saying what it holds, so `rg -g media-calendar.toml "advent"` finds it.
 
 The video then moves through its workflow: Pitch, Pre-production, Production, Post-production, Review, Ready, Published (or Dropped). Segments go Planned, Scripted, Recorded, Edited, Final. These are the default steps; an admin can publish a new workflow version on the Workflows screen.
 
@@ -78,7 +78,7 @@ Useful tools on the video page:
 
 A shoot is an appointment on the video (Appointments screen, or "Add an appointment" on the video page). It books rooms, crew and talent, and the database refuses double bookings. Shoot needs (with due times) and kit lists track what has to be ready, and the video page flags a shoot that ends too late for the finish.
 
-Each appointment gets a saved folder. It starts in the episode's `shoots/<date>_<name>/`; change it to the calendar's `shoots/<year>/…` for a shoot that feeds several videos.
+Each appointment gets a saved folder. It starts in the video's `shoots/<date>_<name>/`; change it to the calendar's `shoots/<year>/…` for a shoot that feeds several videos.
 
 **Getting footage onto the NAS:**
 
@@ -91,7 +91,7 @@ Each appointment gets a saved folder. It starts in the episode's `shoots/<date>_
 
 Files become assets through the **Found files** screen; folders, not file names, tell the app what each file is.
 
-**Where files go.** Each file lives at the level of the widest thing that uses it: the episode's `media/` for one episode, the series' `_package/` for every episode of a series, the calendar's `library/` for several series. Camera originals stay in `shoots/` as they came off the card. The full layout is in [nas-layout.md](nas-layout.md).
+**Where files go.** Each file lives at the level of the widest thing that uses it: the video's `media/` for one video, the series' `_package/` for every episode of a series, the calendar's `library/` for several series. Camera originals stay in `shoots/` as they came off the card. The full layout is in [nas-layout.md](nas-layout.md).
 
 **The scan.** Every hour (or on **Look for new files**) the server walks each calendar's folder and lists every file no asset has yet. It guesses the video from the folder and the kind from the folder rules: `<X>-cam/` is A-roll, `stills/` and `photos/` are Photo, `library/music/` is Music bed, `media/audio/` is Voice-over, `thumbnails/` is Thumbnail, `captions/` is Captions. It skips hidden files, Kdenlive projects, the app's own `media-calendar.toml` files, `paperwork/`, `project/`, `exports/` and `reports/`. Files in `inbox/` or unknown folders are listed for a person to file.
 
@@ -124,9 +124,9 @@ While any release a video needs is missing or expired, the database refuses to m
 
 ## 7. Starter Kdenlive project
 
-**Make starter project** on the video page (Videos modify) writes a ready-to-edit Kdenlive project into the episode's folder and makes the episode's folders on the NAS.
+**Make starter project** on the video page (Videos modify) writes a ready-to-edit Kdenlive project into the video's folder, making that folder and its subfolders on the NAS if they aren't there yet.
 
-**Where it goes:** `<episode>/<series>_<episode>.kdenlive`, in the episode folder itself, with every path relative to that folder so the folder can be renamed or moved (see "Kdenlive paths" in [nas-layout.md](nas-layout.md)). It never overwrites: a second one is saved as `_v02`, and so on. The video page then shows the full path to copy into Kdenlive.
+**Where it goes:** `<video>/<series>_<video>.kdenlive` (such as `E012/advent-hope/sunday-service_advent-hope.kdenlive`), in the video's folder itself, with every path relative to that folder so a reorder can move the folder to another slot (see "Kdenlive paths" in [nas-layout.md](nas-layout.md)). It never overwrites: a second one is saved as `_v02`, and so on. The video page then shows the full path to copy into Kdenlive.
 
 **What is in it:**
 
@@ -146,9 +146,9 @@ While any release a video needs is missing or expired, the database refuses to m
 
 Both extend [`crates/kdenlive/templates/base.kdenlive.xml`](../crates/kdenlive/templates/base.kdenlive.xml), so a layout fix goes in one place.
 
-**Proxies.** Proxy clips are on: when the project first opens, Kdenlive makes small copies of every video wider than 1000 pixels (and images wider than 2000) and edits with those. Kdenlive's project folder is `<episode>/project/cache`, so proxies stay on the NAS, are shared by every editor, and are safe to delete later.
+**Proxies.** Proxy clips are on: when the project first opens, Kdenlive makes small copies of every video wider than 1000 pixels (and images wider than 2000) and edits with those. Kdenlive's project folder is `project/cache` inside the video's folder, so proxies stay on the NAS, are shared by every editor, and are safe to delete later.
 
-**Opening it.** Open the project straight from the NAS using the copied path. Paths inside the episode are relative, and files from the calendar's library or shared shoots are found through the mount, which is the same path everywhere. A series can also keep a hand-made starter in `_package/project/` for editors who prefer it.
+**Opening it.** Open the project straight from the NAS using the copied path. Paths inside the video's folder are relative, and files from the calendar's library or shared shoots are found through the mount, which is the same path everywhere. A series can also keep a hand-made starter in `_package/project/` for editors who prefer it.
 
 ## 8. Editing: the Kdenlive asset sync
 
@@ -167,10 +167,10 @@ The sync only reads the project; it never changes a file. It writes only what ch
 The editor renders in Kdenlive; the app doesn't render and doesn't track the exported file.
 
 1. Open **Render** in Kdenlive. A starter project already selects its preset under Custom: "YouTube long-form" or "YouTube Shorts". If the presets weren't installed (section 1), Kdenlive falls back to its own default, so check first.
-2. Save the render into the episode's `exports/` folder, named `<series>_<episode>_<what>_v<NN>`:
-    - `exports/review/`: cuts sent round for notes, such as `sunday-service_E012_review_v03.mp4`. Throwaway.
+2. Save the render into the video's `exports/` folder, named `<series>_<video>_<what>_v<NN>` (no episode number, since that changes when the video is reordered):
+    - `exports/review/`: cuts sent round for notes, such as `sunday-service_advent-hope_review_v03.mp4`. Throwaway.
     - `exports/master/`: the finished file, kept forever.
-    - `exports/<channel>/`: only when a channel needs its own file (a crop, a length, a bumper), such as `sunday-service_E012_youtube-main_v04.mp4`. A follower that posts the same file needs no folder.
+    - `exports/<channel>/`: only when a channel needs its own file (a crop, a length, a bumper), such as `sunday-service_advent-hope_youtube-main_v04.mp4`. A follower that posts the same file needs no folder.
 3. Move the video along its workflow: **Send for review**, then **Approve** to Ready.
 
 The presets follow YouTube's recommended upload settings: MP4 with fast start, H.264 High profile, 4:2:0, closed GOP of half the frame rate, BT.709, constant quality CRF 18 with no bitrate cap, and AAC-LC stereo 48 kHz at 384 kbps.

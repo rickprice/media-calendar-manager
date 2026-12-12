@@ -322,7 +322,7 @@ async fn write(field: &mut Field<'_>, temp: &Path) -> Result<Result<(), String>,
 
 /// `root/folder`, made a step at a time where needed, when every step really is inside the
 /// root (after links): a link out of the root is never followed to make a folder.
-async fn make_folder(root: &str, folder: &str) -> Option<PathBuf> {
+pub(crate) async fn make_folder(root: &str, folder: &str) -> Option<PathBuf> {
     let root = tokio::fs::canonicalize(root).await.ok()?;
     let mut dir = root.clone();
     for part in folder.split('/').filter(|p| !p.is_empty()) {

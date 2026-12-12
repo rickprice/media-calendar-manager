@@ -682,7 +682,7 @@ fn notice_for(code: Option<&str>) -> Option<&'static str> {
              made constant for Kdenlive; it appears there as an MP4 when that is done.",
         ),
         "starter_made" => Some(
-            "Starter project written in the video's project folder, with the episode's folders.",
+            "Starter project written in the video's folder, with all its subfolders.",
         ),
         "project_synced" => Some("Assets brought up to date from the Kdenlive project."),
         "project_unreadable" => Some(

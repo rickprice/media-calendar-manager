@@ -247,6 +247,8 @@ async fn land(
     converted: Option<(&str, Option<frame_rate::Rate>)>,
 ) -> Result<Result<(), String>, AppError> {
     let name = file.name.clone();
+    // A video's folder is made whole the first time a file goes in it.
+    crate::folders::prepare(&mut *pool.acquire().await?, root, folder).await?;
     let path = match file.place(root, folder, &name).await? {
         Ok(path) => path,
         Err(message) => return Ok(Err(message)),

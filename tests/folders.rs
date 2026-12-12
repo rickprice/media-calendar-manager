@@ -437,3 +437,70 @@ async fn a_bare_asset_file_name_goes_in_its_suggested_folder(pool: PgPool) {
             .unwrap();
     assert_eq!(stored.as_deref(), Some("elsewhere/bed.wav"));
 }
+
+/// A video's folder is made only when something first goes in it, and then whole: every
+/// usual subfolder and its media-calendar.toml. Folders that belong to no video get nothing.
+#[sqlx::test]
+async fn a_video_folder_is_made_whole_when_first_needed(pool: PgPool) {
+    let root = std::env::temp_dir().join(format!("mcm-prepare-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&root).unwrap();
+    let root_text = root.to_str().unwrap().to_string();
+    let mut tx = audit_tx(&pool).await;
+    let calendar = add_calendar(&mut tx, "Main").await;
+    let channel = add_channel(&mut tx, calendar, "YouTube", "0", None)
+        .await
+        .unwrap();
+    let series = add_series(&mut tx, channel, "Sunday", "America/Toronto")
+        .await
+        .unwrap();
+    let video = add_video(&mut tx, series, "Advent Hope", "2026-12-06 10:00").await;
+    sqlx::query!(
+        "UPDATE calendars SET folder_path = 'main' WHERE pkid = $1",
+        calendar
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query!(
+        "UPDATE series SET folder_path = 'main/sunday' WHERE pkid = $1",
+        series
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query!(
+        "UPDATE videos SET folder_path = 'main/sunday/E001/advent-hope' WHERE pkid = $1",
+        video
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let video_dir = root.join("main/sunday/E001/advent-hope");
+    assert!(
+        !video_dir.exists(),
+        "saving a folder makes nothing on the NAS"
+    );
+
+    let mut conn = pool.acquire().await.unwrap();
+    let found = folders::prepare(&mut conn, &root_text, "main/library/music")
+        .await
+        .unwrap();
+    assert_eq!(found, None);
+    assert!(!root.join("main/sunday").exists());
+
+    let found = folders::prepare(
+        &mut conn,
+        &root_text,
+        "main/sunday/E001/advent-hope/shoots/2026-12-01_studio/stills",
+    )
+    .await
+    .unwrap();
+    assert_eq!(found, Some(video));
+    for sub in folders::EPISODE_FOLDERS {
+        assert!(video_dir.join(sub).is_dir(), "{sub}");
+    }
+    let note = std::fs::read_to_string(video_dir.join("media-calendar.toml")).unwrap();
+    assert!(note.contains("title = \"Advent Hope\""), "{note}");
+    std::fs::remove_dir_all(&root).unwrap();
+}

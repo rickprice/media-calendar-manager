@@ -135,7 +135,7 @@ fn storable(path: &str) -> bool {
 /// Every file below `root/<start>`, by its path below `root`. Hidden files and folders, links,
 /// `paperwork/` (names of people in releases) and folders whose rule has no kind (`project/`,
 /// `exports/`…) are skipped, along with everything inside them. So are Kdenlive projects
-/// (`.kdenlive`, which sit in episode folders) and the app's own `media-calendar.toml`
+/// (`.kdenlive`, which sit in video folders) and the app's own `media-calendar.toml`
 /// folder files. Blocking: run it off the async threads.
 pub fn walk(root: &FsPath, start: &str, rules: &[Rule]) -> Vec<Seen> {
     let mut seen = Vec::new();

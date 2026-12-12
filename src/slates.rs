@@ -504,6 +504,8 @@ pub async fn file_into_shoot(
     video_id: Uuid,
 ) -> Result<Result<String, String>, AppError> {
     let folder = format!("{shoot_folder}/{}", shoot_subfolder(path));
+    // A video's folder is made whole the first time a file goes in it.
+    crate::folders::prepare(conn, root, &folder).await?;
     let Some(moved) = uploads::move_into(root, path, &folder).await else {
         return Ok(Err(format!(
             "{path} couldn't be moved into {folder}. Check that it is still there and that the \

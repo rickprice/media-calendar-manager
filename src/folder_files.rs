@@ -345,9 +345,18 @@ pub async fn refresh(pool: &PgPool, video: Option<Uuid>) -> Result<Written, AppE
     let Some(root) = files::root(&mut conn).await? else {
         return Ok(Written::default());
     };
-    let notes = notes(&mut conn, video).await?;
-    drop(conn);
-    let root = PathBuf::from(root.path);
+    refresh_with(&mut conn, &root.path, video).await
+}
+
+/// [`refresh`] on a connection the caller holds (inside its transaction, say), with the file
+/// root it already has.
+pub async fn refresh_with(
+    conn: &mut PgConnection,
+    root: &str,
+    video: Option<Uuid>,
+) -> Result<Written, AppError> {
+    let notes = notes(conn, video).await?;
+    let root = PathBuf::from(root);
     tokio::task::spawn_blocking(move || write(&root, &notes))
         .await
         .map_err(|_| AppError::Internal)
