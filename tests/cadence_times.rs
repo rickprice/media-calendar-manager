@@ -711,13 +711,24 @@ async fn moving_this_and_later_episodes_keeps_their_clock_time(pool: PgPool) {
 
 // ===== Trading slots =====
 
-/// (episode_number, clock) of each video, in release order.
-async fn running_order(conn: &mut PgConnection, videos: &[Uuid]) -> Vec<(i32, String)> {
-    slots(conn, videos)
-        .await
-        .into_iter()
-        .map(|r| (r.0, r.2))
-        .collect()
+/// Which of `videos` (by index) fills each slot, in release order, with the slot's episode
+/// number and clock time.
+async fn running_order(conn: &mut PgConnection, videos: &[Uuid]) -> Vec<(usize, i32, String)> {
+    sqlx::query!(
+        r#"SELECT pkid, episode_number AS "n!", to_char(release_local, 'YYYY-MM-DD HH24:MI') AS "clock!"
+             FROM videos WHERE pkid = ANY($1) ORDER BY release_local"#,
+        videos
+    )
+    .fetch_all(conn)
+    .await
+    .unwrap()
+    .into_iter()
+    .map(|r| (videos.iter().position(|v| *v == r.pkid).unwrap(), r.n, r.clock))
+    .collect()
+}
+
+fn fills(order: &[(usize, i32, String)]) -> Vec<usize> {
+    order.iter().map(|r| r.0).collect()
 }
 
 #[sqlx::test]
@@ -735,19 +746,24 @@ async fn moving_an_episode_to_another_slot_keeps_the_schedule_across_the_clock_c
         4,
     )
     .await;
-    // Episode 4 goes first; 1 to 3 each step a slot later. Numbers stay with their videos.
-    let moved = wizard::move_to_slot(&mut tx, videos[3], videos[0])
+    // The fourth idea goes first; the others each step a slot later. The numbers and times
+    // belong to the slots, so they read 1-4 down the list as before.
+    wizard::move_to_slot(&mut tx, videos[3], videos[0])
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(moved, 4);
+    let order = running_order(&mut tx, &videos).await;
+    assert_eq!(fills(&order), [3, 0, 1, 2]);
     assert_eq!(
-        running_order(&mut tx, &videos).await,
+        order
+            .iter()
+            .map(|r| (r.1, r.2.as_str()))
+            .collect::<Vec<_>>(),
         [
-            (4, "2027-10-26 10:00".to_string()),
-            (1, "2027-11-02 10:00".to_string()),
-            (2, "2027-11-09 10:00".to_string()),
-            (3, "2027-11-16 10:00".to_string()),
+            (1, "2027-10-26 10:00"),
+            (2, "2027-11-02 10:00"),
+            (3, "2027-11-09 10:00"),
+            (4, "2027-11-16 10:00"),
         ]
     );
     let rows = slots(&mut tx, &videos).await;
@@ -758,21 +774,15 @@ async fn moving_an_episode_to_another_slot_keeps_the_schedule_across_the_clock_c
         .await
         .unwrap()
         .unwrap();
-    let clocks_now = running_order(&mut tx, &videos).await;
-    let numbers: Vec<i32> = clocks_now.iter().map(|r| r.0).collect();
-    assert_eq!(numbers, [1, 2, 3, 4]);
+    assert_eq!(fills(&running_order(&mut tx, &videos).await), [0, 1, 2, 3]);
     // Two neighbours just trade.
-    let moved = wizard::move_to_slot(&mut tx, videos[1], videos[2])
+    wizard::move_to_slot(&mut tx, videos[1], videos[2])
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(moved, 2);
-    let numbers: Vec<i32> = running_order(&mut tx, &videos)
-        .await
-        .iter()
-        .map(|r| r.0)
-        .collect();
-    assert_eq!(numbers, [1, 3, 2, 4]);
+    let order = running_order(&mut tx, &videos).await;
+    assert_eq!(fills(&order), [0, 2, 1, 3]);
+    assert_eq!(order.iter().map(|r| r.1).collect::<Vec<_>>(), [1, 2, 3, 4]);
 }
 
 #[sqlx::test]
@@ -787,7 +797,7 @@ async fn other_formats_stay_put_and_released_episodes_never_move(pool: PgPool) {
         4,
     )
     .await;
-    // Episode 2 is a short: moving 4 into 1's slot passes over it.
+    // The second is a short: moving the fourth into the first's slot passes over it.
     sqlx::query!(
         "UPDATE videos SET format_id = (SELECT pkid FROM video_formats WHERE code = 'short')
           WHERE pkid = $1",
@@ -800,18 +810,15 @@ async fn other_formats_stay_put_and_released_episodes_never_move(pool: PgPool) {
         .await
         .unwrap()
         .unwrap();
-    let numbers: Vec<i32> = running_order(&mut tx, &videos)
-        .await
-        .iter()
-        .map(|r| r.0)
-        .collect();
-    assert_eq!(numbers, [4, 2, 1, 3]);
+    let order = running_order(&mut tx, &videos).await;
+    assert_eq!(fills(&order), [3, 1, 0, 2]);
+    assert_eq!(order.iter().map(|r| r.1).collect::<Vec<_>>(), [1, 2, 3, 4]);
     let refused = wizard::move_to_slot(&mut tx, videos[1], videos[0])
         .await
         .unwrap()
         .unwrap_err();
     assert!(refused.contains("same format"), "{refused}");
-    // Episode 1 (now third) is published: nothing moves across it.
+    // The first (now third) is published: nothing moves across it.
     sqlx::query!(
         "UPDATE publications SET published_at = now() WHERE video_id = $1",
         videos[0]
@@ -819,32 +826,26 @@ async fn other_formats_stay_put_and_released_episodes_never_move(pool: PgPool) {
     .execute(&mut *tx)
     .await
     .unwrap();
-    let published = sqlx::query_scalar!(
-        r#"SELECT count(*) AS "n!" FROM publications WHERE video_id = $1"#,
-        videos[0]
-    )
-    .fetch_one(&mut *tx)
-    .await
-    .unwrap();
-    assert_eq!(published, 1);
     let refused = wizard::move_to_slot(&mut tx, videos[3], videos[2])
         .await
         .unwrap()
         .unwrap_err();
     assert!(refused.contains("already out"), "{refused}");
     // A release that has passed is out too.
-    let past = lay_out_more_in_the_past(&mut tx).await;
+    let old = toronto_on(&mut tx, "Old").await;
+    let past = lay_out(
+        &mut tx,
+        &old,
+        "2020-03-03 00:00",
+        "every Tuesday at 10:00",
+        2,
+    )
+    .await;
     let refused = wizard::move_to_slot(&mut tx, past[1], past[0])
         .await
         .unwrap()
         .unwrap_err();
     assert!(refused.contains("already out"), "{refused}");
-}
-
-/// Two Tuesdays in 2020 on a fresh show: both already released.
-async fn lay_out_more_in_the_past(conn: &mut PgConnection) -> Vec<Uuid> {
-    let show = toronto_on(conn, "Old").await;
-    lay_out(conn, &show, "2020-03-03 00:00", "every Tuesday at 10:00", 2).await
 }
 
 // ===== Followers, upload leads and zone changes =====

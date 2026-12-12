@@ -28,7 +28,7 @@
         {% for e in episodes %}
         <tr>
             <td>{{ e.episode }}</td>
-            <td><a href="/videos/{{ e.pkid }}">{{ e.working_title }}</a></td>
+            <td><a href="/videos/{{ e.pkid }}">{{ e.working_title }}</a>{% if let Some(folder) = e.stale_folder %}<br><small>Folder still named {{ folder }}</small>{% endif %}</td>
             <td>{{ e.release }}</td>
             <td>{{ e.stage }}</td>
             {% if can_move %}
@@ -67,7 +67,7 @@
             <select id="mv_target" name="target" required>
                 {% for e in episodes %}{% if !e.out %}<option value="{{ e.pkid }}">{{ e.release }}: {% if !e.episode.is_empty() %}#{{ e.episode }} {% endif %}{{ e.working_title }}</option>{% endif %}{% endfor %}
             </select>
-            <small>The release dates stay the same; only what goes out on them changes. The episodes in between each step one slot along, and episodes of another format stay put. Episode numbers and NAS folders stay with their videos.</small>
+            <small>The release dates and episode numbers stay with the slots; only which video fills each changes. The episodes in between each step one slot along, and episodes of another format stay put. A folder is renamed to the new number only while nothing is in it yet; a folder already in use keeps its name.</small>
             <button type="submit">Move it</button>
         </form>
     </details>

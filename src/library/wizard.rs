@@ -19,9 +19,9 @@
 //!
 //! While planning, the schedule stays put but what goes in each slot changes: a series page can
 //! move an episode into another episode's slot ([`move_to_slot`]). The episodes in between each
-//! step one slot towards the gap, so every slot stays filled and none is added. A video keeps
-//! its episode number (and so its folder): the number says which idea it is, and the release
-//! order comes from the slots.
+//! step one slot towards the gap, so every slot stays filled and none is added. The episode
+//! number belongs to the slot, so a video takes the number of the slot it moves into, and its
+//! episode folder on the NAS is renamed to match (see [`move_to_slot`] and [`rename_on_nas`]).
 
 use std::collections::HashMap;
 
@@ -1051,31 +1051,63 @@ async fn move_and_show(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(AppError::NotFound)?;
-    let outcome = move_to_slot(&mut tx, id, target)
-        .await
-        .map(|r| r.map(|_| ()));
-    let result = match outcome {
-        Ok(Ok(())) => tx.commit().await.map(Ok),
-        other => other,
+    let renames = match move_to_slot(&mut tx, id, target).await {
+        Ok(Ok(renames)) => renames,
+        Ok(Err(message)) => {
+            drop(tx);
+            return done::<Series>(&state, &signed_in, &csrf_token, series_id, Ok(Err(message)))
+                .await;
+        }
+        Err(err) => {
+            return done::<Series>(&state, &signed_in, &csrf_token, series_id, Err(err)).await
+        }
+    };
+    // The folders move on the NAS before the database commits, and go back if it doesn't.
+    let root = match renames.is_empty() {
+        true => None,
+        false => crate::files::root(&mut tx).await?.map(|r| r.path),
+    };
+    if let Some(root) = &root {
+        if let Err(message) = rename_on_nas(root, &renames).await {
+            drop(tx);
+            return done::<Series>(&state, &signed_in, &csrf_token, series_id, Ok(Err(message)))
+                .await;
+        }
+    }
+    let result = match tx.commit().await {
+        Ok(()) => Ok(Ok(())),
+        Err(err) => {
+            if let Some(root) = &root {
+                let back: Vec<(String, String)> =
+                    renames.into_iter().map(|(from, to)| (to, from)).collect();
+                let _ = rename_on_nas(root, &back).await;
+            }
+            Err(err)
+        }
     };
     done::<Series>(&state, &signed_in, &csrf_token, series_id, result).await
 }
 
-/// Puts live video `video_id` into the slot (release clock time) of live video `target_id`, an
-/// episode of the same series and format. Every episode of that format released between them
-/// steps one slot towards the gap it left, so the schedule itself doesn't change: earlier when
-/// the video moves later, later when it moves earlier. Episodes of other formats (a Friday
-/// short between two Monday long forms) stay where they are. Episode numbers and folders stay
-/// with their videos. An episode that is already out (its release has passed, or a channel has
-/// it published) never moves, so a move across one is refused. Returns how many videos moved,
-/// or why it can't.
+/// Puts live video `video_id` into the slot of live video `target_id`, an episode of the same
+/// series and format: its release clock time and its episode number. Every episode of that
+/// format released between them steps one slot towards the gap it left, taking that slot's
+/// time and number too, so the schedule and the numbering by release order stay as they were:
+/// only which idea fills each slot changes. Episodes of other formats (a Friday short between
+/// two Monday long forms) stay where they are. An episode that is already out (its release has
+/// passed, or a channel has it published) never moves, so a move across one is refused.
+///
+/// A renumbered video whose folder is still named for its old number ('E012_title') gets the
+/// folder named for its new one, and every saved path inside it follows
+/// ([`crate::admin::settings::move_paths`]). Returns the folders to rename on the NAS
+/// (from, to; below the file root), for [`rename_on_nas`] before the transaction commits, or
+/// why the move can't happen.
 pub async fn move_to_slot(
     conn: &mut PgConnection,
     video_id: Uuid,
     target_id: Uuid,
-) -> Result<Result<usize, String>, sqlx::Error> {
+) -> Result<Result<Vec<(String, String)>, String>, sqlx::Error> {
     if video_id == target_id {
-        return Ok(Ok(0));
+        return Ok(Ok(Vec::new()));
     }
     let pair = sqlx::query!(
         r#"SELECT v.series_id, v.format_id = t.format_id AS "same_format!",
@@ -1100,7 +1132,7 @@ pub async fn move_to_slot(
     // The episodes of that format from one slot to the other, in release order, locked so two
     // moves at once can't both use the same slot.
     let rows = sqlx::query!(
-        r#"SELECT v.pkid, v.release_local,
+        r#"SELECT v.pkid, v.release_local, v.episode_number,
                   coalesce('#' || v.episode_number || ' ', '') || v.working_title AS "label!",
                   (local_to_utc(v.release_local, tz.code) <= now()
                    OR EXISTS (SELECT 1 FROM publications p
@@ -1135,23 +1167,198 @@ pub async fn move_to_slot(
             out.label
         )));
     }
-    let slots: Vec<NaiveDateTime> = span.iter().map(|r| r.release_local).collect();
+    let slots: Vec<(NaiveDateTime, Option<i32>)> = span
+        .iter()
+        .map(|r| (r.release_local, r.episode_number))
+        .collect();
     let mut order: Vec<Uuid> = span.iter().map(|r| r.pkid).collect();
     let moving = order.remove(from - lo);
     order.insert(to - lo, moving);
-    let (ids, at): (Vec<Uuid>, Vec<NaiveDateTime>) = order
-        .into_iter()
-        .zip(slots)
-        .filter(|(id, at)| span.iter().any(|r| r.pkid == *id && r.release_local != *at))
-        .unzip();
+    let mut ids = Vec::new();
+    let mut at = Vec::new();
+    let mut numbers = Vec::new();
+    let mut renumbered = Vec::new();
+    for (id, (slot_at, slot_number)) in order.into_iter().zip(slots) {
+        let Some(was) = span.iter().find(|r| r.pkid == id) else {
+            continue;
+        };
+        if was.release_local == slot_at && was.episode_number == slot_number {
+            continue;
+        }
+        if was.episode_number != slot_number {
+            renumbered.push((id, was.episode_number));
+        }
+        ids.push(id);
+        at.push(slot_at);
+        numbers.push(slot_number);
+    }
+    // The numbers trade places, and "no two episode 5s in a series" is checked row by row, so
+    // they are cleared first.
     sqlx::query!(
-        "UPDATE videos v SET release_local = x.at
-           FROM unnest($1::uuid[], $2::timestamp[]) AS x(id, at)
+        "UPDATE videos SET episode_number = NULL WHERE pkid = ANY($1)",
+        &ids
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "UPDATE videos v SET release_local = x.at, episode_number = x.n
+           FROM unnest($1::uuid[], $2::timestamp[], $3::int[]) AS x(id, at, n)
           WHERE v.pkid = x.id",
         &ids,
-        &at
+        &at,
+        &numbers as &[Option<i32>]
     )
-    .execute(conn)
+    .execute(&mut *conn)
     .await?;
-    Ok(Ok(ids.len()))
+    Ok(Ok(refolder(conn, &renumbered).await?))
+}
+
+/// After a renumbering, names afresh the folder of each video of `renumbered` (with its old
+/// episode number) whose folder is still named for the old number, and moves every saved path
+/// inside it along. A folder named some other way (typed in by hand) stays. Returns the
+/// folders that changed, (from, to), in order.
+async fn refolder(
+    conn: &mut PgConnection,
+    renumbered: &[(Uuid, Option<i32>)],
+) -> Result<Vec<(String, String)>, sqlx::Error> {
+    let (ids, old): (Vec<Uuid>, Vec<Option<i32>>) = renumbered.iter().copied().unzip();
+    // Every new name is worked out while the old ones are still saved, so none takes a name
+    // another of them is about to leave.
+    let renames = sqlx::query!(
+        r#"SELECT v.folder_path AS "from!", video_folder(v.pkid) AS "to!"
+             FROM videos v
+             JOIN unnest($1::uuid[], $2::int[]) AS x(id, old) ON x.id = v.pkid
+            WHERE x.old IS NOT NULL AND v.folder_path IS NOT NULL
+              AND starts_with(regexp_replace(v.folder_path, '^.*/', ''),
+                              'E' || lpad(x.old::text, 3, '0') || '_')"#,
+        &ids,
+        &old as &[Option<i32>]
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let renames: Vec<(String, String)> = renames
+        .into_iter()
+        .filter(|r| r.from != r.to)
+        .map(|r| (r.from, r.to))
+        .collect();
+    // Two videos trading numbers: park each under a name nothing has, then give the real one.
+    let parked: Vec<String> = renames
+        .iter()
+        .map(|(from, _)| format!("{from}.moving-{}", Uuid::new_v4().simple()))
+        .collect();
+    for ((from, _), park) in renames.iter().zip(&parked) {
+        crate::admin::settings::move_paths(&mut *conn, from, park).await?;
+    }
+    for ((_, to), park) in renames.iter().zip(&parked) {
+        crate::admin::settings::move_paths(&mut *conn, park, to).await?;
+    }
+    Ok(renames)
+}
+
+/// Renames the folders `renames` (from, to; below the file root `root`) on the NAS, through
+/// parked names so two folders can trade. A folder that isn't there yet has nothing to move. A
+/// folder whose new name is already taken on the NAS, or that holds a Kdenlive project saving
+/// paths into it in full (an older starter project, which a rename would break), stops the
+/// whole move: every folder already renamed goes back and the reason is returned.
+pub async fn rename_on_nas(root: &str, renames: &[(String, String)]) -> Result<(), String> {
+    use std::path::Path;
+    let root = Path::new(root);
+    let mut todo = Vec::new();
+    for (from, to) in renames {
+        let (old, new) = (root.join(from), root.join(to));
+        if !tokio::fs::try_exists(&old).await.unwrap_or(false) {
+            continue;
+        }
+        if tokio::fs::try_exists(&new).await.unwrap_or(true) {
+            return Err(format!(
+                "The NAS already has a folder {to}, so {from} can't take that name. Nothing moved."
+            ));
+        }
+        if let Some(project) = full_paths_inside(&old).await {
+            return Err(format!(
+                "{project} saves its files with full paths into {from}, so renaming the folder \
+                 would break it. Remake the starter project (new ones keep relative paths), then \
+                 move the episode. Nothing moved."
+            ));
+        }
+        todo.push((old, new));
+    }
+    let mut parked = Vec::new();
+    for (old, _) in &todo {
+        let park = std::path::PathBuf::from(format!(
+            "{}.moving-{}",
+            old.display(),
+            Uuid::new_v4().simple()
+        ));
+        if let Err(err) = tokio::fs::rename(old, &park).await {
+            undo(&parked).await;
+            return Err(format!(
+                "The NAS refused to rename {}: {err}. Nothing moved.",
+                old.display()
+            ));
+        }
+        parked.push((old.clone(), park));
+    }
+    let mut done: Vec<(std::path::PathBuf, std::path::PathBuf)> = Vec::new();
+    for ((old, new), (_, park)) in todo.iter().zip(&parked) {
+        if let Err(err) = tokio::fs::rename(park, new).await {
+            for (new, park) in &done {
+                let _ = tokio::fs::rename(new, park).await;
+            }
+            undo(&parked).await;
+            return Err(format!(
+                "The NAS refused to rename {}: {err}. Nothing moved.",
+                old.display()
+            ));
+        }
+        done.push((new.clone(), park.clone()));
+    }
+    Ok(())
+}
+
+/// Puts parked folders (original, parked) back.
+async fn undo(parked: &[(std::path::PathBuf, std::path::PathBuf)]) {
+    for (old, park) in parked {
+        let _ = tokio::fs::rename(park, old).await;
+    }
+}
+
+/// The first Kdenlive project in `folder` or one level down that names `folder` by its full
+/// path, so it would break if the folder were renamed.
+async fn full_paths_inside(folder: &std::path::Path) -> Option<String> {
+    let full = folder.to_string_lossy().to_string();
+    let canonical = tokio::fs::canonicalize(folder)
+        .await
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_else(|_| full.clone());
+    let mut dirs = vec![folder.to_path_buf()];
+    let mut depth = 0;
+    while depth < 2 && !dirs.is_empty() {
+        let mut next = Vec::new();
+        for dir in dirs {
+            let Ok(mut entries) = tokio::fs::read_dir(&dir).await else {
+                continue;
+            };
+            while let Ok(Some(entry)) = entries.next_entry().await {
+                let path = entry.path();
+                let Ok(kind) = entry.file_type().await else {
+                    continue;
+                };
+                if kind.is_dir() {
+                    next.push(path);
+                } else if path.extension().is_some_and(|e| e == "kdenlive") {
+                    let Ok(text) = tokio::fs::read_to_string(&path).await else {
+                        continue;
+                    };
+                    if text.contains(&format!("{full}/")) || text.contains(&format!("{canonical}/"))
+                    {
+                        return Some(entry.file_name().to_string_lossy().to_string());
+                    }
+                }
+            }
+        }
+        dirs = next;
+        depth += 1;
+    }
+    None
 }

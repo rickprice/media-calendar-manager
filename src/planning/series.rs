@@ -186,6 +186,9 @@ struct EpisodeRow {
     later: Option<Uuid>,
     /// Released or published already, so it stays in its slot.
     out: bool,
+    /// Its folder's name, when that names another episode number (it moved slots after its
+    /// folder was in use, and the app never renames a real folder).
+    stale_folder: Option<String>,
 }
 
 #[derive(Template)]
@@ -450,6 +453,10 @@ impl Resource for Series {
             sqlx::query!(
                 r#"SELECT e.pkid, e.episode AS "episode!", e.working_title, e.release AS "release!",
                           e.stage AS "stage!", e.out AS "out!",
+                          CASE WHEN substring(e.folder_name, '^E([0-9]+)_')::int
+                                    IS DISTINCT FROM e.episode_number
+                                AND substring(e.folder_name, '^E([0-9]+)_') IS NOT NULL
+                               THEN e.folder_name END AS stale_folder,
                           CASE WHEN NOT e.out AND NOT e.earlier_out THEN e.earlier END AS earlier,
                           CASE WHEN NOT e.out AND NOT e.later_out THEN e.later END AS later
                      FROM (SELECT x.*,
@@ -460,6 +467,7 @@ impl Resource for Series {
                              FROM (SELECT v.pkid, v.format_id, v.release_local, v.episode_number,
                                           coalesce(v.episode_number::text, '') AS episode,
                                           v.working_title, to_char(v.release_local, $2) AS release,
+                                          regexp_replace(v.folder_path, '^.*/', '') AS folder_name,
                                           coalesce(u.label, ws.label) AS stage,
                                           (local_to_utc(v.release_local, tz.code) <= now()
                                            OR EXISTS (SELECT 1 FROM publications p
@@ -489,6 +497,7 @@ impl Resource for Series {
                 earlier: r.earlier,
                 later: r.later,
                 out: r.out,
+                stale_folder: r.stale_folder,
             })
             .collect()
         } else {
