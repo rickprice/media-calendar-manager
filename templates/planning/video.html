@@ -74,7 +74,7 @@
         <tr>
             <td><a href="/assets/{{ a.pkid }}">{{ a.name }}</a></td>
             <td>{{ a.kind }}</td>
-            <td>{% if a.segment.is_empty() %}Whole video{% else %}{{ a.segment }}{% endif %}</td>
+            <td>{{ a.segment }}</td>
             <td>{% if a.waiting %}<strong>{{ a.stage }}</strong>{% else %}{{ a.stage }}{% endif %}</td>
             <td>{{ a.needed }}</td>
         </tr>

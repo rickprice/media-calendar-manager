@@ -625,8 +625,8 @@ impl Resource for Videos {
             Some(
                 sqlx::query!(
                     r#"SELECT a.pkid, a.name, k.label AS kind, coalesce(su.label, ws.label) AS "stage!",
-                              coalesce(g.title, '') AS "segment!",
-                              to_char(u.needed_at AT TIME ZONE $2, $3) AS "needed!",
+                              string_agg(coalesce(g.title, 'Whole video'), ', ' ORDER BY g.position NULLS FIRST) AS "segment!",
+                              to_char(min(u.needed_at) AT TIME ZONE $2, $3) AS "needed!",
                               ws.code NOT IN ('ready', 'approved', 'not_needed') AS "waiting!"
                          FROM asset_uses u
                          JOIN assets a ON a.pkid = u.asset_id
@@ -635,7 +635,8 @@ impl Resource for Videos {
                          JOIN workflow_states ws ON ws.pkid = a.state_id
                          LEFT JOIN segments g ON g.pkid = u.segment_id
                         WHERE u.video_id = $1
-                        ORDER BY u.needed_at, g.position NULLS FIRST, lower(a.name)"#,
+                        GROUP BY a.pkid, a.name, k.label, su.label, ws.label, ws.code
+                        ORDER BY min(u.needed_at), lower(a.name)"#,
                     ctx.id,
                     zone,
                     SHOW_TIME
