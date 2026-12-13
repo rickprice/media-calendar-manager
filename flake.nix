@@ -70,9 +70,12 @@
               pkgs.pkg-config
               pkgs.libraw
               pkgs.ffmpeg
+              # field-label's LibRaw bindings (RAW slates) need this for bindgen: it sets
+              # LIBCLANG_PATH and, critically, BINDGEN_EXTRA_CLANG_ARGS with the include
+              # paths to glibc's dev headers, the same way packages.default's
+              # nativeBuildInputs already does for the real build.
+              pkgs.rustPlatform.bindgenHook
             ];
-            # field-label's LibRaw bindings (RAW slates) need libclang for bindgen.
-            LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
 
             # Peer-auth local socket, matching docs/deployment.md.
             DATABASE_URL = "postgres:///media_calendar?host=/run/postgresql";
