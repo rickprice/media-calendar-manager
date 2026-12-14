@@ -4,20 +4,22 @@
 
 {% block head %}
 <style>
-    /* Only the form itself goes on paper: black on white, no card, compact enough for one or
-       two pages, with room to sign. */
+    /* Only the form itself goes on paper: black on white, no card, on one US Letter page: the
+       numbered terms in two columns at 11 point, half-inch margins, the details and the signing lines full width, with room
+       to sign. */
     @media print {
-        @page { margin: 15mm; }
+        @page { size: letter; margin: 0.5in; }
         body > header, nav[aria-label="breadcrumb"], aside { display: none; }
         :root, body, main, article { background: #fff !important; color: #000 !important; }
         main.container { max-width: none; padding: 0; }
         article { box-shadow: none !important; border: 0 !important; padding: 0 !important; margin: 0 !important; }
-        article { font-size: 10.5pt; line-height: 1.35; }
-        article h1 { font-size: 16pt; margin-bottom: 0.3em; }
-        article li { margin-bottom: 0.45em; }
-        article p { margin-bottom: 0.9em; }
-        article li, article p { break-inside: avoid; }
-        article hr { margin: 0.8em 0; border-color: #000; }
+        article { font-size: 11pt; line-height: 1.2; }
+        article h1 { font-size: 15pt; margin-bottom: 0.1em; }
+        article p { margin-bottom: 0.8em; }
+        article ol { columns: 2; column-gap: 7mm; font-size: 11pt; line-height: 1.2; margin: 0.3em 0 0.6em; padding-left: 1.3em; }
+        article li { margin-bottom: 0.25em; break-inside: avoid; }
+        article p { break-inside: avoid; }
+        article hr { margin: 0.5em 0; border-color: #000; }
         figure { break-inside: avoid; }
     }
     /* The code has the last page to itself, filling it, with what it says in large type. */

@@ -44,15 +44,11 @@ Form {{ form_number }} · printed {{ printed_on }}
    of Canada that apply there. It is the whole agreement between us about my likeness in these
    recordings. I have read it and understand it, and I sign it freely.
 
-**Payment (if any):** {{ line }}
+**Signature:** {{ line }}&emsp;**Date:** {{ short_line }}
 
-**Signature:** {{ line }} **Date:** {{ short_line }}
+**Printed name:** {{ line }}&emsp;**Payment (if any):** {{ short_line }}
 
-**Printed name:** {{ line }}
-
-**Address:** {{ line }}
-
-**Phone or email:** {{ line }}
+**Address:** {{ line }}&emsp;**Phone or email:** {{ short_line }}
 
 ---
 
@@ -60,12 +56,12 @@ Form {{ form_number }} · printed {{ printed_on }}
 sign for them, I agree to this release on their behalf and on my own, and I will not make any
 claim against the Producer for a use this release permits.
 
-**Parent or guardian's signature:** {{ line }} **Date:** {{ short_line }}
+**Parent or guardian's signature:** {{ line }}&emsp;**Date:** {{ short_line }}
 
 **Printed name:** {{ line }}
 
 ---
 
-**For the Producer:** {{ line }} **Date:** {{ short_line }}
+**For the Producer:** {{ line }}&emsp;**Date:** {{ short_line }}
 
 **Witness (optional):** {{ line }}
