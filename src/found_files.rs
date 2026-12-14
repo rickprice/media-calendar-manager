@@ -201,10 +201,14 @@ pub struct Scanned {
     pub found: usize,
     /// New finds in folders that add by themselves, now assets.
     pub added: usize,
+    /// What reading the paperwork inbox did.
+    pub paperwork: crate::paperwork::Inbox,
 }
 
-/// Walks every live calendar's folder and lists the files no asset or earlier find has yet.
-/// None when there is no file root. Everything it writes is recorded as the server's.
+/// Walks every live calendar's folder and lists the files no asset or earlier find has yet,
+/// then reads and files the paperwork inbox (`paperwork::file_inbox`), both before it returns;
+/// reading the new finds' slates follows in the background (video is slow). None when there is
+/// no file root. Everything it writes is recorded as the server's.
 pub async fn scan(pool: &PgPool, meta: &RequestMeta) -> Result<Option<Scanned>, AppError> {
     let mut conn = pool.acquire().await?;
     let Some(root) = files::root(&mut conn).await? else {
@@ -292,8 +296,10 @@ pub async fn scan(pool: &PgPool, meta: &RequestMeta) -> Result<Option<Scanned>, 
     tx.commit().await?;
     // Read the new finds' slates, off this request: video can take a while.
     crate::slates::read_soon(pool.clone());
-    // And file the scanned paperwork that has arrived.
-    crate::paperwork::file_soon(pool.clone());
+    // And file the scanned paperwork that has arrived, now, so the page can say what it did.
+    done.paperwork = crate::paperwork::file_inbox(pool, meta)
+        .await?
+        .unwrap_or_default();
     Ok(Some(done))
 }
 
@@ -326,9 +332,13 @@ pub fn scan_every_hour(pool: PgPool) {
                 Err(err) => tracing::warn!("making the standard folders failed: {err:?}"),
             }
             match scan(&pool, &RequestMeta::server("file scanner")).await {
-                Ok(Some(done)) => {
-                    tracing::info!(found = done.found, added = done.added, "file scan")
-                }
+                Ok(Some(done)) => tracing::info!(
+                    found = done.found,
+                    added = done.added,
+                    paperwork_filed = done.paperwork.filed,
+                    paperwork_left = done.paperwork.left,
+                    "file scan"
+                ),
                 Ok(None) => {}
                 Err(err) => tracing::warn!("file scan failed: {err:?}"),
             }
@@ -486,6 +496,8 @@ struct ListPage {
     upload_to: Vec<UploadChoice>,
     kinds: Vec<KindChoice>,
     can_scan: bool,
+    /// Every file found so far on calendars the viewer sees, and how many still wait.
+    totals: (i64, i64),
     notice: Option<String>,
     error: Option<String>,
 }
@@ -496,6 +508,10 @@ struct ListQuery {
     added: Option<usize>,
     ignored: Option<usize>,
     filed: Option<usize>,
+    /// What the look did in the paperwork inbox.
+    paper_filed: Option<usize>,
+    paper_left: Option<usize>,
+    paper_waiting: Option<usize>,
     uploaded: Option<usize>,
     error: Option<String>,
 }
@@ -515,13 +531,21 @@ async fn list(
         return Err(AppError::Forbidden);
     }
     let notice = match (query.found, query.added, query.ignored) {
-        (Some(found), added, _) => Some(match added.unwrap_or(0) {
-            0 => format!("Looked for new files: {found} new."),
-            added => format!(
-                "Looked for new files: {found} new to check, and {added} added by themselves \
-                 from folders set to do that."
-            ),
-        }),
+        (Some(found), added, _) => Some(format!(
+            "{} {}",
+            match added.unwrap_or(0) {
+                0 => format!("Looked for new files: {found} new."),
+                added => format!(
+                    "Looked for new files: {found} new to check, and {added} added by \
+                     themselves from folders set to do that."
+                ),
+            },
+            crate::paperwork::inbox_text(
+                query.paper_filed.unwrap_or(0),
+                query.paper_left.unwrap_or(0),
+                query.paper_waiting.unwrap_or(0)
+            )
+        )),
         (None, Some(added), _) => Some(format!("Added {added} as new assets.")),
         (None, None, Some(ignored)) => Some(format!("Ignored {ignored}.")),
         _ if query.uploaded.is_some() => Some(format!(
@@ -604,10 +628,21 @@ async fn render_list(
     })
     .collect();
     let upload_to = upload_choices(&mut conn, &signed_in.access).await?;
+    let totals = sqlx::query!(
+        r#"SELECT count(*) AS "found!",
+                  count(*) FILTER (WHERE asset_id IS NULL AND ignored_at IS NULL) AS "open!"
+             FROM found_files f
+            WHERE $1 OR f.calendar_id = ANY($2)"#,
+        all,
+        &ids
+    )
+    .fetch_one(&mut *conn)
+    .await?;
     render(ListPage {
         csrf_token: csrf::token(session).await?,
         rows,
         upload_to,
+        totals: (totals.found, totals.open),
         kinds: kind_choices(&mut conn).await?,
         can_scan: may_scan(&signed_in.access),
         notice,
@@ -647,7 +682,14 @@ async fn scan_now(
         return Err(AppError::Forbidden);
     }
     let to = match scan(&state.pool, &meta).await? {
-        Some(done) => format!("{PATH}?found={}&added={}", done.found, done.added),
+        Some(done) => format!(
+            "{PATH}?found={}&added={}&paper_filed={}&paper_left={}&paper_waiting={}",
+            done.found,
+            done.added,
+            done.paperwork.filed,
+            done.paperwork.left,
+            done.paperwork.waiting
+        ),
         None => format!("{PATH}?error=no_root"),
     };
     Ok(Redirect::to(&to).into_response())

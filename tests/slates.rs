@@ -428,7 +428,7 @@ async fn a_shoot_has_a_slate_and_its_footage_is_filed_by_it(pool: PgPool) {
     let page = submit(&mut dana, "/found-files", "/found-files/scan", &[]).await;
     assert_eq!(
         page.location.as_deref(),
-        Some("/found-files?found=0&added=0")
+        Some("/found-files?found=0&added=0&paper_filed=0&paper_left=0&paper_waiting=0")
     );
 
     // ===== Added as an asset, it belongs to the shoot =====

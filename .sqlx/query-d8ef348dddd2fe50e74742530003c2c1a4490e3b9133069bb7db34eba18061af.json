@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"found!\",\n                  count(*) FILTER (WHERE asset_id IS NULL AND ignored_at IS NULL) AS \"open!\"\n             FROM found_files f\n            WHERE $1 OR f.calendar_id = ANY($2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "found!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "open!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "d8ef348dddd2fe50e74742530003c2c1a4490e3b9133069bb7db34eba18061af"
+}

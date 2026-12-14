@@ -25,7 +25,7 @@ use std::{
 
 use askama::Template;
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::header,
     response::{IntoResponse, Redirect, Response},
     routing::{get, post},
@@ -958,9 +958,31 @@ struct Scan {
     modified: DateTime<Utc>,
 }
 
-/// Reads and files every scan in the inbox the server hasn't read in its present state.
-/// Returns how many it read; None when there is no file root.
-pub async fn file_inbox(pool: &PgPool, meta: &RequestMeta) -> Result<Option<usize>, AppError> {
+/// What one read of the inbox did.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Inbox {
+    /// New scans filed by their labels.
+    pub filed: usize,
+    /// New scans left in the inbox, each with its reason on Scanned paperwork.
+    pub left: usize,
+    /// Scans less than a minute old, still being written: read at the next look.
+    pub waiting: usize,
+}
+
+impl Inbox {
+    /// How many new scans were read.
+    pub fn read(&self) -> usize {
+        self.filed + self.left
+    }
+}
+
+/// Only one read of the inbox runs at a time; another waits for it.
+static FILING: Semaphore = Semaphore::const_new(1);
+
+/// Reads and files every scan in the inbox the server hasn't read in its present state. None
+/// when there is no file root. Part of every look for new files (`found_files::scan`).
+pub async fn file_inbox(pool: &PgPool, meta: &RequestMeta) -> Result<Option<Inbox>, AppError> {
+    let _running = FILING.acquire().await.map_err(|_| AppError::Internal)?;
     let mut conn = pool.acquire().await?;
     let Some(root) = files::root(&mut conn).await? else {
         return Ok(None);
@@ -968,20 +990,27 @@ pub async fn file_inbox(pool: &PgPool, meta: &RequestMeta) -> Result<Option<usiz
     drop(conn);
     let root_path = PathBuf::from(&root.path);
     let settled = Utc::now() - chrono::Duration::seconds(SETTLE_SECONDS);
-    let scans: Vec<Scan> = tokio::task::spawn_blocking(move || {
-        found_files::walk(&root_path, INBOX, &[])
+    let (scans, waiting): (Vec<Scan>, usize) = tokio::task::spawn_blocking(move || {
+        let (settled, fresh): (Vec<_>, Vec<_>) = found_files::walk(&root_path, INBOX, &[])
             .into_iter()
-            .filter(|seen| readable(&seen.path) && seen.modified <= settled)
+            .filter(|seen| readable(&seen.path))
+            .partition(|seen| seen.modified <= settled);
+        let scans = settled
+            .into_iter()
             .map(|seen| Scan {
                 path: seen.path,
                 // As the database keeps it, so the next look finds the same time.
                 modified: seen.modified.trunc_subsecs(6),
             })
-            .collect()
+            .collect();
+        (scans, fresh.len())
     })
     .await
     .map_err(|_| AppError::Internal)?;
-    let mut read = 0;
+    let mut done = Inbox {
+        waiting,
+        ..Inbox::default()
+    };
     for scan in scans {
         let known = sqlx::query_scalar!(
             r#"SELECT EXISTS (SELECT 1 FROM paperwork_scans
@@ -1000,20 +1029,24 @@ pub async fn file_inbox(pool: &PgPool, meta: &RequestMeta) -> Result<Option<usiz
         let label = tokio::task::spawn_blocking(move || read_file(&file))
             .await
             .map_err(|_| AppError::Internal)?;
-        file_scan(pool, meta, &root.path, &scan, label).await?;
-        read += 1;
+        if file_scan(pool, meta, &root.path, &scan, label).await? {
+            done.filed += 1;
+        } else {
+            done.left += 1;
+        }
     }
-    Ok(Some(read))
+    Ok(Some(done))
 }
 
-/// Files one scan by the label read from it, and records what became of it.
+/// Files one scan by the label read from it, and records what became of it. Whether it was
+/// filed.
 async fn file_scan(
     pool: &PgPool,
     meta: &RequestMeta,
     root: &str,
     scan: &Scan,
     label: Result<Option<(u32, LabelPayload)>, String>,
-) -> Result<(), AppError> {
+) -> Result<bool, AppError> {
     let outcome = match label {
         Err(why) => left(why),
         Ok(None) => left(if field_label::pdf::is_pdf(FsPath::new(&scan.path)) {
@@ -1059,7 +1092,7 @@ async fn file_scan(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(())
+    Ok(to.is_some())
 }
 
 /// Files a scan whose label is paperwork label `number` of `kind`. The file moves first and
@@ -1405,24 +1438,6 @@ async fn already_filed(conn: &mut PgConnection, number: i64) -> Result<bool, sql
     .await
 }
 
-/// Only one filer runs at a time; a second call while it runs does nothing, since the running
-/// one reaches the new scans too.
-static FILING: Semaphore = Semaphore::const_new(1);
-
-/// Files the inbox's new scans, after the request that asked has answered.
-pub fn file_soon(pool: PgPool) {
-    tokio::spawn(async move {
-        let Ok(_running) = FILING.try_acquire() else {
-            return;
-        };
-        match file_inbox(&pool, &RequestMeta::server("paperwork filer")).await {
-            Ok(Some(read)) if read > 0 => tracing::info!(read, "scanned paperwork read"),
-            Ok(_) => {}
-            Err(err) => tracing::warn!("filing scanned paperwork failed: {err:?}"),
-        }
-    });
-}
-
 // ===== The Scanned paperwork page =====
 
 /// Who may see what scans became of: names of people are in the paths.
@@ -1442,15 +1457,42 @@ struct ScanRow {
 #[template(path = "paperwork/scans.html")]
 struct ScansPage {
     csrf_token: String,
+    /// What the look just asked for did.
+    notice: Option<String>,
+    /// Every scan read so far, how many were filed, and how many weren't.
+    totals: (i64, i64, i64),
     inbox: String,
     rows: Vec<ScanRow>,
     your_zone: String,
+}
+
+/// What a look for new files did, as the Scanned paperwork page was sent back to say.
+#[derive(Deserialize, Default)]
+struct Looked {
+    filed: Option<usize>,
+    left: Option<usize>,
+    waiting: Option<usize>,
+    found: Option<usize>,
+    no_root: Option<u8>,
+}
+
+/// The words for what a read of the inbox did, for this page and Found files.
+pub fn inbox_text(filed: usize, left: usize, waiting: usize) -> String {
+    let mut text = format!("Scanned paperwork: {filed} filed, {left} left in the inbox");
+    if waiting > 0 {
+        text.push_str(&format!(
+            ", and {waiting} still arriving (less than a minute old), read at the next look"
+        ));
+    }
+    text.push('.');
+    text
 }
 
 async fn scans_page(
     State(state): State<AppState>,
     signed_in: SignedIn,
     session: Session,
+    Query(looked): Query<Looked>,
 ) -> Result<Response, AppError> {
     if !may_see_scans(&signed_in.access) {
         return Err(AppError::Forbidden);
@@ -1474,7 +1516,27 @@ async fn scans_page(
         problem: r.problem,
     })
     .collect();
+    let notice = if looked.no_root.is_some() {
+        Some("There is no file root yet: an admin sets it under Admin > Settings.".to_string())
+    } else {
+        looked.filed.map(|filed| {
+            format!(
+                "Looked for new files: {} new on Found files. {}",
+                looked.found.unwrap_or(0),
+                inbox_text(filed, looked.left.unwrap_or(0), looked.waiting.unwrap_or(0))
+            )
+        })
+    };
+    let totals = sqlx::query!(
+        r#"SELECT count(*) AS "read!", count(filed_path) AS "filed!",
+                  count(problem) AS "left!"
+             FROM paperwork_scans"#
+    )
+    .fetch_one(&state.pool)
+    .await?;
     render(ScansPage {
+        notice,
+        totals: (totals.read, totals.filed, totals.left),
         csrf_token: csrf::token(&session).await?,
         inbox: INBOX.into(),
         rows,
@@ -1491,14 +1553,22 @@ async fn look_now(
     State(state): State<AppState>,
     signed_in: SignedIn,
     session: Session,
+    meta: RequestMeta,
     Form(form): Form<LookForm>,
 ) -> Result<Response, AppError> {
     csrf::verify(&session, &form.csrf_token).await?;
     if !may_see_scans(&signed_in.access) {
         return Err(AppError::Forbidden);
     }
-    file_soon(state.pool.clone());
-    Ok(Redirect::to("/paperwork").into_response())
+    // The whole look: the NAS for Found files and the inbox, before the page comes back.
+    let to = match found_files::scan(&state.pool, &meta).await? {
+        Some(done) => format!(
+            "/paperwork?found={}&filed={}&left={}&waiting={}",
+            done.found, done.paperwork.filed, done.paperwork.left, done.paperwork.waiting
+        ),
+        None => "/paperwork?no_root=1".to_string(),
+    };
+    Ok(Redirect::to(&to).into_response())
 }
 
 #[cfg(test)]

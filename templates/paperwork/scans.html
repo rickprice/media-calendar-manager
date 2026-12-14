@@ -6,13 +6,17 @@
 
 {% block content %}
 <h1>Scanned paperwork</h1>
-<p>Scans saved in <code>{{ inbox }}/</code> on the NAS are read after every look for new
-   files. A release form printed from a person's or a place's page becomes their signed
-   release; a paperwork folder's cover sheet moves the scan into its folder. Anything else
-   stays in the inbox for a person to file.</p>
+{% if let Some(notice) = notice %}<p role="status">{{ notice }}</p>{% endif %}
+<p><strong>So far:</strong> {{ totals.0 }} scans read, {{ totals.1 }} filed, {{ totals.2 }} not filed (why is below).</p>
+<p>Scans saved in <code>{{ inbox }}/</code> on the NAS are read in every look for new files
+   (hourly, from Found files, or with the button here: they are one check). A release form
+   printed from a person's or a place's page becomes their signed release; a paperwork
+   folder's cover sheet moves the scan into its folder. Anything else stays in the inbox for
+   a person to file. A scan less than a minute old is read at the next look, in case the
+   scanner is still writing it.</p>
 <form method="post" action="/paperwork/look">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <button type="submit">Read the inbox now</button>
+    <button type="submit">Look for new files now</button>
 </form>
 {% if rows.is_empty() %}
 <p>Nothing read yet.</p>
