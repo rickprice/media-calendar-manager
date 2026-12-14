@@ -305,7 +305,7 @@ says its kind, so it is never taken for a shoot's slate:
   (`_company/paperwork/receipts`) and prints its cover sheet. It can be used again and again.
 
 Scan into `_company/paperwork/inbox/` (a PDF, or a phone photo of the page). After every look
-for new files (hourly, or "Read the inbox now" on Scanned paperwork), the server reads each new
+for new files (hourly, "Look for new files" on Found files, or "Look for new files now" on Scanned paperwork: one check, which files the inbox before the page comes back and says what it did), the server reads each new
 scan once, looking at the last 20 pages from the end (rendered at 300 dpi, so print the code at
 least 2 inches across), and files it as the server:
 

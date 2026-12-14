@@ -128,7 +128,7 @@ async fn new_files_on_the_nas_become_assets_when_someone_says_so(pool: PgPool) {
     let page = submit(&mut dana, "/found-files", "/found-files/scan", &[]).await;
     assert_eq!(
         page.location.as_deref(),
-        Some("/found-files?found=4&added=1"),
+        Some("/found-files?found=4&added=1&paper_filed=0&paper_left=0&paper_waiting=0"),
         "{}",
         page.body
     );
@@ -243,7 +243,7 @@ async fn new_files_on_the_nas_become_assets_when_someone_says_so(pool: PgPool) {
     let page = submit(&mut dana, "/found-files", "/found-files/scan", &[]).await;
     assert_eq!(
         page.location.as_deref(),
-        Some("/found-files?found=1&added=0")
+        Some("/found-files?found=1&added=0&paper_filed=0&paper_left=0&paper_waiting=0")
     );
     let junk = found_id(&pool, "main-brand/inbox/junk.mov").await;
     let page = submit(
@@ -266,7 +266,7 @@ async fn new_files_on_the_nas_become_assets_when_someone_says_so(pool: PgPool) {
     let page = submit(&mut dana, "/found-files", "/found-files/scan", &[]).await;
     assert_eq!(
         page.location.as_deref(),
-        Some("/found-files?found=0&added=0")
+        Some("/found-files?found=0&added=0&paper_filed=0&paper_left=0&paper_waiting=0")
     );
 
     // Another calendar's finds aren't theirs to see.

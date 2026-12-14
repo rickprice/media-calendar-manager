@@ -346,8 +346,19 @@ async fn signed_forms_and_cover_sheets_file_themselves(pool: PgPool) {
         &Utc::now().to_rfc3339(),
     );
 
-    let read = paperwork::file_inbox(&pool, &meta()).await.unwrap();
-    assert_eq!(read, Some(5));
+    let read = paperwork::file_inbox(&pool, &meta())
+        .await
+        .unwrap()
+        .unwrap();
+    // Three filed, two left; the fresh one waits.
+    assert_eq!(
+        read,
+        paperwork::Inbox {
+            filed: 3,
+            left: 2,
+            waiting: 1
+        }
+    );
 
     // The talent release is filed with the person, dated when it was scanned.
     let release = sqlx::query!(
@@ -431,8 +442,20 @@ async fn signed_forms_and_cover_sheets_file_themselves(pool: PgPool) {
         &signed_form(&talent_label),
         "2026-12-04 13:00:00Z",
     );
-    let read = paperwork::file_inbox(&pool, &meta()).await.unwrap();
-    assert_eq!(read, Some(1));
+    // One look does both: the Found files button reads the inbox too, and says what it did.
+    let page = submit(&mut admin, "/found-files", "/found-files/scan", &[]).await;
+    let page = admin.get(page.location.as_deref().unwrap()).await;
+    assert!(
+        page.body
+            .contains("Scanned paperwork: 0 filed, 1 left in the inbox, and 1 still arriving"),
+        "{}",
+        page.body
+    );
+    assert!(
+        page.body.contains("So far:</strong> 0 files found"),
+        "{}",
+        page.body
+    );
     let (to, why) = scan_outcome(&pool, &again).await;
     assert_eq!(to, None);
     assert!(why.unwrap().contains("already filed"));
@@ -448,6 +471,12 @@ async fn signed_forms_and_cover_sheets_file_themselves(pool: PgPool) {
     // The page lists what happened, for people who may see talent.
     let page = dana.get("/paperwork").await;
     assert_eq!(page.status, StatusCode::OK);
+    // Counted from everything read so far, so a second look shows the total going up.
+    assert!(
+        page.body.contains("6 scans read, 3 filed, 3 not filed"),
+        "{}",
+        page.body
+    );
     assert!(
         page.body.contains(&format!("Filed as {expected}")),
         "{}",

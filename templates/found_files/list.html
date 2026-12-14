@@ -12,12 +12,14 @@
        the sound); check them, then add the file as a new asset, match it to a planned
        asset on its page, or ignore it.</p>
     {% if let Some(notice) = notice %}<p role="status">{{ notice }}</p>{% endif %}
+    <p><strong>So far:</strong> {{ totals.0 }} files found, {{ totals.1 }} waiting to be added, matched or ignored.</p>
     {% if let Some(error) = error %}<p role="alert"><strong>{{ error }}</strong></p>{% endif %}
     {% if can_scan %}
     <form method="post" action="/found-files/scan">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button type="submit" class="secondary">Look for new files</button>
-        <small>The server also looks every hour. It only reads the NAS.</small>
+        <small>The server also looks every hour. The same look reads and files the scanned
+           paperwork inbox.</small>
     </form>
     {% endif %}
 </article>
