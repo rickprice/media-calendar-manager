@@ -192,8 +192,8 @@ pub fn term(months: Option<i32>) -> String {
 /// The values a form is filled in with: field name to plain text (`covers` is Markdown).
 pub type Values = BTreeMap<&'static str, String>;
 
-const LINE: usize = 36;
-const SHORT_LINE: usize = 14;
+const LINE: usize = 32;
+const SHORT_LINE: usize = 18;
 
 fn blank(length: usize) -> String {
     "\\_".repeat(length)

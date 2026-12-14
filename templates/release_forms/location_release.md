@@ -47,20 +47,16 @@ Form {{ form_number }} · printed {{ printed_on }}
    of Canada that apply there. It is the whole agreement between us about the property and these
    recordings. I have read it and understand it, and I sign it freely.
 
-**Fee (if any):** {{ line }}
+**Fee (if any):** {{ short_line }}&emsp;**Days and times agreed:** {{ line }}
 
-**Days and times agreed:** {{ line }}
+**Signature:** {{ line }}&emsp;**Date:** {{ short_line }}
 
-**Signature:** {{ line }} **Date:** {{ short_line }}
-
-**Printed name:** {{ line }}
+**Printed name:** {{ line }}&emsp;**Phone or email:** {{ short_line }}
 
 **Title or relationship to the property (owner, manager, tenant):** {{ line }}
 
-**Phone or email:** {{ line }}
-
 ---
 
-**For the Producer:** {{ line }} **Date:** {{ short_line }}
+**For the Producer:** {{ line }}&emsp;**Date:** {{ short_line }}
 
 **Printed name:** {{ line }}
