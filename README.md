@@ -172,6 +172,74 @@ The `sqlx offline data` check (`.github/workflows/sqlx-offline.yml`) runs the `-
 pull request and push to `main` against a freshly migrated Postgres, then builds the workspace
 offline, so a pull request with stale `.sqlx/` fails before it merges.
 
+## Release forms
+
+Talent (model) releases and location releases print from the app, ready to sign by hand:
+
+- **A shoot's page** ("Release forms to print"): a talent release for each person booked, and a
+  location release for the shoot's place, filled in from the shoot (its name, day, video,
+  calendar and place, and the person's part on it).
+- **A person's or a place's page** ("Print a release form to sign"), filled in with them.
+- **Blank forms** at `/release-forms/talent` and `/release-forms/location` (linked from those
+  pages and from Admin > Settings), with only the company filled in.
+
+Every form names the company as the Producer: set its name and address in **Admin > Settings >
+Release forms**. A form printed for someone ends with a page of its own holding its field-label QR
+code, as large as the page allows, and what the code says (form number, release, person or place,
+who grants it, Producer, when printed) in 15 point type; scanned into `_company/paperwork/inbox/` once signed,
+it files itself as their signed release (see "Scanned paperwork" in
+[docs/nas-layout.md](docs/nas-layout.md)). A blank form has no code and is filed by hand. Each
+printed form keeps its filled-in text, so a reprint always says what the signed copy says.
+
+> **Not legal advice.** The built-in wording (`templates/release_forms/`) was written for
+> Ontario, Canada, as a starting point: governed by Ontario law, with performer's consent and a
+> moral rights waiver under the *Copyright Act* (Canada), a parent or guardian's signature for
+> anyone under 18, and a note on personal information. Have a lawyer review it before relying on
+> it, or use theirs instead.
+
+### Using your own wording (a lawyer's)
+
+The wording is a Markdown template, so it can be replaced without touching the code or
+rebuilding:
+
+1. Download the built-in wording from Admin > Settings > Release forms ("Built-in wording"), or
+   copy `templates/release_forms/talent_release.md` / `location_release.md`.
+2. Put the lawyer's text in it, keeping the fields below where the details go. Headings
+   (`#`), **bold**, numbered lists and `---` lines all print.
+3. Save it on the NAS, below the file root, as
+   `_company/paperwork/forms/talent_release.md` or `_company/paperwork/forms/location_release.md`.
+
+The next form printed uses it, and Admin > Settings says which wording each form uses. Anything
+in double braces that isn't a field below prints as written, and the settings page lists it so a
+typo shows. If the file is there but can't be used (empty, unreadable, over 256 KB), forms
+refuse to print instead of falling back to other wording. Delete the file to go back to the
+built-in wording. To change the built-in wording for everyone, edit the files in
+`templates/release_forms/` (they are built into the app).
+
+| Field | Prints |
+|---|---|
+| `{{ company }}` | The company's name (Admin > Settings), the Producer |
+| `{{ company_address }}` | The company's address (Admin > Settings) |
+| `{{ name }}` | Talent release: the person's name |
+| `{{ part }}` | Talent release printed from a shoot: their part on it (Host, Guest) |
+| `{{ location }}` | The place's name (on a talent release: the shoot's place) |
+| `{{ location_address }}` | The place's address |
+| `{{ holder }}` | Location release: who signs for the place |
+| `{{ covers }}` | What the release covers, as typed when printing (Markdown) |
+| `{{ term }}` | How long it lasts: "in perpetuity (it does not expire)" or "for 2 years from the day it is signed" |
+| `{{ shoot }}` | Printed from a shoot: the shoot's name |
+| `{{ shoot_date }}` | Printed from a shoot: the day it starts |
+| `{{ video }}` | Printed from a shoot: the video's working title |
+| `{{ calendar }}` | Printed from a shoot: the video's calendar (brand) |
+| `{{ form_number }}` | The form's number, also in its QR code ("(blank)" on a blank form) |
+| `{{ printed_on }}` | The day the form was made |
+| `{{ today }}` | The day it was made (today, on a blank form) |
+| `{{ line }}` | Always a long line to write on (signatures, names) |
+| `{{ short_line }}` | Always a short line to write on (dates) |
+
+A field with nothing to fill it (a blank form, a form printed from a person's page with no
+shoot) prints a line to write on instead.
+
 ## Kdenlive starter projects
 
 `crates/kdenlive` writes a Kdenlive project from a rundown: segments end to end with a coloured
@@ -214,6 +282,9 @@ See [crates/kdenlive/README.md](crates/kdenlive/README.md) for the YAML format.
 | `/publications` | GET, POST | Publishing: one per video and channel, with title, tags, visibility; channel grants see their channel's |
 | `/clearance-needs`, `/clearances` | GET, POST | Releases screen: the clearances each video needs and the signed copies |
 | `/assets/{id}/step`, `/publications/{id}/step` | POST | Move an asset or publication one step along its workflow |
+| `/talent/{id}/release-form`, `/locations/{id}/release-form` | POST | Make a release form to print (with `appointment_id`: filled in from that shoot) |
+| `/paperwork/{number}` | GET | A printed form or folder label, with its QR code |
+| `/release-forms/{talent,location}`, `/release-forms/{kind}/wording.md` | GET | A blank release form; the built-in wording to start your own from |
 | `/problems` | GET | Late stages, overdue milestones, assets not ready, uploads due and releases missing or expiring, problems first |
 
 ## License

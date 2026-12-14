@@ -20,6 +20,7 @@ pub mod paperwork;
 pub mod password;
 pub mod planning;
 pub mod project_sync;
+pub mod release_forms;
 pub mod shoots;
 pub mod signed;
 pub mod slates;
@@ -396,6 +397,7 @@ pub async fn build_router(pool: sqlx::PgPool, secure_cookies: bool) -> Result<Ro
         .merge(found_files::routes())
         .merge(slates::routes())
         .merge(paperwork::routes())
+        .merge(release_forms::routes())
         .merge(crud::resource_routes::<paperwork::PaperworkFolders>())
         .route("/", get(root))
         .with_state(state)

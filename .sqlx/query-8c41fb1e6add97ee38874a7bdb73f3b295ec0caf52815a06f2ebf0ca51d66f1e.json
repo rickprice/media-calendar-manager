@@ -1,16 +1,16 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT pkid FROM locations WHERE pkid = $1 AND archived_at IS NULL",
+  "query": "SELECT name FROM talent WHERE pkid = $1 AND archived_at IS NULL",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "pkid",
-        "type_info": "Uuid",
+        "name": "name",
+        "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "locations",
-            "name": "pkid"
+            "table": "talent",
+            "name": "name"
           }
         }
       }
@@ -24,5 +24,5 @@
       false
     ]
   },
-  "hash": "e4f32ac8abb7c82d687bd3bf092f0b495c19ed58a4986d5e3e4b476d22415fb5"
+  "hash": "8c41fb1e6add97ee38874a7bdb73f3b295ec0caf52815a06f2ebf0ca51d66f1e"
 }

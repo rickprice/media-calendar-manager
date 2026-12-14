@@ -985,6 +985,10 @@ struct HolderPage {
     now_local: String,
     your_zone: String,
     can_archive: bool,
+    /// What a release form printed here covers, as first shown in the box.
+    default_covers: &'static str,
+    /// Who signed the place's last release, to start the box with.
+    last_holder: String,
 }
 
 async fn holder_page(ctx: PageContext<'_>, kind: Kind2) -> Result<Response, AppError> {
@@ -1012,7 +1016,7 @@ async fn holder_page(ctx: PageContext<'_>, kind: Kind2) -> Result<Response, AppE
                 .await?
         }
     };
-    let forms = match kind {
+    let forms: Vec<FormRow> = match kind {
         Kind2::Talent => sqlx::query!(
             r#"SELECT pkid, '' AS "holder!",
                       to_char(signed_at AT TIME ZONE $2, $3) AS "signed!",
@@ -1105,6 +1109,7 @@ async fn holder_page(ctx: PageContext<'_>, kind: Kind2) -> Result<Response, AppE
     .collect();
     let folder = folders::view(&mut conn, folder_path).await?;
     let now_local = super::releases::now_local(&mut conn, zone).await?;
+    let last_holder = forms.first().map(|f| f.holder.clone()).unwrap_or_default();
     render(HolderPage {
         title: ctx.record.title,
         path,
@@ -1122,6 +1127,17 @@ async fn holder_page(ctx: PageContext<'_>, kind: Kind2) -> Result<Response, AppE
         can_file: company(access, screen, Permission::Insert),
         file_action: format!("{path}/{}/release", ctx.id),
         ask_holder: kind == Kind2::Location,
+        default_covers: match kind {
+            Kind2::Talent => {
+                "Every photograph, video and sound recording the Producer makes of me, and any \
+                 production the Producer makes from them."
+            }
+            Kind2::Location => {
+                "Filming at the property on the days agreed below, and any production the \
+                 Producer makes from those recordings."
+            }
+        },
+        last_holder,
         now_local,
         your_zone: zone.to_string(),
         can_archive: access.allows(screen, Permission::Delete, ctx.scope),

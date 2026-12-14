@@ -18,7 +18,7 @@ use sqlx::{PgConnection, Postgres, QueryBuilder};
 use tower_sessions::Session;
 use uuid::Uuid;
 
-use super::appointment_scope;
+use super::{appointment_scope, company};
 use crate::{
     access::{Access, Permission, Scope, Screen},
     admin::{INPUT_TIME, SHOW_TIME},
@@ -275,6 +275,28 @@ struct AppointmentPage {
     can_upload: bool,
     /// Its folder on the NAS (the shoot's footage), with the path to copy.
     folder: Option<folders::View>,
+    /// Release forms to print, filled in from the shoot; None when the person can't make them.
+    talent_forms: Option<Vec<FormOffer>>,
+    location_form: Option<LocationOffer>,
+    /// What a form printed here covers, as first shown in the box.
+    talent_covers: String,
+    location_covers: String,
+    can_print_blank_talent: bool,
+    can_print_blank_location: bool,
+}
+
+/// A person booked on the shoot, to print a release form for.
+struct FormOffer {
+    talent_id: Uuid,
+    name: String,
+}
+
+/// The shoot's saved place, to print a location release for.
+struct LocationOffer {
+    location_id: Uuid,
+    name: String,
+    /// Who signed its last release, to start the box with.
+    last_holder: String,
 }
 
 impl Resource for Appointments {
@@ -458,6 +480,11 @@ impl Resource for Appointments {
         let zone = ctx.signed_in.user.time_zone.as_str();
         let a = sqlx::query!(
             r#"SELECT a.video_id, v.working_title AS "working_title!", c.name AS calendar,
+                      a.name, to_char(a.starts_at AT TIME ZONE $2, $4) AS "day!",
+                      a.location_id, l.name AS "place?",
+                      (SELECT r.holder FROM location_releases r
+                        WHERE r.location_id = l.pkid AND r.archived_at IS NULL
+                        ORDER BY r.signed_at DESC LIMIT 1) AS "last_holder?",
                       to_char(a.starts_at AT TIME ZONE $2, $3) || ' to '
                         || to_char(a.ends_at AT TIME ZONE $2, $3) AS "when!",
                       coalesce(a.location, '') AS "location!",
@@ -467,10 +494,12 @@ impl Resource for Appointments {
                  FROM appointments a
                  JOIN planned_videos v ON v.pkid = a.video_id
                  JOIN calendars c ON c.pkid = a.calendar_id
+                 LEFT JOIN locations l ON l.pkid = a.location_id AND l.archived_at IS NULL
                 WHERE a.pkid = $1"#,
             ctx.id,
             zone,
-            SHOW_TIME
+            SHOW_TIME,
+            crate::release_forms::FORM_DATE
         )
         .fetch_one(&mut *conn)
         .await?;
@@ -508,8 +537,9 @@ impl Resource for Appointments {
         .collect();
         let access = &ctx.signed_in.access;
         let sees_releases = access.allows(Screen::Releases, Permission::View, ctx.scope);
-        let talent = sqlx::query!(
-            r#"SELECT b.pkid, t.name || coalesce(' (' || b.part || ')', '') AS "name!",
+        let talent_rows = sqlx::query!(
+            r#"SELECT b.pkid, t.pkid AS talent_id, t.name AS talent_name,
+                      t.name || coalesce(' (' || b.part || ')', '') AS "name!",
                       r.status AS "status?"
                  FROM appointment_talent b
                  JOIN talent t ON t.pkid = b.talent_id
@@ -519,23 +549,34 @@ impl Resource for Appointments {
             ctx.id
         )
         .fetch_all(&mut *conn)
-        .await?
-        .into_iter()
-        .map(|r| Booked {
-            pkid: r.pkid,
-            name: r.name,
-            note: if sees_releases {
-                match r.status.as_deref() {
-                    Some("ok") => "Release in hand",
-                    Some("expired") => "Release expired",
-                    _ => "No signed release yet",
-                }
-                .to_string()
-            } else {
-                String::new()
-            },
-        })
-        .collect();
+        .await?;
+        let can_print_talent = company(access, Screen::Talent, Permission::Insert);
+        let talent_forms = can_print_talent.then(|| {
+            talent_rows
+                .iter()
+                .map(|r| FormOffer {
+                    talent_id: r.talent_id,
+                    name: r.talent_name.clone(),
+                })
+                .collect()
+        });
+        let talent = talent_rows
+            .into_iter()
+            .map(|r| Booked {
+                pkid: r.pkid,
+                name: r.name,
+                note: if sees_releases {
+                    match r.status.as_deref() {
+                        Some("ok") => "Release in hand",
+                        Some("expired") => "Release expired",
+                        _ => "No signed release yet",
+                    }
+                    .to_string()
+                } else {
+                    String::new()
+                },
+            })
+            .collect();
         let needs = if access.allows(Screen::ShootNeeds, Permission::View, ctx.scope) {
             Some(
                 sqlx::query!(
@@ -609,6 +650,30 @@ impl Resource for Appointments {
         .fetch_one(&mut *conn)
         .await?;
         let folder = folders::view(&mut conn, folder_path).await?;
+        let location_form = match (a.location_id, a.place) {
+            (Some(location_id), Some(name))
+                if company(access, Screen::Locations, Permission::Insert) =>
+            {
+                Some(LocationOffer {
+                    location_id,
+                    name,
+                    last_holder: a.last_holder.unwrap_or_default(),
+                })
+            }
+            _ => None,
+        };
+        let shoot = format!(
+            "the shoot \"{}\" on {}, for the video \"{}\" ({})",
+            a.name, a.day, a.working_title, a.calendar
+        );
+        let talent_covers = format!(
+            "Recordings made of me during {shoot}, and any production the Producer makes from \
+             them."
+        );
+        let location_covers = format!(
+            "Filming at the property for {shoot}, and any production the Producer makes from \
+             those recordings."
+        );
         render(AppointmentPage {
             title: ctx.record.title,
             path: Self::PATH,
@@ -618,8 +683,8 @@ impl Resource for Appointments {
             notice: ctx.notice,
             csrf_token: ctx.csrf_token.to_string(),
             video_id: a.video_id,
-            video: a.working_title,
-            calendar: a.calendar,
+            video: a.working_title.clone(),
+            calendar: a.calendar.clone(),
             when: a.when,
             location: a.location,
             needed_by: a.needed_by,
@@ -638,6 +703,12 @@ impl Resource for Appointments {
                 Need::Screen(SCREEN, Permission::Delete, ctx.scope),
             ),
             can_upload: write::allowed(access, Need::Screen(SCREEN, Permission::Modify, ctx.scope)),
+            talent_forms,
+            location_form,
+            talent_covers,
+            location_covers,
+            can_print_blank_talent: company(access, Screen::Talent, Permission::View),
+            can_print_blank_location: company(access, Screen::Locations, Permission::View),
         })
     }
 }

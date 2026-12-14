@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block head %}
+<style>
+    /* Only the form itself goes on paper: black on white, no card, compact enough for one or
+       two pages, with room to sign. */
+    @media print {
+        @page { margin: 15mm; }
+        body > header, nav[aria-label="breadcrumb"], aside { display: none; }
+        :root, body, main, article { background: #fff !important; color: #000 !important; }
+        main.container { max-width: none; padding: 0; }
+        article { box-shadow: none !important; border: 0 !important; padding: 0 !important; margin: 0 !important; }
+        article { font-size: 10.5pt; line-height: 1.35; }
+        article h1 { font-size: 16pt; margin-bottom: 0.3em; }
+        article li { margin-bottom: 0.45em; }
+        article p { margin-bottom: 0.9em; }
+        article li, article p { break-inside: avoid; }
+        article hr { margin: 0.8em 0; border-color: #000; }
+        figure { break-inside: avoid; }
+    }
+    /* The code has the last page to itself, filling it, with what it says in large type. */
+    @media print {
+        article[aria-label="Filing code"] { break-before: page; break-inside: avoid; }
+        article[aria-label="Filing code"] img { width: 100%; max-width: 6.5in; height: auto; }
+        article[aria-label="Filing code"] table, article[aria-label="Filing code"] figcaption { font-size: 15pt; }
+        article[aria-label="Filing code"] th, article[aria-label="Filing code"] td { padding: 0.2em 0.5em 0.2em 0; border: 0; background: #fff; color: #000; }
+    }
+</style>
+{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb"><ul><li><a href="{{ back_link }}">{{ back_name }}</a></li><li>{{ title }}</li></ul></nav>
+
+<aside>
+    {% if let Some(number) = number %}
+    <p><small>Print this page (Ctrl+P, or Cmd+P on a Mac), have it signed, and scan it into <code>_company/paperwork/inbox/</code>
+       on the NAS. The server reads the code and files the scan as a signed release by itself.
+       Every copy of this page (form {{ number }}) carries the same code.</small></p>
+    {% else %}
+    <p><small>Print this page (Ctrl+P, or Cmd+P on a Mac). A blank form has no code. Once it is signed, file it by hand with "File a signed
+       release" on the person's or the place's page.</small></p>
+    {% endif %}
+</aside>
+
+{% if let Some(problem) = problem %}<p role="alert"><strong>{{ problem }}</strong></p>{% endif %}
+
+<article>
+    {{ text_html|safe }}
+</article>
+
+{% if let Some(number) = number %}
+<article aria-label="Filing code">
+    <table>
+        <tbody>
+        {% for (what, value) in metadata %}
+        <tr><th scope="row">{{ what }}</th><td>{{ value }}</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    <figure>
+        <img src="/paperwork/{{ number }}/label.svg" alt="Paperwork label {{ number }}" width="300" height="300">
+        <figcaption>Scan this page with the signed form: it files the scan as form {{ number }}. Keep the code clear of signatures, staples and folds.</figcaption>
+    </figure>
+</article>
+{% endif %}
+{% endblock %}

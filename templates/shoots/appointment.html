@@ -113,6 +113,55 @@
     {% if can_book %}<p><a href="/talent-bookings/new?appointment_id={{ id }}">Book talent</a></p>{% endif %}
 </article>
 
+{% if talent_forms.is_some() || location_form.is_some() || can_print_blank_talent || can_print_blank_location %}
+<article>
+    <h2>Release forms to print</h2>
+    <p>Each form is filled in from this shoot (who, its day, the video, the place) and carries a
+       code: once it is signed, scan it into <code>_company/paperwork/inbox/</code> on the NAS and
+       it files itself as the signed release.</p>
+    {% if let Some(offers) = talent_forms %}{% if !offers.is_empty() %}
+    <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="appointment_id" value="{{ id }}">
+        <label>What a talent release covers
+            <textarea name="covers" required rows="3">{{ talent_covers }}</textarea>
+            <small>Markdown. Printed on the form.</small>
+        </label>
+        <label>Lasts (months, optional)
+            <input type="number" name="valid_for_months" min="1" max="1200" step="1">
+            <small>Empty: it never expires.</small>
+        </label>
+        {% for o in offers %}
+        <button type="submit" formaction="/talent/{{ o.talent_id }}/release-form">Talent release for {{ o.name }}</button>
+        {% endfor %}
+    </form>
+    {% endif %}{% endif %}
+    {% if let Some(place) = location_form %}
+    <form method="post" action="/locations/{{ place.location_id }}/release-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="appointment_id" value="{{ id }}">
+        <label>Who will sign for {{ place.name }}
+            <input type="text" name="holder" maxlength="200" required value="{{ place.last_holder }}">
+            <small>The owner or manager granting it.</small>
+        </label>
+        <label>What the location release covers
+            <textarea name="covers" required rows="3">{{ location_covers }}</textarea>
+        </label>
+        <label>Lasts (months, optional)
+            <input type="number" name="valid_for_months" min="1" max="1200" step="1">
+        </label>
+        <button type="submit">Location release for {{ place.name }}</button>
+    </form>
+    {% endif %}
+    <p>
+        {% if can_print_blank_talent %}<a href="/release-forms/talent" target="_blank" rel="noopener">Blank talent release</a>{% endif %}
+        {% if can_print_blank_talent && can_print_blank_location %} · {% endif %}
+        {% if can_print_blank_location %}<a href="/release-forms/location" target="_blank" rel="noopener">Blank location release</a>{% endif %}
+        <br><small>Blank forms carry no code: file a signed one by hand on the person's or the place's page.</small>
+    </p>
+</article>
+{% endif %}
+
 {% if let Some(needs) = needs %}
 <article>
     <h2>What the shoot needs</h2>

@@ -207,10 +207,11 @@ async fn signed_forms_and_cover_sheets_file_themselves(pool: PgPool) {
     let talent_form = number_in(page.location.as_deref());
     let page = dana.get(&format!("/paperwork/{talent_form}")).await;
     assert_eq!(page.status, StatusCode::OK);
-    assert!(page.body.contains("Talent release"), "{}", page.body);
+    assert!(page.body.contains("Appearance release"), "{}", page.body);
     assert!(page.body.contains("Jane Doe"));
     assert!(page.body.contains("<strong>worldwide</strong>"));
-    assert!(page.body.contains("It lasts 2 years"));
+    assert!(page.body.contains("for 2 years from the day it is signed"));
+    assert!(page.body.contains("Province of Ontario"));
     let svg = dana
         .get(&format!("/paperwork/{talent_form}/label.svg"))
         .await;
@@ -244,12 +245,9 @@ async fn signed_forms_and_cover_sheets_file_themselves(pool: PgPool) {
     .await;
     let location_form = number_in(page.location.as_deref());
     let page = dana.get(&format!("/paperwork/{location_form}")).await;
-    assert!(
-        page.body.contains("Granted by:</strong> Mo Owner"),
-        "{}",
-        page.body
-    );
-    assert!(page.body.contains("It does not expire."));
+    assert!(page.body.contains("Mo Owner"), "{}", page.body);
+    assert!(page.body.contains("Cafe on King St"));
+    assert!(page.body.contains("in perpetuity (it does not expire)"));
 
     // ===== A folder label, kept by admins =====
     let page = submit(
