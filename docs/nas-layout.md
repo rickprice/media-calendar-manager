@@ -586,7 +586,11 @@ the stored paths that start with it in one step (see below), so nothing breaks h
 
 ## Setting it up
 
-Make the top of the tree once, for a calendar called `main-brand`:
+The app makes these folders itself: when the file root is saved, before every hourly look for
+new files (only when the root already holds something, so an unmounted NAS never fills the
+server's disk), and with **Create missing folders** under Admin > Settings > Where things are,
+which lists what it made. It only ever makes folders. By hand, for a calendar called
+`main-brand`, that is:
 
 ```sh
 cd /mnt/media/media-calendar-manager      # wherever the NAS is mounted

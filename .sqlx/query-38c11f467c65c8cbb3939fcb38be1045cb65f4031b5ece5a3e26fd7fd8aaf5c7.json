@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT folder_path FROM paperwork_folders WHERE archived_at IS NULL ORDER BY folder_path",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "folder_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "paperwork_folders",
+            "name": "folder_path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "38c11f467c65c8cbb3939fcb38be1045cb65f4031b5ece5a3e26fd7fd8aaf5c7"
+}

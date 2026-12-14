@@ -31,6 +31,7 @@ pub fn routes() -> Router<AppState> {
         .route(MOVE_PATH, post(move_folder))
         .route(SLATE_PATH, post(save_slate_page))
         .route(COMPANY_PATH, post(save_company))
+        .route(FOLDERS_PATH, post(make_folders))
 }
 
 #[derive(Template)]
@@ -63,6 +64,8 @@ struct SettingsPage {
     fields: &'static [(&'static str, &'static str)],
     /// Where things are on the NAS: what it is, and its folder (full, when the root is set).
     places: Vec<(String, String)>,
+    /// What "Create missing folders" made, and what it couldn't.
+    made: Option<crate::standard_folders::Made>,
 }
 
 #[derive(Deserialize)]
@@ -86,6 +89,8 @@ struct Shown {
     /// The company as typed, when it was refused.
     company: Option<(String, String)>,
     company_error: Option<String>,
+    /// What "Create missing folders" made.
+    made: Option<crate::standard_folders::Made>,
 }
 
 async fn page(
@@ -138,6 +143,7 @@ async fn page(
         wordings,
         fields: &release_forms::FIELDS,
         places,
+        made: shown.made,
     })
 }
 
@@ -247,7 +253,44 @@ async fn save(
         return page(&state, &session, Some(form.file_root), shown).await;
     }
     tx.commit().await?;
+    // A new root gets the standard folders straight away (an empty one too: an admin chose it).
+    if let Err(err) = crate::standard_folders::make_missing(&state.pool, false).await {
+        tracing::warn!("making the standard folders failed: {err:?}");
+    }
     Ok(Redirect::to(&format!("{PATH}?saved=1")).into_response())
+}
+
+const FOLDERS_PATH: &str = "/admin/settings/make-folders";
+
+#[derive(Deserialize)]
+struct CsrfForm {
+    csrf_token: String,
+}
+
+/// "Create missing folders": makes the standard folders that aren't on the NAS, and says which.
+async fn make_folders(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    session: Session,
+    Form(form): Form<CsrfForm>,
+) -> Result<Response, AppError> {
+    csrf::verify(&session, &form.csrf_token).await?;
+    signed_in.access.require_admin()?;
+    let shown = match crate::standard_folders::make_missing(&state.pool, false).await? {
+        Some(made) => Shown {
+            made: Some(made),
+            ..Shown::default()
+        },
+        None => Shown {
+            error: Some(
+                "There is no file root, or the server can't see it. Set it above, and check the \
+                 NAS is mounted."
+                    .into(),
+            ),
+            ..Shown::default()
+        },
+    };
+    page(&state, &session, None, shown).await
 }
 
 const MOVE_PATH: &str = "/admin/settings/move-folder";

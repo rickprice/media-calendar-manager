@@ -297,7 +297,8 @@ pub async fn scan(pool: &PgPool, meta: &RequestMeta) -> Result<Option<Scanned>, 
     Ok(Some(done))
 }
 
-/// Syncs every video's Kdenlive project (`project_sync`), scans, and then brings every
+/// Syncs every video's Kdenlive project (`project_sync`), makes missing standard folders
+/// (`standard_folders`), scans, and then brings every
 /// folder's `media-calendar.toml` up to date (`folder_files`), every hour while the server
 /// runs, the first a minute after it starts. A failed scan
 /// is logged and the next one tries again.
@@ -311,6 +312,18 @@ pub fn scan_every_hour(pool: PgPool) {
             match crate::project_sync::sync_all(&pool, &RequestMeta::server("project sync")).await {
                 Ok(synced) => tracing::info!(synced, "Kdenlive project sync"),
                 Err(err) => tracing::warn!("Kdenlive project sync failed: {err:?}"),
+            }
+            // The standard folders, so a new calendar has its inbox before anyone looks.
+            match crate::standard_folders::make_missing(&pool, true).await {
+                Ok(Some(done)) if !done.made.is_empty() || !done.failed.is_empty() => {
+                    tracing::info!(
+                        made = done.made.len(),
+                        failed = done.failed.len(),
+                        "standard folders"
+                    )
+                }
+                Ok(_) => {}
+                Err(err) => tracing::warn!("making the standard folders failed: {err:?}"),
             }
             match scan(&pool, &RequestMeta::server("file scanner")).await {
                 Ok(Some(done)) => {
