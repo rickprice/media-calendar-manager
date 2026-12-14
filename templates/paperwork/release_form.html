@@ -20,9 +20,13 @@
         article hr { margin: 0.8em 0; border-color: #000; }
         figure { break-inside: avoid; }
     }
-    /* The code is on the first page and again on the last, so the scan files itself whichever
-       page the reader finds first. */
-    article > figure:first-child { float: right; margin: 0 0 1rem 1rem; }
+    /* The code has the last page to itself, filling it, with what it says in large type. */
+    @media print {
+        article[aria-label="Filing code"] { break-before: page; break-inside: avoid; }
+        article[aria-label="Filing code"] img { width: 100%; max-width: 6.5in; height: auto; }
+        article[aria-label="Filing code"] table, article[aria-label="Filing code"] figcaption { font-size: 15pt; }
+        article[aria-label="Filing code"] th, article[aria-label="Filing code"] td { padding: 0.2em 0.5em 0.2em 0; border: 0; background: #fff; color: #000; }
+    }
 </style>
 {% endblock %}
 
@@ -45,17 +49,22 @@
 {% if let Some(problem) = problem %}<p role="alert"><strong>{{ problem }}</strong></p>{% endif %}
 
 <article>
-    {% if let Some(number) = number %}
-    <figure>
-        <img src="/paperwork/{{ number }}/label.svg" alt="Paperwork label {{ number }}" width="110" height="110">
-    </figure>
-    {% endif %}
     {{ text_html|safe }}
-    {% if let Some(number) = number %}
-    <figure>
-        <img src="/paperwork/{{ number }}/label.svg" alt="Paperwork label {{ number }}, again on the last page" width="160" height="160">
-        <figcaption><small>Form {{ number }}. Keep the code clear of signatures and staples.</small></figcaption>
-    </figure>
-    {% endif %}
 </article>
+
+{% if let Some(number) = number %}
+<article aria-label="Filing code">
+    <table>
+        <tbody>
+        {% for (what, value) in metadata %}
+        <tr><th scope="row">{{ what }}</th><td>{{ value }}</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    <figure>
+        <img src="/paperwork/{{ number }}/label.svg" alt="Paperwork label {{ number }}" width="300" height="300">
+        <figcaption>Scan this page with the signed form: it files the scan as form {{ number }}. Keep the code clear of signatures, staples and folds.</figcaption>
+    </figure>
+</article>
+{% endif %}
 {% endblock %}

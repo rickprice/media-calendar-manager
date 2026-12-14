@@ -349,6 +349,8 @@ pub struct FormPage {
     pub number: Option<i64>,
     pub text_html: String,
     pub problem: Option<String>,
+    /// What the code says, printed large beside it on its own last page.
+    pub metadata: Vec<(&'static str, String)>,
 }
 
 fn screen_of(wording: Wording) -> Screen {
@@ -403,6 +405,7 @@ async fn blank_form(
         number: None,
         text_html,
         problem,
+        metadata: Vec::new(),
     })
 }
 

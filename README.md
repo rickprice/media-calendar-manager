@@ -184,8 +184,9 @@ Talent (model) releases and location releases print from the app, ready to sign 
   pages and from Admin > Settings), with only the company filled in.
 
 Every form names the company as the Producer: set its name and address in **Admin > Settings >
-Release forms**. A form printed for someone carries a field-label QR code at the top of the first
-page and again at the end of the last page; scanned into `_company/paperwork/inbox/` once signed,
+Release forms**. A form printed for someone ends with a page of its own holding its field-label QR
+code, as large as the page allows, and what the code says (form number, release, person or place,
+who grants it, Producer, when printed) in 15 point type; scanned into `_company/paperwork/inbox/` once signed,
 it files itself as their signed release (see "Scanned paperwork" in
 [docs/nas-layout.md](docs/nas-layout.md)). A blank form has no code and is filed by hand. Each
 printed form keeps its filled-in text, so a reprint always says what the signed copy says.

@@ -353,7 +353,7 @@ async fn label_page(
                         Kind::LocationRelease => {
                             values.insert("location", p.label.name.clone());
                             values.insert("location_address", p.location_address);
-                            values.insert("holder", p.holder);
+                            values.insert("holder", p.holder.clone());
                         }
                         _ => {
                             values.insert("name", p.label.name.clone());
@@ -365,6 +365,32 @@ async fn label_page(
             }
         }
     };
+    // The last page: the code, and what it says, large enough to read across a room.
+    let mut conn = state.pool.acquire().await?;
+    let (company_name, _) = release_forms::company_details(&mut conn).await?;
+    let printed = sqlx::query_scalar!(
+        r#"SELECT to_char($1::timestamptz AT TIME ZONE $2, $3) || ' (' || $2 || ')' AS "when!""#,
+        p.label.printed_at,
+        signed_in.user.time_zone.as_str(),
+        SHOW_TIME
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    let mut metadata = vec![
+        ("Form", number.to_string()),
+        ("Release", wording.title().to_string()),
+    ];
+    match kind {
+        Kind::LocationRelease => {
+            metadata.push(("Location", p.label.name.clone()));
+            metadata.push(("Granted by", p.holder.clone()));
+        }
+        _ => metadata.push(("Person", p.label.name.clone())),
+    }
+    if !company_name.is_empty() {
+        metadata.push(("Producer", company_name));
+    }
+    metadata.push(("Printed", printed));
     render(release_forms::FormPage {
         csrf_token: csrf::token(&session).await?,
         title: format!("{} {number}: {}", wording.title(), p.label.name),
@@ -373,6 +399,7 @@ async fn label_page(
         number: Some(number),
         text_html: markdown(&text, None).html,
         problem,
+        metadata,
     })
 }
 
