@@ -188,7 +188,8 @@ Release forms**. A form printed for someone ends with a page of its own holding 
 code, as large as the page allows, and what the code says (form number, release, person or place,
 who grants it, Producer, when printed) in 15 point type; scanned into `_company/paperwork/inbox/` once signed,
 it files itself as their signed release (see "Scanned paperwork" in
-[docs/nas-layout.md](docs/nas-layout.md)). A blank form has no code and is filed by hand. Each
+[docs/nas-layout.md](docs/nas-layout.md)). A blank form has no code and is filed by hand. The built-in wording fits on one US Letter page (the numbered terms print in two columns),
+with the code page after it; longer wording of your own simply runs onto a second page. Each
 printed form keeps its filled-in text, so a reprint always says what the signed copy says.
 
 > **Not legal advice.** The built-in wording (`templates/release_forms/`) was written for

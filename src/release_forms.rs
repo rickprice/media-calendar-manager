@@ -249,7 +249,7 @@ pub fn fill(template: &str, values: &Values) -> String {
                 let value = values.get(name).map(|v| v.trim()).unwrap_or_default();
                 if name == "covers" {
                     if value.is_empty() {
-                        out.push_str(&[blank(60), blank(60), blank(60)].join("\n\n"));
+                        out.push_str(&[blank(60), blank(60)].join("\n\n"));
                     } else {
                         out.push_str(value);
                     }
