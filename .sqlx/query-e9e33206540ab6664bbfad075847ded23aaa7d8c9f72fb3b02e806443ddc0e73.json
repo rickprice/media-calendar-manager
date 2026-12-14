@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT folder_path AS \"folder_path!\" FROM calendars\n            WHERE archived_at IS NULL AND folder_path IS NOT NULL ORDER BY folder_path",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "folder_path!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "calendars",
+            "name": "folder_path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "e9e33206540ab6664bbfad075847ded23aaa7d8c9f72fb3b02e806443ddc0e73"
+}

@@ -312,12 +312,22 @@ least 2 inches across), and files it as the server:
 | The label | What happens |
 |---|---|
 | A talent or location release form | Moves to the person's or the place's paperwork folder as `<day scanned>_release.pdf` and becomes their signed release: what it covers from the form, signed the day it was scanned, expiring that many months later. One form makes one release; a second scan of it stays in the inbox. Edit the dates on the release if it was signed earlier. |
-| A paperwork folder's cover sheet | Moves into that folder under its own name. |
+| A paperwork folder's cover sheet | Moves into that folder as `<day scanned>_<label name>.pdf` (`2026-12-04_receipts.pdf`). |
 | None, a shoot slate, a number the app didn't print, or a password-protected PDF | Stays in the inbox, for a person to file. |
 
 A scan less than a minute old waits for the next look (the scanner may still be writing it),
 and a file is read again only if it changes. **Scanned paperwork** (`/paperwork`, for people who
 may see Talent) lists what each scan became and why anything was left.
+
+**Found anywhere else.** A signed form scanned into some other folder in a calendar (a
+calendar's `inbox/`, or a folder someone made for scans) is a find on **Found files** like any
+other file. Its slate is read there too (PDFs from the last page back, photos whole), so the
+list shows "Signed talent release, form 12" and its page offers **File this signed release**:
+the same move and the same standard name as the paperwork inbox, filed as the person who
+pressed it. It takes Found files modify on the calendar and Insert on Talent or Locations (an
+admin for a cover sheet). The find is then done with, and Scanned paperwork lists it.
+Media files are never renamed. Found files can also upload files into a calendar's `inbox/`.
+Admin > Settings > **Where things are** lists every inbox and paperwork folder.
 
 ### MXF cards
 
@@ -576,7 +586,11 @@ the stored paths that start with it in one step (see below), so nothing breaks h
 
 ## Setting it up
 
-Make the top of the tree once, for a calendar called `main-brand`:
+The app makes these folders itself: when the file root is saved, before every hourly look for
+new files (only when the root already holds something, so an unmounted NAS never fills the
+server's disk), and with **Create missing folders** under Admin > Settings > Where things are,
+which lists what it made. It only ever makes folders. By hand, for a calendar called
+`main-brand`, that is:
 
 ```sh
 cd /mnt/media/media-calendar-manager      # wherever the NAS is mounted

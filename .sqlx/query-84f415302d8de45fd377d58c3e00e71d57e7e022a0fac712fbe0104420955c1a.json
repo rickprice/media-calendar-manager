@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT library_folder FROM asset_kinds WHERE is_active ORDER BY 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "library_folder",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "asset_kinds",
+            "name": "library_folder"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "84f415302d8de45fd377d58c3e00e71d57e7e022a0fac712fbe0104420955c1a"
+}

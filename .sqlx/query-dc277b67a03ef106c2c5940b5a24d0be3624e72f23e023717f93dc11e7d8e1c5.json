@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.path, s.label AS \"label?\"\n             FROM found_files f LEFT JOIN found_file_slates s ON s.found_file_id = f.pkid\n            WHERE f.pkid = $1 AND f.asset_id IS NULL AND f.ignored_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_files",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "label?",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "found_file_slates",
+            "name": "label"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "dc277b67a03ef106c2c5940b5a24d0be3624e72f23e023717f93dc11e7d8e1c5"
+}

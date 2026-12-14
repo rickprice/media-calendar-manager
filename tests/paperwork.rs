@@ -7,11 +7,19 @@ mod common;
 
 use std::{fmt::Write as _, path::Path, process::Command};
 
-use axum::http::StatusCode;
+use axum::{
+    body::Body,
+    http::{header, Request, StatusCode},
+};
 use chrono::{DateTime, Utc};
 use common::*;
 use field_label::LabelPayload;
-use media_calendar_manager::paperwork::{self, Kind, Label};
+use media_calendar_manager::{
+    folders::{self, Owner},
+    found_files,
+    paperwork::{self, Kind, Label},
+    slates,
+};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -394,16 +402,16 @@ async fn signed_forms_and_cover_sheets_file_themselves(pool: PgPool) {
     );
     assert!(!root.join(&location_scan).exists());
 
-    // The receipts move into their folder under their own name.
+    // The receipts move into their folder under a standard name: the day and the label.
     assert_eq!(
         scan_outcome(&pool, &receipts_scan).await,
         (
-            Some("_company/paperwork/receipts/receipts.pdf".into()),
+            Some("_company/paperwork/receipts/2026-12-04_receipts.pdf".into()),
             None
         )
     );
     assert!(root
-        .join("_company/paperwork/receipts/receipts.pdf")
+        .join("_company/paperwork/receipts/2026-12-04_receipts.pdf")
         .is_file());
 
     // What can't be filed stays in the inbox, and says why.
@@ -449,6 +457,230 @@ async fn signed_forms_and_cover_sheets_file_themselves(pool: PgPool) {
     // And the person's page shows the filed release.
     let page = dana.get(&person).await;
     assert!(page.body.contains("/talent-releases/"));
+
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+const BOUNDARY: &str = "----mcm-test-boundary";
+
+/// Posts the Found files upload form the way a browser does: token, calendar, then the file.
+async fn upload(browser: &mut Browser, calendar: Uuid, name: &str, bytes: &[u8]) -> Page {
+    let csrf = browser.get(found_files::PATH).await.csrf_token();
+    let mut body = Vec::new();
+    for (field, value) in [("csrf_token", csrf), ("calendar_id", calendar.to_string())] {
+        body.extend_from_slice(
+            format!(
+                "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{field}\"\r\n\r\n{value}\r\n"
+            )
+            .as_bytes(),
+        );
+    }
+    body.extend_from_slice(
+        format!(
+            "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n\
+             Content-Type: application/pdf\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    body.extend_from_slice(bytes);
+    body.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
+    browser
+        .send(
+            Request::builder()
+                .method("POST")
+                .uri(format!("{}/upload", found_files::PATH))
+                .header(
+                    header::CONTENT_TYPE,
+                    format!("multipart/form-data; boundary={BOUNDARY}"),
+                )
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+}
+
+#[sqlx::test]
+async fn signed_releases_found_anywhere_are_offered_for_filing(pool: PgPool) {
+    let root = std::env::temp_dir().join(format!("mcm-found-paperwork-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&root).unwrap();
+    let root_text = root.to_str().unwrap().to_string();
+    let (_, mut admin) = admin_browser(&pool, "ann").await;
+    submit(
+        &mut admin,
+        "/admin/settings",
+        "/admin/settings",
+        &[("file_root", &root_text)],
+    )
+    .await;
+    let (dana_id, mut dana) = plain_browser(&pool, "dana").await;
+    let (vic_id, mut vic) = plain_browser(&pool, "vic").await;
+    let mut tx = audit_tx(&pool).await;
+    let calendar = add_calendar(&mut tx, "Main brand").await;
+    folders::suggest(&mut tx, Owner::Calendar, calendar)
+        .await
+        .unwrap();
+    let jane = add_talent(&mut tx, "Jane Doe").await;
+    let cafe: Uuid = sqlx::query_scalar!(
+        "INSERT INTO locations (name) VALUES ('Cafe on King St') RETURNING pkid"
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    // Dana may file releases; Vic only works the Found files list.
+    grant_company_wide(&mut tx, dana_id, &["talent", "locations"]).await;
+    grant_on_calendar(&mut tx, dana_id, calendar, &["found_files"], true).await;
+    grant_on_calendar(&mut tx, vic_id, calendar, &["found_files"], true).await;
+    tx.commit().await.unwrap();
+    let calendar_folder: String = sqlx::query_scalar!(
+        "SELECT folder_path FROM calendars WHERE pkid = $1",
+        calendar
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap()
+    .unwrap();
+
+    // Admin > Settings lists where things are, the inboxes first.
+    let page = admin.get("/admin/settings").await;
+    assert!(page.body.contains("Where things are"), "{}", page.body);
+    assert!(page
+        .body
+        .contains(&format!("{root_text}/_company/paperwork/inbox")));
+    assert!(page
+        .body
+        .contains(&format!("{root_text}/{calendar_folder}/inbox")));
+
+    let person = format!("/talent/{jane}");
+    let page = submit(
+        &mut dana,
+        &person,
+        &format!("{person}/release-form"),
+        &[("covers", "All media."), ("valid_for_months", "12")],
+    )
+    .await;
+    let talent_form = number_in(page.location.as_deref());
+    let place = format!("/locations/{cafe}");
+    let page = submit(
+        &mut dana,
+        &place,
+        &format!("{place}/release-form"),
+        &[("holder", "Mo Owner"), ("covers", "One day.")],
+    )
+    .await;
+    let location_form = number_in(page.location.as_deref());
+    let talent_label = printed(&pool, talent_form, "Jane Doe", "").await;
+    let location_label = printed(&pool, location_form, "Cafe on King St", "Cafe on King St").await;
+
+    // A signed form scanned into a folder somewhere in the calendar, not the paperwork inbox.
+    let stray = format!("{calendar_folder}/Inbox/scan 7.pdf");
+    std::fs::create_dir_all(root.join(&calendar_folder).join("Inbox")).unwrap();
+    std::fs::write(root.join(&stray), signed_form(&talent_label)).unwrap();
+    assert!(Command::new("touch")
+        .args(["-d", "2026-12-05 09:30:00Z"])
+        .arg(root.join(&stray))
+        .status()
+        .unwrap()
+        .success());
+    // And one uploaded from the Found files page, into the calendar's inbox.
+    let page = upload(
+        &mut dana,
+        calendar,
+        "cafe.pdf",
+        &signed_form(&location_label),
+    )
+    .await;
+    assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
+    let uploaded = format!("{calendar_folder}/inbox/cafe.pdf");
+    assert!(root.join(&uploaded).is_file());
+
+    found_files::scan(&pool, &meta()).await.unwrap();
+    slates::read_pending(&pool, &meta()).await.unwrap();
+    let list = dana.get(found_files::PATH).await;
+    assert!(
+        list.body
+            .contains(&format!("Signed talent release, form {talent_form}")),
+        "{}",
+        list.body
+    );
+    assert!(list
+        .body
+        .contains(&format!("Signed location release, form {location_form}")));
+
+    let stray_id: Uuid = sqlx::query_scalar!("SELECT pkid FROM found_files WHERE path = $1", stray)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let find = format!("{}/{stray_id}", found_files::PATH);
+    let page = dana.get(&find).await;
+    assert!(
+        page.body.contains(&format!(
+            "Signed talent release form {talent_form} for Jane Doe"
+        )),
+        "{}",
+        page.body
+    );
+    assert!(page.body.contains("file-paperwork"));
+    // Vic may act on finds but not make releases: no button, and the post is refused.
+    let page = vic.get(&find).await;
+    assert!(!page.body.contains("file-paperwork"), "{}", page.body);
+    let refused = submit(&mut vic, &find, &format!("{find}/file-paperwork"), &[]).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+
+    // Filed: moved to the person's folder with the standard name, and their release.
+    let page = submit(&mut dana, &find, &format!("{find}/file-paperwork"), &[]).await;
+    assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
+    let expected = "_company/paperwork/talent/jane-doe/2026-12-05_release.pdf";
+    assert!(root.join(expected).is_file());
+    assert!(!root.join(&stray).exists());
+    let release = sqlx::query!(
+        "SELECT talent_id, file_path, signed_at FROM talent_releases WHERE form_number = $1",
+        talent_form
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(release.talent_id, jane);
+    assert_eq!(release.file_path.as_deref(), Some(expected));
+    assert_eq!(release.signed_at.to_rfc3339(), "2026-12-05T09:30:00+00:00");
+    let page = dana.get(&find).await;
+    assert!(
+        page.body.contains(&format!("it is now {expected}")),
+        "{}",
+        page.body
+    );
+    assert!(!page.body.contains("file-paperwork"));
+    // It's off the list, and on the Scanned paperwork page.
+    let list = dana.get(found_files::PATH).await;
+    assert!(!list.body.contains(&format!("form {talent_form}")));
+    let page = dana.get("/paperwork").await;
+    assert!(
+        page.body.contains(&format!("Filed as {expected}")),
+        "{}",
+        page.body
+    );
+
+    // The uploaded location release files the same way.
+    let cafe_id: Uuid =
+        sqlx::query_scalar!("SELECT pkid FROM found_files WHERE path = $1", uploaded)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let find = format!("{}/{cafe_id}", found_files::PATH);
+    let page = submit(&mut dana, &find, &format!("{find}/file-paperwork"), &[]).await;
+    assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
+    let filed: Option<String> = sqlx::query_scalar!(
+        "SELECT file_path FROM location_releases WHERE form_number = $1",
+        location_form
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(
+        filed.as_deref().is_some_and(|f| f
+            .starts_with("_company/paperwork/locations/cafe-on-king-st/")
+            && f.ends_with("_release.pdf")),
+        "{filed:?}"
+    );
 
     std::fs::remove_dir_all(&root).unwrap();
 }

@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO found_file_slates (found_file_id, from_qr, label, appointment_id)\n           SELECT $1, $2, $3, (SELECT pkid FROM appointments WHERE slate_number = $4)\n           ON CONFLICT (found_file_id) DO UPDATE\n                 SET from_qr = EXCLUDED.from_qr, label = EXCLUDED.label,\n                     appointment_id = EXCLUDED.appointment_id, read_at = now(),\n                     read_again = FALSE\n               WHERE found_file_slates.read_again\n           RETURNING (SELECT slate_group(path) FROM found_files WHERE pkid = $1) AS \"run!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "run!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Jsonb",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "84fae2fb1f646744fc7558ef0846c7dd756d41478a562c31b815e2b260322984"
+}

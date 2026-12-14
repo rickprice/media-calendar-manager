@@ -32,6 +32,45 @@
     </form>
 </article>
 <article>
+    <h2>Where things are</h2>
+    <p>The folders on the NAS the app reads from or files into. The full layout is in
+       <code>docs/nas-layout.md</code>. Signed releases and cover sheets found anywhere else in a
+       calendar's folders are shown on Found files too, with a button to file them.</p>
+    <figure><table>
+        <thead><tr><th scope="col">What</th><th scope="col">Folder</th></tr></thead>
+        <tbody>
+        {% for (what, folder) in places %}
+        <tr><td>{{ what }}</td><td><code>{{ folder }}</code></td></tr>
+        {% endfor %}
+        </tbody>
+    </table></figure>
+    <h3>Standard folders</h3>
+    <p>The company's <code>_company/</code> folders, every paperwork folder, and in each calendar
+       its <code>inbox/</code>, <code>shoots/</code>, <code>paperwork/clearances/</code> and a
+       <code>library/</code> folder for each asset kind. Missing ones are made when the file root
+       is saved and before every hourly look for new files (if the root isn't empty, so an
+       unmounted NAS never fills the server's disk). Folders are only made, never moved or
+       deleted.</p>
+    {% if let Some(made) = made %}
+    {% if made.made.is_empty() && made.failed.is_empty() %}
+    <p role="status">Every standard folder was already there.</p>
+    {% else %}
+    {% if !made.made.is_empty() %}
+    <p role="status">Made {{ made.made.len() }} folders:</p>
+    <ul>{% for folder in made.made %}<li><code>{{ folder }}</code></li>{% endfor %}</ul>
+    {% endif %}
+    {% if !made.failed.is_empty() %}
+    <p role="alert"><strong>These couldn't be made. Check the server may write there:</strong></p>
+    <ul>{% for folder in made.failed %}<li><code>{{ folder }}</code></li>{% endfor %}</ul>
+    {% endif %}
+    {% endif %}
+    {% endif %}
+    <form method="post" action="/admin/settings/make-folders">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="secondary">Create missing folders</button>
+    </form>
+</article>
+<article>
     <h2>Slate and timecode page</h2>
     <p>Where field-label-tools' slate page (<code>label-qr-gui/web/index.html</code>, one file
        you can host anywhere) lives. Each shoot's slate links to it with the shoot filled in,

@@ -21,6 +21,24 @@
     </form>
     {% endif %}
 </article>
+{% if !upload_to.is_empty() %}
+<article>
+    <h2>Upload into an inbox</h2>
+    <p>Files go into the calendar's <code>inbox/</code> folder on the NAS and are listed here
+       straight away. Their slates, and the QR code on a signed release form's last page, are
+       read in the background; then file them from their pages.</p>
+    <form method="post" action="/found-files/upload" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label for="u_calendar">Calendar</label>
+        <select id="u_calendar" name="calendar_id" required>
+            {% for c in upload_to %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
+        </select>
+        <label for="u_file">Files</label>
+        <input type="file" id="u_file" name="file" multiple required>
+        <button type="submit">Upload</button>
+    </form>
+</article>
+{% endif %}
 {% if rows.is_empty() %}
 <p>Nothing new to file.</p>
 {% else %}
@@ -30,7 +48,7 @@
         <thead><tr>
             <th scope="col">Tick</th><th scope="col">File</th><th scope="col">Video (guess)</th>
             <th scope="col">Kind (guess)</th><th scope="col">Size</th><th scope="col">Changed</th>
-            <th scope="col">Calendar</th><th scope="col">Shoot (slate)</th><th scope="col">Camera</th>
+            <th scope="col">Calendar</th><th scope="col">Shoot or paperwork (slate)</th><th scope="col">Camera</th>
         </tr></thead>
         <tbody>
         {% for row in rows %}
@@ -42,7 +60,7 @@
             <td>{{ row.size }}</td>
             <td>{{ row.modified }}</td>
             <td>{{ row.calendar }}</td>
-            <td>{% if let Some((shoot, follows)) = row.shoot %}{{ shoot }}{% if *follows %} (after a slate){% endif %}{% endif %}</td>
+            <td>{% if let Some((shoot, follows)) = row.shoot %}{{ shoot }}{% if *follows %} (after a slate){% endif %}{% else if let Some(paperwork) = row.paperwork %}{{ paperwork }}{% endif %}</td>
             <td>{% if let Some(camera) = row.camera %}{{ camera }}{% endif %}</td>
         </tr>
         {% endfor %}

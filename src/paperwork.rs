@@ -1034,7 +1034,9 @@ async fn file_scan(
                         "The label on page {page} isn't a paperwork label (a shoot's slate?)."
                     ),
                 },
-                Some((number, kind)) => file_by(pool, meta, root, scan, number, kind, page).await?,
+                Some((number, kind)) => {
+                    file_by(pool, None, meta, root, scan, number, kind, page).await?
+                }
             }
         }
     };
@@ -1062,8 +1064,10 @@ async fn file_scan(
 
 /// Files a scan whose label is paperwork label `number` of `kind`. The file moves first and
 /// its record follows; if the record fails, the file goes back to the inbox.
+#[allow(clippy::too_many_arguments)]
 async fn file_by(
     pool: &PgPool,
+    actor: Option<Uuid>,
     meta: &RequestMeta,
     root: &str,
     scan: &Scan,
@@ -1183,7 +1187,13 @@ async fn file_by(
                     r.name
                 )));
             }
-            (r.folder_path, None)
+            // A standard name too: the day it was scanned and the label's name.
+            let name = format!(
+                "{}_{}.{extension}",
+                scan.modified.format("%Y-%m-%d"),
+                uploads::safe_name(&r.name).replace(' ', "-").to_lowercase()
+            );
+            (r.folder_path, Some(name))
         }
     };
     drop(conn);
@@ -1193,7 +1203,7 @@ async fn file_by(
         )));
     };
     let saved = async {
-        let mut tx = crate::audit::begin(pool, None, meta).await?;
+        let mut tx = crate::audit::begin(pool, actor, meta).await?;
         match kind {
             Kind::TalentRelease => {
                 sqlx::query!(
@@ -1265,6 +1275,123 @@ async fn file_by(
             Err(err.into())
         }
     }
+}
+
+/// Whether `access` may file paperwork of this kind by hand: Insert on Talent or on Locations
+/// for a release (as printing one takes), an admin for a folder label.
+pub fn may_file(access: &Access, kind: Kind) -> bool {
+    match kind {
+        Kind::TalentRelease => company(access, Screen::Talent, Permission::Insert),
+        Kind::LocationRelease => company(access, Screen::Locations, Permission::Insert),
+        Kind::Folder => access.is_admin(),
+    }
+}
+
+/// A paperwork label read from a find, as its page shows it.
+pub struct Found {
+    pub number: i64,
+    pub kind: Kind,
+    /// "Signed talent release form 12 for Ada Lovelace".
+    pub text: String,
+    /// The person's, the place's or the paperwork folder's page.
+    pub link: String,
+}
+
+/// What a label read from a find names, when it is paperwork this app printed.
+pub async fn found(
+    conn: &mut PgConnection,
+    label: &LabelPayload,
+) -> Result<Option<Found>, sqlx::Error> {
+    let Some((number, kind)) = paperwork_of(label) else {
+        return Ok(None);
+    };
+    let Some(p) = printed(conn, number).await? else {
+        return Ok(None);
+    };
+    if p.label.kind != kind {
+        return Ok(None);
+    }
+    let text = match kind {
+        Kind::TalentRelease => format!("Signed talent release form {number} for {}", p.label.name),
+        Kind::LocationRelease => {
+            format!("Signed location release form {number} for {}", p.label.name)
+        }
+        Kind::Folder => format!(
+            "Paperwork for the folder {} ({})",
+            p.folder_path, p.label.name
+        ),
+    };
+    Ok(Some(Found {
+        number,
+        kind,
+        text,
+        link: p.holder_link,
+    }))
+}
+
+/// Files a find (a file the scanner found in a calendar's folders) by the paperwork label in
+/// it, as the inbox files a scan, for the person `actor`: the file is read again, moved where
+/// its label says, and the find is marked filed, naming the scan record. The caller has checked
+/// Found files modify and [`may_file`]. Ok(Err) is a message for the person; nothing is
+/// recorded then.
+pub async fn file_found(
+    pool: &PgPool,
+    actor: Uuid,
+    meta: &RequestMeta,
+    root: &str,
+    found_id: Uuid,
+    path: &str,
+) -> Result<Result<String, String>, AppError> {
+    let Some(file) = files::locate(root, path).await else {
+        return Ok(Err(format!("{path} is no longer on the NAS.")));
+    };
+    let modified = tokio::fs::metadata(&file)
+        .await
+        .and_then(|m| m.modified())
+        .map(DateTime::<Utc>::from)
+        .map_err(|_| AppError::Internal)?
+        .trunc_subsecs(6);
+    let label = tokio::task::spawn_blocking(move || read_file(&file))
+        .await
+        .map_err(|_| AppError::Internal)?;
+    let (page, number, kind) = match label {
+        Err(why) => return Ok(Err(why)),
+        Ok(Some((page, label))) => match paperwork_of(&label) {
+            Some((number, kind)) => (i32::try_from(page).unwrap_or(i32::MAX), number, kind),
+            None => return Ok(Err("Its label isn't a paperwork label.".into())),
+        },
+        Ok(None) => return Ok(Err("No paperwork label was found in it.".into())),
+    };
+    let scan = Scan {
+        path: path.to_string(),
+        modified,
+    };
+    let to = match file_by(pool, Some(actor), meta, root, &scan, number, kind, page).await? {
+        Outcome::Filed { to, .. } => to,
+        Outcome::Left { why, .. } => return Ok(Err(why)),
+    };
+    let mut tx = crate::audit::begin(pool, Some(actor), meta).await?;
+    let scan_id = sqlx::query_scalar!(
+        "INSERT INTO paperwork_scans (path, modified_at, number, page, filed_path)
+         VALUES ($1, $2, $3, $4, $5) RETURNING pkid",
+        scan.path,
+        scan.modified,
+        number,
+        page,
+        to
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    sqlx::query!(
+        "UPDATE found_files SET ignored_at = now(), filed_scan_id = $2
+          WHERE pkid = $1 AND asset_id IS NULL",
+        found_id,
+        scan_id
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Ok(to))
 }
 
 /// Whether an archived release came from this form too (the live check is in the caller).

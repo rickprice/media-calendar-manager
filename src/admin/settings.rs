@@ -31,6 +31,7 @@ pub fn routes() -> Router<AppState> {
         .route(MOVE_PATH, post(move_folder))
         .route(SLATE_PATH, post(save_slate_page))
         .route(COMPANY_PATH, post(save_company))
+        .route(FOLDERS_PATH, post(make_folders))
 }
 
 #[derive(Template)]
@@ -61,6 +62,10 @@ struct SettingsPage {
     /// Which wording each release form prints with.
     wordings: Vec<release_forms::Status>,
     fields: &'static [(&'static str, &'static str)],
+    /// Where things are on the NAS: what it is, and its folder (full, when the root is set).
+    places: Vec<(String, String)>,
+    /// What "Create missing folders" made, and what it couldn't.
+    made: Option<crate::standard_folders::Made>,
 }
 
 #[derive(Deserialize)]
@@ -84,6 +89,8 @@ struct Shown {
     /// The company as typed, when it was refused.
     company: Option<(String, String)>,
     company_error: Option<String>,
+    /// What "Create missing folders" made.
+    made: Option<crate::standard_folders::Made>,
 }
 
 async fn page(
@@ -105,6 +112,7 @@ async fn page(
     ));
     let saved = settings.file_root;
     let root = files::root(&mut conn).await?;
+    let places = places(&mut conn, root.as_ref().map(|r| r.path.as_str())).await?;
     let root_found = match root {
         Some(root) => Some(
             tokio::fs::metadata(&root.path)
@@ -134,7 +142,59 @@ async fn page(
         company_error: shown.company_error,
         wordings,
         fields: &release_forms::FIELDS,
+        places,
+        made: shown.made,
     })
+}
+
+/// The folders the app reads from or files into, for "Where things are": the fixed ones, then
+/// each live calendar's inbox. Full paths when the root is set.
+async fn places(
+    conn: &mut sqlx::PgConnection,
+    root: Option<&str>,
+) -> Result<Vec<(String, String)>, sqlx::Error> {
+    let full = |relative: &str| match root {
+        Some(root) => files::full_path(root, relative),
+        None => relative.to_string(),
+    };
+    let mut places = vec![
+        (
+            "Paperwork inbox: scans of signed release forms and folder cover sheets. Each is \
+             filed by its QR code, by itself."
+                .to_string(),
+            full(crate::paperwork::INBOX),
+        ),
+        (
+            "Signed talent releases, one folder per person".to_string(),
+            full("_company/paperwork/talent"),
+        ),
+        (
+            "Signed location releases, one folder per place".to_string(),
+            full("_company/paperwork/locations"),
+        ),
+        (
+            "Release form wording, to replace the built-in wording (see Release forms below)"
+                .to_string(),
+            full(release_forms::FORMS_DIR),
+        ),
+    ];
+    let calendars = sqlx::query!(
+        r#"SELECT name, folder_path AS "folder_path!" FROM calendars
+            WHERE archived_at IS NULL AND folder_path IS NOT NULL ORDER BY name"#
+    )
+    .fetch_all(conn)
+    .await?;
+    for c in calendars {
+        places.push((
+            format!(
+                "{} inbox: anything else (footage, music, a release photographed on a phone). \
+                 Listed on Found files, where it is filed by hand; Found files can upload here.",
+                c.name
+            ),
+            full(&format!("{}/inbox", c.folder_path)),
+        ));
+    }
+    Ok(places)
 }
 
 #[derive(Deserialize)]
@@ -193,7 +253,44 @@ async fn save(
         return page(&state, &session, Some(form.file_root), shown).await;
     }
     tx.commit().await?;
+    // A new root gets the standard folders straight away (an empty one too: an admin chose it).
+    if let Err(err) = crate::standard_folders::make_missing(&state.pool, false).await {
+        tracing::warn!("making the standard folders failed: {err:?}");
+    }
     Ok(Redirect::to(&format!("{PATH}?saved=1")).into_response())
+}
+
+const FOLDERS_PATH: &str = "/admin/settings/make-folders";
+
+#[derive(Deserialize)]
+struct CsrfForm {
+    csrf_token: String,
+}
+
+/// "Create missing folders": makes the standard folders that aren't on the NAS, and says which.
+async fn make_folders(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    session: Session,
+    Form(form): Form<CsrfForm>,
+) -> Result<Response, AppError> {
+    csrf::verify(&session, &form.csrf_token).await?;
+    signed_in.access.require_admin()?;
+    let shown = match crate::standard_folders::make_missing(&state.pool, false).await? {
+        Some(made) => Shown {
+            made: Some(made),
+            ..Shown::default()
+        },
+        None => Shown {
+            error: Some(
+                "There is no file root, or the server can't see it. Set it above, and check the \
+                 NAS is mounted."
+                    .into(),
+            ),
+            ..Shown::default()
+        },
+    };
+    page(&state, &session, None, shown).await
 }
 
 const MOVE_PATH: &str = "/admin/settings/move-folder";
