@@ -30,7 +30,7 @@ use crate::{
     auth::SignedIn,
     crud::{
         self,
-        form::{self, Choice, Field, FieldKind, FormView, Input},
+        form::{self, Adder, Choice, Field, FieldKind, FormView, Input},
         list::{Column, Kind, ListDef},
         write::{self, Need},
         ListResource, PageContext, Record, Resource,
@@ -157,6 +157,7 @@ async fn talent_choices(conn: &mut PgConnection) -> Result<Vec<Choice>, sqlx::Er
 impl Resource for TalentReleases {
     const NOUN: &'static str = "signed talent release";
     const FIELDS: &'static [Field] = &TALENT_FIELDS;
+    const ADDERS: &'static [Adder] = &[crate::shoots::company::ADD_TALENT];
     const ARCHIVE: Option<&'static str> = Some("Archive (replaced, or filed by mistake)");
 
     fn need(permission: Permission, scope: Scope) -> Need {
@@ -411,6 +412,7 @@ impl ListResource for LocationReleases {
 impl Resource for LocationReleases {
     const NOUN: &'static str = "signed location release";
     const FIELDS: &'static [Field] = &LOCATION_FIELDS;
+    const ADDERS: &'static [Adder] = &[crate::shoots::company::ADD_LOCATION];
     const ARCHIVE: Option<&'static str> = Some("Archive (replaced, or filed by mistake)");
 
     fn need(permission: Permission, scope: Scope) -> Need {

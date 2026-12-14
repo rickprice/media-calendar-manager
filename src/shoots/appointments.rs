@@ -26,7 +26,7 @@ use crate::{
     auth::SignedIn,
     crud::{
         self,
-        form::{Choice, Field, FieldKind, FormView, Input},
+        form::{Adder, Choice, Field, FieldKind, FormView, Input},
         list::{Column, Kind, ListDef},
         write::{self, Need},
         ListResource, PageContext, Record, Resource,
@@ -302,6 +302,7 @@ struct LocationOffer {
 impl Resource for Appointments {
     const NOUN: &'static str = "appointment";
     const FIELDS: &'static [Field] = &FIELDS;
+    const ADDERS: &'static [Adder] = &[crate::shoots::company::ADD_LOCATION];
 
     fn need(permission: Permission, scope: Scope) -> Need {
         Need::Screen(SCREEN, permission, scope)

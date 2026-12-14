@@ -535,3 +535,166 @@ async fn late_appointments_show_on_the_problems_report_only_with_the_appointment
     let page = browser.get("/calendar?from=2099-06-11&days=1").await;
     assert!(page.body.contains("Too late"), "{}", page.body);
 }
+
+/// The hidden input `name`'s value on a page (as escaped in the HTML).
+fn hidden_value(page: &Page, name: &str) -> String {
+    let marker = format!(r#"name="{name}" value=""#);
+    let start = page.body.find(&marker).expect("hidden input") + marker.len();
+    let end = start + page.body[start..].find('"').unwrap();
+    page.body[start..end]
+        .replace("&#38;", "&")
+        .replace("&amp;", "&")
+}
+
+#[sqlx::test]
+async fn new_talent_and_locations_are_added_from_the_form_that_picks_them(pool: PgPool) {
+    let w = world(&pool).await;
+    let (user, mut browser) = plain_browser(&pool, "dana").await;
+    let mut tx = audit_tx(&pool).await;
+    grant_on_calendar(&mut tx, user, w.main, &["appointments"], true).await;
+    let shoot = add_appointment(
+        &mut tx,
+        w.video,
+        "Interview",
+        "2099-05-01 09:00Z",
+        "2099-05-01 12:00Z",
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    // Without the Talent screen there is no button, and the detour is refused.
+    let page = browser.get("/talent-bookings/new").await;
+    assert!(!page.body.contains("/talent/new/from"));
+    let token = page.csrf_token();
+    let page = browser
+        .post(
+            "/talent/new/from?back_to=/talent-bookings/new&field=talent_id",
+            &[("csrf_token", &token)],
+        )
+        .await;
+    assert_eq!(page.status, StatusCode::FORBIDDEN);
+
+    let mut tx = audit_tx(&pool).await;
+    grant_company_wide(&mut tx, user, &["talent", "locations"]).await;
+    tx.commit().await.unwrap();
+    let page = browser.get("/talent-bookings/new").await;
+    assert!(page.body.contains(">New talent</button>"), "{}", page.body);
+    let at = page.body.find("formaction=").unwrap();
+    assert!(
+        page.body[at..].starts_with(
+            "formaction=\"/talent/new/from?back_to=%2Ftalent-bookings%2Fnew&#38;field=talent_id\""
+        ),
+        "{}",
+        &page.body[at..at + 120]
+    );
+
+    // The half-filled booking goes along to the new person's form...
+    let token = page.csrf_token();
+    let shoot_text = shoot.to_string();
+    let page = browser
+        .post(
+            "/talent/new/from?back_to=/talent-bookings/new&field=talent_id",
+            &[
+                ("csrf_token", &token),
+                ("appointment_id", &shoot_text),
+                ("talent_id", ""),
+                ("part", "Host"),
+            ],
+        )
+        .await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert!(page.body.contains("Back to your form without adding"));
+    assert!(!page.body.contains("and add another"));
+    let carry = hidden_value(&page, "back_carry");
+    assert_eq!(
+        carry,
+        format!("appointment_id={shoot}&part=Host&talent_id=")
+    );
+
+    // ...a mistake there keeps it...
+    let fields = |name: &'static str| {
+        [
+            ("csrf_token", token.clone()),
+            ("name", name.to_string()),
+            ("contact", String::new()),
+            ("notes", String::new()),
+            ("back_to", "/talent-bookings/new".to_string()),
+            ("back_field", "talent_id".to_string()),
+            ("back_carry", carry.clone()),
+        ]
+    };
+    let as_refs = |f: &[(&'static str, String)]| -> Vec<(&'static str, String)> { f.to_vec() };
+    let empty = as_refs(&fields(""));
+    let pairs: Vec<(&str, &str)> = empty.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let page = browser.post("/talent", &pairs).await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert_eq!(hidden_value(&page, "back_carry"), carry);
+
+    // ...and saving goes back to the booking, as it was, with the new person picked.
+    let bea = as_refs(&fields("Bea"));
+    let pairs: Vec<(&str, &str)> = bea.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let page = browser.post("/talent", &pairs).await;
+    assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
+    let back = page.location.unwrap();
+    assert!(back.starts_with("/talent-bookings/new?"), "{back}");
+    let bea_id = sqlx::query_scalar::<_, Uuid>("SELECT pkid FROM talent WHERE name = 'Bea'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let page = browser.get(&back).await;
+    assert!(page.body.contains("Added and picked below."));
+    assert!(page.body.contains(&format!(
+        r#"<option value="{bea_id}" selected>Bea</option>"#
+    )));
+    assert!(page
+        .body
+        .contains(&format!(r#"<option value="{shoot}" selected>"#)));
+    assert!(page.body.contains(r#"value="Host""#));
+
+    // A way back must be a page of ours.
+    let page = browser
+        .post(
+            "/talent/new/from?back_to=//evil.example/x&field=talent_id",
+            &[("csrf_token", &token)],
+        )
+        .await;
+    assert_eq!(page.status, StatusCode::BAD_REQUEST);
+
+    // An edit form comes back unsaved, with its changes and the new place picked.
+    let page = browser.get(&format!("/appointments/{shoot}")).await;
+    assert!(page.body.contains(">New location</button>"));
+    let place = submit(
+        &mut browser,
+        "/locations/new",
+        "/locations",
+        &[
+            ("name", "Cafe on King"),
+            ("back_to", &format!("/appointments/{shoot}")),
+            ("back_field", "location_id"),
+            ("back_carry", "name=Interview+redo&location_id="),
+        ],
+    )
+    .await;
+    let back = place.location.unwrap();
+    let cafe =
+        sqlx::query_scalar::<_, Uuid>("SELECT pkid FROM locations WHERE name = 'Cafe on King'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let page = browser.get(&back).await;
+    assert!(
+        page.body.contains(r#"value="Interview redo""#),
+        "{}",
+        page.body
+    );
+    assert!(page.body.contains(&format!(
+        r#"<option value="{cafe}" selected>Cafe on King</option>"#
+    )));
+    let stored = sqlx::query_scalar::<_, String>("SELECT name FROM appointments WHERE pkid = $1")
+        .bind(shoot)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(stored, "Interview");
+}

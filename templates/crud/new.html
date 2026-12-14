@@ -10,5 +10,6 @@
 <article>
     <h1>New {{ noun }}</h1>
     {% include "crud/form.html" %}
+    {% if let Some(back) = back %}<p><a href="{{ back }}">Back to your form without adding</a></p>{% endif %}
 </article>
 {% endblock %}

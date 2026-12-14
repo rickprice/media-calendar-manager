@@ -15,7 +15,7 @@ use crate::{
     access::{Access, Permission, Scope, Screen},
     admin::{INPUT_TIME, SHOW_TIME},
     crud::{
-        form::{Choice, Field, FieldKind, FormView, Input},
+        form::{Adder, Choice, Field, FieldKind, FormView, Input},
         list::{Column, Kind, ListDef},
         macros::{archive_row, markdown_fields},
         write::Need,
@@ -756,6 +756,14 @@ impl Resource for Talent {
     }
 }
 
+/// New talent, beside a form's talent picker, for whoever may add to the Talent list.
+pub const ADD_TALENT: Adder = Adder {
+    field: "talent_id",
+    path: Talent::PATH,
+    label: "New talent",
+    can: <Talent as ListResource>::can_insert,
+};
+
 // ===== Locations =====
 
 /// Places the company shoots that it doesn't own, each with a folder of signed location
@@ -920,6 +928,14 @@ impl Resource for Locations {
         holder_page(ctx, Kind2::Location).await
     }
 }
+
+/// New location, beside a form's location picker, for whoever may add to the Locations list.
+pub const ADD_LOCATION: Adder = Adder {
+    field: "location_id",
+    path: Locations::PATH,
+    label: "New location",
+    can: <Locations as ListResource>::can_insert,
+};
 
 /// The live locations, by name, for a location release to point at.
 pub async fn location_choices(conn: &mut PgConnection) -> Result<Vec<Choice>, sqlx::Error> {
