@@ -54,6 +54,11 @@ pub fn routes() -> Router<AppState> {
         .route(&format!("{PATH}/{{id}}/match"), post(match_one))
         .route(&format!("{PATH}/{{id}}/ignore"), post(ignore_one))
         .route(&format!("{PATH}/{{id}}/file-into-shoot"), post(file_one))
+        .route(
+            &format!("{PATH}/{{id}}/file-paperwork"),
+            post(file_paperwork),
+        )
+        .route(&format!("{PATH}/upload"), post(upload))
 }
 
 // ===== Folder rules =====
@@ -445,6 +450,8 @@ struct ListRow {
     shoot: Option<(String, bool)>,
     /// The piece of gear that made it.
     camera: Option<String>,
+    /// "Signed talent release, form 12" when its label is the app's paperwork.
+    paperwork: Option<String>,
     calendar: String,
     video: Option<String>,
     kind: Option<String>,
@@ -462,6 +469,8 @@ struct KindChoice {
 struct ListPage {
     csrf_token: String,
     rows: Vec<ListRow>,
+    /// Calendars whose inbox the person may upload into.
+    upload_to: Vec<UploadChoice>,
     kinds: Vec<KindChoice>,
     can_scan: bool,
     notice: Option<String>,
@@ -474,6 +483,7 @@ struct ListQuery {
     added: Option<usize>,
     ignored: Option<usize>,
     filed: Option<usize>,
+    uploaded: Option<usize>,
     error: Option<String>,
 }
 
@@ -501,6 +511,11 @@ async fn list(
         }),
         (None, Some(added), _) => Some(format!("Added {added} as new assets.")),
         (None, None, Some(ignored)) => Some(format!("Ignored {ignored}.")),
+        _ if query.uploaded.is_some() => Some(format!(
+            "Uploaded {} into the inbox. They are listed below; slates and release forms in \
+             them are read in the background.",
+            query.uploaded.unwrap_or(0)
+        )),
         _ if query.filed.is_some() => Some(format!(
             "Moved {} into their shoots' folders.",
             query.filed.unwrap_or(0)
@@ -538,8 +553,11 @@ async fn render_list(
         r#"SELECT f.pkid, f.path, c.name AS calendar, v.working_title AS "video?",
                   k.label AS "kind?", f.size_bytes, ap.name AS "shoot?", s.follows AS "follows?",
                   cmo.name || ' #' || ci.asset_tag AS "camera?",
+                  sl.label->'extra'->>'paperwork' AS "paperwork_kind?",
+                  sl.label->>'id' AS "paperwork_number?",
                   to_char(f.modified_at AT TIME ZONE $3, 'YYYY-MM-DD HH24:MI') AS "modified!"
              FROM found_files f
+             LEFT JOIN found_file_slates sl ON sl.found_file_id = f.pkid
              JOIN calendars c ON c.pkid = f.calendar_id AND c.archived_at IS NULL
              LEFT JOIN videos v ON v.pkid = f.video_id
              LEFT JOIN asset_kinds k ON k.pkid = f.kind_id
@@ -564,6 +582,7 @@ async fn render_list(
         path: r.path,
         shoot: r.shoot.map(|name| (name, r.follows.unwrap_or(false))),
         camera: r.camera,
+        paperwork: paperwork_text(r.paperwork_kind.as_deref(), r.paperwork_number.as_deref()),
         calendar: r.calendar,
         video: r.video,
         kind: r.kind,
@@ -571,9 +590,11 @@ async fn render_list(
         modified: r.modified,
     })
     .collect();
+    let upload_to = upload_choices(&mut conn, &signed_in.access).await?;
     render(ListPage {
         csrf_token: csrf::token(session).await?,
         rows,
+        upload_to,
         kinds: kind_choices(&mut conn).await?,
         can_scan: may_scan(&signed_in.access),
         notice,
@@ -772,6 +793,149 @@ fn refusal(err: &sqlx::Error) -> Option<String> {
     })
 }
 
+/// The list's words for a paperwork label read from a find, from its kind code and number.
+fn paperwork_text(kind: Option<&str>, number: Option<&str>) -> Option<String> {
+    let what = match crate::paperwork::Kind::parse(kind?)? {
+        crate::paperwork::Kind::TalentRelease => "Signed talent release",
+        crate::paperwork::Kind::LocationRelease => "Signed location release",
+        crate::paperwork::Kind::Folder => "Paperwork for a folder",
+    };
+    Some(format!("{what}, form {}", number?))
+}
+
+// ===== Uploading into a calendar's inbox =====
+
+/// A calendar whose `inbox/` folder an upload may go into.
+struct UploadChoice {
+    id: Uuid,
+    name: String,
+}
+
+/// Uploads land in the calendar's `inbox/`, the place for unsorted arrivals (docs/nas-layout.md).
+fn inbox_of(calendar_folder: &str) -> String {
+    format!("{calendar_folder}/inbox")
+}
+
+/// The live calendars with a folder on the NAS where the person may act on finds.
+async fn upload_choices(
+    conn: &mut PgConnection,
+    access: &Access,
+) -> Result<Vec<UploadChoice>, sqlx::Error> {
+    let (all, ids) = calendar_filter(access.calendars(Screen::FoundFiles, Permission::Modify));
+    if !all && ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(sqlx::query!(
+        "SELECT pkid, name FROM calendars
+          WHERE archived_at IS NULL AND folder_path IS NOT NULL AND ($1 OR pkid = ANY($2))
+          ORDER BY name",
+        all,
+        &ids
+    )
+    .fetch_all(conn)
+    .await?
+    .into_iter()
+    .map(|r| UploadChoice {
+        id: r.pkid,
+        name: r.name,
+    })
+    .collect())
+}
+
+/// "Upload into the inbox": files sent from the browser go into the picked calendar's
+/// `inbox/` and become finds there at once, named as the uploader's in the audit log. The
+/// slate reader then reads them (a shoot's slate, or a signed release form's code) like any
+/// other find.
+async fn upload(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    session: Session,
+    meta: RequestMeta,
+    form: axum::extract::Multipart,
+) -> Result<Response, AppError> {
+    if !may_scan(&signed_in.access) {
+        return Err(AppError::Forbidden);
+    }
+    let mut conn = state.pool.acquire().await?;
+    let Some(root) = files::root(&mut conn).await? else {
+        return Ok(Redirect::to(&format!("{PATH}?error=no_root")).into_response());
+    };
+    drop(conn);
+    let received = match crate::uploads::receive_all(form, &session, &root.path, |_| None).await? {
+        Ok(received) => received,
+        Err(message) => {
+            return render_list(&state, &signed_in, &session, None, Some(message)).await
+        }
+    };
+    let calendar_id = received[0]
+        .fields
+        .get("calendar_id")
+        .and_then(|id| id.parse::<Uuid>().ok())
+        .ok_or(AppError::BadRequest)?;
+    let scope = Scope::Calendar(calendar_id);
+    signed_in
+        .access
+        .require(Screen::FoundFiles, Permission::Modify, scope)?;
+    let mut conn = state.pool.acquire().await?;
+    let folder = sqlx::query_scalar!(
+        "SELECT folder_path FROM calendars WHERE pkid = $1 AND archived_at IS NULL",
+        calendar_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or(AppError::NotFound)?;
+    let Some(folder) = folder else {
+        drop(conn);
+        let message = "That calendar has no folder on the NAS yet. An admin gives it one first.";
+        return render_list(&state, &signed_in, &session, None, Some(message.into())).await;
+    };
+    let rules = load_rules(&mut conn).await?;
+    drop(conn);
+    let inbox = inbox_of(&folder);
+    let dirs: Vec<&str> = inbox.split('/').collect();
+    let kind_id = rule_for(&rules, &dirs).and_then(|rule| rule.kind_id);
+    let mut done = 0;
+    for file in received {
+        let name = file.name.clone();
+        let size = i64::try_from(
+            tokio::fs::metadata(file.staged())
+                .await
+                .map_err(|_| AppError::Internal)?
+                .len(),
+        )
+        .unwrap_or(i64::MAX);
+        let path = match file.place(&root.path, &inbox, &name).await? {
+            Ok(path) => path,
+            Err(message) => {
+                return render_list(&state, &signed_in, &session, None, Some(message)).await
+            }
+        };
+        let mut tx = audit::begin(&state.pool, Some(signed_in.user.pkid), &meta).await?;
+        let saved = sqlx::query!(
+            "INSERT INTO found_files (calendar_id, path, size_bytes, modified_at, kind_id)
+             VALUES ($1, $2, $3, now(), $4)
+             ON CONFLICT (path) DO NOTHING",
+            calendar_id,
+            path,
+            size,
+            kind_id
+        )
+        .execute(&mut *tx)
+        .await;
+        match saved {
+            Ok(_) => tx.commit().await?,
+            Err(err) => {
+                drop(tx);
+                // Not listed: the next look for new files lists it instead.
+                tracing::warn!(path, "an uploaded file couldn't be listed: {err}");
+            }
+        }
+        done += 1;
+    }
+    crate::slates::read_soon(state.pool.clone());
+    Ok(Redirect::to(&format!("{PATH}?uploaded={done}")).into_response())
+}
+
 // ===== One find =====
 
 struct VideoChoice {
@@ -818,6 +982,12 @@ struct ShowPage {
     camera: Option<(Uuid, String, bool)>,
     /// May move it into its shoot's folder (an inbox find with a shoot by slate).
     can_file: bool,
+    /// The app's paperwork its label names (a signed release form), when it is that.
+    paperwork: Option<crate::paperwork::Found>,
+    /// May file it as that paperwork, as the paperwork inbox would.
+    can_file_paperwork: bool,
+    /// Where it went when it was filed as paperwork.
+    filed: Option<String>,
     error: Option<String>,
 }
 
@@ -866,8 +1036,10 @@ async fn show_page(
                   a.name AS "asset_name?",
                   to_char(f.modified_at AT TIME ZONE $2, 'YYYY-MM-DD HH24:MI') AS "modified!",
                   to_char(f.found_at AT TIME ZONE $2, 'YYYY-MM-DD HH24:MI') AS "found!",
-                  to_char(f.ignored_at AT TIME ZONE $2, 'YYYY-MM-DD HH24:MI') AS "ignored"
+                  to_char(f.ignored_at AT TIME ZONE $2, 'YYYY-MM-DD HH24:MI') AS "ignored",
+                  ps.filed_path AS "filed?"
              FROM found_files f
+             LEFT JOIN paperwork_scans ps ON ps.pkid = f.filed_scan_id
              JOIN calendars c ON c.pkid = f.calendar_id
              LEFT JOIN videos v ON v.pkid = f.video_id
              LEFT JOIN asset_kinds k ON k.pkid = f.kind_id
@@ -942,6 +1114,17 @@ async fn show_page(
     )
     .fetch_optional(&mut *conn)
     .await?;
+    let paperwork = match read.as_ref().and_then(|r| r.label.clone()) {
+        Some(label) => match serde_json::from_value::<field_label::LabelPayload>(label) {
+            Ok(label) => crate::paperwork::found(&mut conn, &label).await?,
+            Err(_) => None,
+        },
+        None => None,
+    };
+    let can_file_paperwork = can_modify
+        && paperwork
+            .as_ref()
+            .is_some_and(|p| crate::paperwork::may_file(access, p.kind));
     let slate = match read {
         None => SlateView::Unread,
         Some(r) => match (r.from_qr, r.label) {
@@ -1005,6 +1188,9 @@ async fn show_page(
         });
     let root = files::root(&mut conn).await?;
     render(ShowPage {
+        paperwork,
+        can_file_paperwork,
+        filed: f.filed.clone(),
         shoot,
         slate,
         device,
@@ -1025,7 +1211,7 @@ async fn show_page(
         kind_id: f.kind_id,
         kind: f.kind,
         asset: f.asset_id.map(|a| (a, f.asset_name.unwrap_or_default())),
-        ignored: f.ignored,
+        ignored: if f.filed.is_none() { f.ignored } else { None },
         can_modify,
         can_add,
         can_match,
@@ -1315,6 +1501,66 @@ async fn file_one(
             drop(tx);
             show_page(&state, &signed_in, &session, id, Some(message)).await
         }
+    }
+}
+
+/// "File it": an open find whose label is the app's paperwork (a signed release form) is
+/// filed as the paperwork inbox would file it: moved into the person's or the place's
+/// paperwork folder and made their signed release. Takes Found files modify on its calendar and
+/// what filing that paperwork takes (`paperwork::may_file`).
+async fn file_paperwork(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    session: Session,
+    meta: RequestMeta,
+    Path(id): Path<Uuid>,
+    Form(form): Form<CsrfForm>,
+) -> Result<Response, AppError> {
+    csrf::verify(&session, &form.csrf_token).await?;
+    let scope = stored_scope(&state.pool, id).await?;
+    let access = &signed_in.access;
+    access.require(Screen::FoundFiles, Permission::Modify, scope)?;
+    let mut conn = state.pool.acquire().await?;
+    let f = sqlx::query!(
+        r#"SELECT f.path, s.label AS "label?"
+             FROM found_files f LEFT JOIN found_file_slates s ON s.found_file_id = f.pkid
+            WHERE f.pkid = $1 AND f.asset_id IS NULL AND f.ignored_at IS NULL"#,
+        id
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    let found = match f.as_ref().and_then(|f| f.label.clone()) {
+        Some(label) => match serde_json::from_value::<field_label::LabelPayload>(label) {
+            Ok(label) => crate::paperwork::found(&mut conn, &label).await?,
+            Err(_) => None,
+        },
+        None => None,
+    };
+    let (Some(f), Some(found)) = (f, found) else {
+        drop(conn);
+        let message = "This file isn't open, or no paperwork label was read from it.";
+        return show_page(&state, &signed_in, &session, id, Some(message.into())).await;
+    };
+    if !crate::paperwork::may_file(access, found.kind) {
+        return Err(AppError::Forbidden);
+    }
+    let Some(root) = files::root(&mut conn).await? else {
+        drop(conn);
+        return show_page(&state, &signed_in, &session, id, Some(NO_ROOT.into())).await;
+    };
+    drop(conn);
+    let filed = crate::paperwork::file_found(
+        &state.pool,
+        signed_in.user.pkid,
+        &meta,
+        &root.path,
+        id,
+        &f.path,
+    )
+    .await?;
+    match filed {
+        Ok(_) => Ok(Redirect::to(&format!("{PATH}/{id}")).into_response()),
+        Err(message) => show_page(&state, &signed_in, &session, id, Some(message)).await,
     }
 }
 

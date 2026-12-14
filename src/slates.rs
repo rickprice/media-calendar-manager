@@ -282,6 +282,8 @@ pub(crate) enum Readable {
     Photo,
     /// A camera RAW photo (CR2, CR3, NEF, ARW, DNG…), rendered by LibRaw.
     Raw,
+    /// A PDF: a scan of signed paperwork, whose label is on its last page.
+    Pdf,
 }
 
 pub(crate) fn readable(path: &FsPath) -> Option<Readable> {
@@ -294,12 +296,15 @@ pub(crate) fn readable(path: &FsPath) -> Option<Readable> {
         Some(Readable::Photo)
     } else if field_label::raw::is_raw(path) {
         Some(Readable::Raw)
+    } else if uploads::has_extension(&name, &["pdf"]) {
+        Some(Readable::Pdf)
     } else {
         None
     }
 }
 
-/// The slate in a file: for a photo, RAW or not, a QR code; for a video a QR code in its first two minutes,
+/// The slate in a file: for a photo, RAW or not, a QR code; for a PDF a QR code on one of its
+/// last pages (signed paperwork, never a shoot's slate); for a video a QR code in its first two minutes,
 /// else its sound's timecode; for sound its timecode. Blocking, and slow for a long clip: run
 /// it off the async threads.
 pub fn read_file(path: &FsPath) -> Read {
@@ -316,6 +321,8 @@ pub fn read_file(path: &FsPath) -> Read {
             .or_else(timecode),
         Readable::Sound => timecode(),
         Readable::Raw => field_label::raw::decode_label(path).map(|label| (true, label)),
+        // From the last page back: a release form's code is on its own last page.
+        Readable::Pdf => field_label::pdf::find_label(path).map(|(_, label)| (true, label)),
     }
 }
 
@@ -349,7 +356,11 @@ pub async fn save_read(
     let saved = sqlx::query_scalar!(
         r#"INSERT INTO found_file_slates (found_file_id, from_qr, label, appointment_id)
            SELECT $1, $2, $3, (SELECT pkid FROM appointments WHERE slate_number = $4)
-           ON CONFLICT (found_file_id) DO NOTHING
+           ON CONFLICT (found_file_id) DO UPDATE
+                 SET from_qr = EXCLUDED.from_qr, label = EXCLUDED.label,
+                     appointment_id = EXCLUDED.appointment_id, read_at = now(),
+                     read_again = FALSE
+               WHERE found_file_slates.read_again
            RETURNING (SELECT slate_group(path) FROM found_files WHERE pkid = $1) AS "run!""#,
         found_id,
         from_qr,
@@ -413,7 +424,8 @@ pub async fn read_pending(pool: &PgPool, meta: &RequestMeta) -> Result<usize, Ap
         let batch = sqlx::query!(
             "SELECT f.pkid, f.path FROM found_files f
               WHERE f.ignored_at IS NULL
-                AND NOT EXISTS (SELECT 1 FROM found_file_slates s WHERE s.found_file_id = f.pkid)
+                AND NOT EXISTS (SELECT 1 FROM found_file_slates s
+                                 WHERE s.found_file_id = f.pkid AND NOT s.read_again)
                 AND ($1::uuid IS NULL OR f.pkid > $1)
               ORDER BY f.pkid
               LIMIT 200",
@@ -606,6 +618,7 @@ mod tests {
             Some(Readable::Raw)
         );
         assert_eq!(readable(FsPath::new("a/DSC0001.ARW")), Some(Readable::Raw));
+        assert_eq!(readable(FsPath::new("a/scan 7.PDF")), Some(Readable::Pdf));
         assert_eq!(readable(FsPath::new("a/C0001M01.XML")), None);
     }
 }

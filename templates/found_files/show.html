@@ -45,6 +45,7 @@
     <p role="status">This file is the asset <a href="/assets/{{ asset_id }}">{{ asset_name }}</a>.</p>
     {% endif %}
     {% if let Some(ignored) = ignored %}<p role="status">Ignored {{ ignored }}.</p>{% endif %}
+    {% if let Some(filed) = filed %}<p role="status">Filed as paperwork: it is now {{ filed }}.</p>{% endif %}
 </article>
 {% if can_add %}
 <article>
@@ -94,6 +95,20 @@
     </form>
 </article>
 {% endif %}
+{% if let Some(paperwork) = paperwork %}{% if filed.is_none() %}
+<article>
+    <h2>Signed paperwork</h2>
+    <p>Its QR code says: <a href="{{ paperwork.link }}">{{ paperwork.text }}</a>.</p>
+    {% if can_file_paperwork %}
+    <p>File it as the paperwork inbox would: it moves into their paperwork folder on the NAS
+       and becomes their signed release, dated when the file was last changed.</p>
+    <form method="post" action="/found-files/{{ id }}/file-paperwork">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit">File this signed release</button>
+    </form>
+    {% endif %}
+</article>
+{% endif %}{% endif %}
 {% if can_modify %}
 <form method="post" action="/found-files/{{ id }}/ignore">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

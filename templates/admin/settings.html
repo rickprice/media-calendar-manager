@@ -32,6 +32,20 @@
     </form>
 </article>
 <article>
+    <h2>Where things are</h2>
+    <p>The folders on the NAS the app reads from or files into. The full layout is in
+       <code>docs/nas-layout.md</code>. Signed releases and cover sheets found anywhere else in a
+       calendar's folders are shown on Found files too, with a button to file them.</p>
+    <figure><table>
+        <thead><tr><th scope="col">What</th><th scope="col">Folder</th></tr></thead>
+        <tbody>
+        {% for (what, folder) in places %}
+        <tr><td>{{ what }}</td><td><code>{{ folder }}</code></td></tr>
+        {% endfor %}
+        </tbody>
+    </table></figure>
+</article>
+<article>
     <h2>Slate and timecode page</h2>
     <p>Where field-label-tools' slate page (<code>label-qr-gui/web/index.html</code>, one file
        you can host anywhere) lives. Each shoot's slate links to it with the shoot filled in,

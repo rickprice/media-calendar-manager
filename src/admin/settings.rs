@@ -61,6 +61,8 @@ struct SettingsPage {
     /// Which wording each release form prints with.
     wordings: Vec<release_forms::Status>,
     fields: &'static [(&'static str, &'static str)],
+    /// Where things are on the NAS: what it is, and its folder (full, when the root is set).
+    places: Vec<(String, String)>,
 }
 
 #[derive(Deserialize)]
@@ -105,6 +107,7 @@ async fn page(
     ));
     let saved = settings.file_root;
     let root = files::root(&mut conn).await?;
+    let places = places(&mut conn, root.as_ref().map(|r| r.path.as_str())).await?;
     let root_found = match root {
         Some(root) => Some(
             tokio::fs::metadata(&root.path)
@@ -134,7 +137,58 @@ async fn page(
         company_error: shown.company_error,
         wordings,
         fields: &release_forms::FIELDS,
+        places,
     })
+}
+
+/// The folders the app reads from or files into, for "Where things are": the fixed ones, then
+/// each live calendar's inbox. Full paths when the root is set.
+async fn places(
+    conn: &mut sqlx::PgConnection,
+    root: Option<&str>,
+) -> Result<Vec<(String, String)>, sqlx::Error> {
+    let full = |relative: &str| match root {
+        Some(root) => files::full_path(root, relative),
+        None => relative.to_string(),
+    };
+    let mut places = vec![
+        (
+            "Paperwork inbox: scans of signed release forms and folder cover sheets. Each is \
+             filed by its QR code, by itself."
+                .to_string(),
+            full(crate::paperwork::INBOX),
+        ),
+        (
+            "Signed talent releases, one folder per person".to_string(),
+            full("_company/paperwork/talent"),
+        ),
+        (
+            "Signed location releases, one folder per place".to_string(),
+            full("_company/paperwork/locations"),
+        ),
+        (
+            "Release form wording, to replace the built-in wording (see Release forms below)"
+                .to_string(),
+            full(release_forms::FORMS_DIR),
+        ),
+    ];
+    let calendars = sqlx::query!(
+        r#"SELECT name, folder_path AS "folder_path!" FROM calendars
+            WHERE archived_at IS NULL AND folder_path IS NOT NULL ORDER BY name"#
+    )
+    .fetch_all(conn)
+    .await?;
+    for c in calendars {
+        places.push((
+            format!(
+                "{} inbox: anything else (footage, music, a release photographed on a phone). \
+                 Listed on Found files, where it is filed by hand; Found files can upload here.",
+                c.name
+            ),
+            full(&format!("{}/inbox", c.folder_path)),
+        ));
+    }
+    Ok(places)
 }
 
 #[derive(Deserialize)]

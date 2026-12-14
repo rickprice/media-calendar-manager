@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE found_files SET ignored_at = now(), filed_scan_id = $2\n          WHERE pkid = $1 AND asset_id IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4d35c50f6ba859b60d6ace6a262969bedc940b776fef8bfb7b4d81627bd09708"
+}

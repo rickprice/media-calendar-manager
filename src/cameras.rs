@@ -227,6 +227,8 @@ fn from_tags(path: &FsPath) -> Device {
 pub(crate) fn read_file(path: &FsPath, readable: Readable, ffprobe: bool) -> Device {
     match readable {
         Readable::Photo | Readable::Raw => from_exif(path),
+        // A scan of paperwork: no camera made it.
+        Readable::Pdf => Device::default(),
         Readable::Video | Readable::Sound => {
             let sidecar = from_sidecar(path);
             if ffprobe {
