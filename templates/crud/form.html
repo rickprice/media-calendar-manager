@@ -4,6 +4,8 @@
 {% endif %}
 <form method="post" action="{{ form.action }}">
     <input type="hidden" name="csrf_token" value="{{ form.csrf_token }}">
+    {% for (name, value) in form.hidden %}<input type="hidden" name="{{ name }}" value="{{ value }}">
+    {% endfor %}
     {% for field in form.fields %}
     {% if field.input == "checkbox" %}
     <label>
@@ -22,6 +24,7 @@
     <button type="submit" class="secondary outline" formaction="/markdown/preview" formtarget="_blank"
             name="preview_field" value="{{ field.name }}" formnovalidate>Preview</button>
     {% elif field.input == "select" %}
+    {% if let Some((label, action)) = field.add %}<div role="group">{% endif %}
     <select id="f_{{ field.name }}" name="{{ field.name }}" {% if field.required %}required{% endif %}
             {% if field.error.is_some() %}aria-invalid="true"{% endif %}>
         <option value="">Pick one</option>
@@ -29,6 +32,10 @@
         <option value="{{ choice.value }}" {% if choice.selected %}selected{% endif %}>{{ choice.label }}</option>
         {% endfor %}
     </select>
+    {% if let Some((label, action)) = field.add %}
+    <button type="submit" class="secondary outline" formaction="{{ action }}" formnovalidate>{{ label }}</button>
+    </div>
+    {% endif %}
     {% else %}
     <input type="{{ field.input }}" id="f_{{ field.name }}" name="{{ field.name }}" value="{{ field.value }}"
            {% if field.required %}required{% endif %} {% if field.max > 0 %}maxlength="{{ field.max }}"{% endif %}

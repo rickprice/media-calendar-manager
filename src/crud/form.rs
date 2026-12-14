@@ -7,6 +7,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::{
+    access::Access,
     markdown::{self, Rendered, Ticks},
     tz,
 };
@@ -41,6 +42,21 @@ pub struct Field {
     pub kind: FieldKind,
     pub required: bool,
     pub help: &'static str,
+}
+
+/// A button beside a `Choice` field that opens another table's new form, such as adding a
+/// person to the Talent list while booking talent. Saving there comes back to this form, as
+/// it was filled in, with the new row picked. Shown only to people who may add there.
+#[derive(Debug, Clone, Copy)]
+pub struct Adder {
+    /// The `Choice` field it fills, such as `talent_id`.
+    pub field: &'static str,
+    /// The table it adds to, such as `/talent`.
+    pub path: &'static str,
+    /// The button's words, such as "New talent".
+    pub label: &'static str,
+    /// Whether this person may add there (that table's own `can_insert`).
+    pub can: fn(&Access) -> bool,
 }
 
 /// One pickable value for a `Choice` field.
@@ -254,6 +270,8 @@ pub struct FieldView {
     pub choices: Vec<ChoiceView>,
     /// For Markdown on a saved record: the text drawn, with tickable checklists.
     pub rendered: Option<Rendered>,
+    /// For a pick that can be added to from here: the button's words and where it posts.
+    pub add: Option<(&'static str, String)>,
 }
 
 #[derive(Debug, Clone)]
@@ -274,6 +292,8 @@ pub struct FormView {
     pub csrf_token: String,
     /// Shows a second button that saves and opens a fresh form, for adding several in a row.
     pub add_another: bool,
+    /// Hidden inputs carried through the form, such as the form to go back to afterwards.
+    pub hidden: Vec<(String, String)>,
 }
 
 impl FormView {
@@ -282,6 +302,20 @@ impl FormView {
         self.fields
             .iter()
             .any(|f| f.rendered.as_ref().is_some_and(|r| r.has_diagram))
+    }
+
+    /// Puts each adder this person may use beside its picker. `back_to` is this form's own
+    /// page (`/talent-bookings/new` or `/appointments/<id>`), where saving the new row returns.
+    pub fn offer_adds(&mut self, adders: &[Adder], access: &Access, back_to: &str) {
+        for adder in adders.iter().filter(|a| (a.can)(access)) {
+            if let Some(field) = self.fields.iter_mut().find(|f| f.name == adder.field) {
+                let query = form_urlencoded::Serializer::new(String::new())
+                    .append_pair("back_to", back_to)
+                    .append_pair("field", adder.field)
+                    .finish();
+                field.add = Some((adder.label, format!("{}/new/from?{query}", adder.path)));
+            }
+        }
     }
 }
 
@@ -349,6 +383,7 @@ pub fn view(
                 max,
                 error: errors.get(field.name).copied(),
                 rendered,
+                add: None,
             }
         })
         .collect();
@@ -359,6 +394,7 @@ pub fn view(
         error: None,
         csrf_token: csrf_token.to_string(),
         add_another: false,
+        hidden: Vec::new(),
     }
 }
 

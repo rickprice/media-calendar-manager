@@ -27,7 +27,7 @@ use crate::{
     audit::{self, RequestMeta},
     auth::SignedIn,
     crud::{
-        form::{Choice, Field, FieldKind, FormView, Input},
+        form::{Adder, Choice, Field, FieldKind, FormView, Input},
         list::{Column, Kind, ListDef},
         write::Need,
         ListResource, PageContext, Record, Resource,
@@ -468,6 +468,7 @@ pub async fn asset_choices(
 impl Resource for Assets {
     const NOUN: &'static str = "asset";
     const FIELDS: &'static [Field] = &FIELDS;
+    const ADDERS: &'static [Adder] = &[crate::shoots::company::ADD_LOCATION];
 
     fn need(permission: Permission, scope: Scope) -> Need {
         Need::Screen(SCREEN, permission, scope)

@@ -26,7 +26,7 @@ use crate::{
     auth::SignedIn,
     crud::{
         self,
-        form::{self, Choice, Field, FieldKind, FormView, Input},
+        form::{self, Adder, Choice, Field, FieldKind, FormView, Input},
         list::{Column, Kind, ListDef},
         write::{self, Need},
         ListResource, PageContext, Record, Resource,
@@ -235,6 +235,7 @@ struct NeedPage {
 impl Resource for ClearanceNeeds {
     const NOUN: &'static str = "clearance needed";
     const FIELDS: &'static [Field] = &NEED_FIELDS;
+    const ADDERS: &'static [Adder] = &[crate::shoots::company::ADD_LOCATION];
 
     fn need(permission: Permission, scope: Scope) -> Need {
         Need::Screen(SCREEN, permission, scope)

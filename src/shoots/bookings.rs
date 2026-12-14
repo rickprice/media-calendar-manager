@@ -15,7 +15,7 @@ use crate::{
     access::{Access, Permission, Scope, Screen},
     admin::{INPUT_TIME, SHOW_TIME},
     crud::{
-        form::{Choice, Field, FieldKind, FormView, Input},
+        form::{Adder, Choice, Field, FieldKind, FormView, Input},
         list::{Column, Kind, ListDef},
         write::{self, Need},
         ListResource, PageContext, Record, Resource,
@@ -602,6 +602,7 @@ struct TalentBookingPage {
 impl Resource for TalentBookings {
     const NOUN: &'static str = "talent booking";
     const FIELDS: &'static [Field] = &TALENT_FIELDS;
+    const ADDERS: &'static [Adder] = &[crate::shoots::company::ADD_TALENT];
 
     fn need(permission: Permission, scope: Scope) -> Need {
         Need::Screen(SCREEN, permission, scope)

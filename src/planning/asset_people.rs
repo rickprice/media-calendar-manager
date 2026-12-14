@@ -16,7 +16,7 @@ use super::{
 use crate::{
     access::{Access, Permission, Scope, Screen},
     crud::{
-        form::{Choice, Field, FieldKind, Input},
+        form::{Adder, Choice, Field, FieldKind, Input},
         list::{Column, Kind, ListDef},
         write::Need,
         ListResource, Record, Resource,
@@ -102,6 +102,7 @@ impl ListResource for AssetPeople {
 impl Resource for AssetPeople {
     const NOUN: &'static str = "person in footage";
     const FIELDS: &'static [Field] = &FIELDS;
+    const ADDERS: &'static [Adder] = &[crate::shoots::company::ADD_TALENT];
     const ARCHIVE: Option<&'static str> = Some("Not in it after all");
 
     fn need(permission: Permission, scope: Scope) -> Need {

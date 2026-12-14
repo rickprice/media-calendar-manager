@@ -35,7 +35,7 @@ use uuid::Uuid;
 
 use self::{
     export::ExportFormat,
-    form::{Choice, Field, FieldErrors, FormView, Input},
+    form::{Adder, Choice, Field, FieldErrors, FormView, Input},
     grid::{Grid, Layout},
     list::{Filter, Kind, ListDef, ListState, Op, Value},
     views::{SavedView, ViewSummary},
@@ -110,6 +110,9 @@ pub trait Resource: ListResource {
     const FIELDS: &'static [Field];
     /// The archive button's label, or None when rows can't be archived from here.
     const ARCHIVE: Option<&'static str> = Some("Archive");
+    /// Pickers that offer a button to add a new row on another table's form and come back
+    /// with it picked, such as New talent beside a booking's talent.
+    const ADDERS: &'static [Adder] = &[];
 
     /// What reading or writing a row needs, at `scope`: where the row lives, from
     /// [`Resource::scope`] (a stored row) or [`Resource::insert_scope`] (a new one). Admin
@@ -340,6 +343,8 @@ struct NewPage {
     form: FormView,
     notice: Option<&'static str>,
     csrf_token: String,
+    /// When this form was opened from another one's picker: back to it without adding.
+    back: Option<String>,
 }
 
 #[derive(Template)]
@@ -369,6 +374,7 @@ pub fn resource_routes<R: Resource>() -> Router<AppState> {
     list_routes::<R>()
         .route(R::PATH, post(create::<R>))
         .route(&format!("{}/new", R::PATH), get(new_page::<R>))
+        .route(&format!("{}/new/from", R::PATH), post(new_from::<R>))
         .route(
             &format!("{}/{{id}}", R::PATH),
             get(show::<R>).post(save::<R>),
@@ -661,6 +667,7 @@ fn notice_for(code: Option<&str>) -> Option<&'static str> {
         "saved" => Some("Saved."),
         "created" => Some("Added."),
         "added_another" => Some("Added. Fill in the next one."),
+        "picked" => Some("Added and picked below. Finish the form and save it."),
         "archived" => Some("Archived."),
         "ended" => Some("Ended."),
         "nothing" => Some("There was nothing to change."),
@@ -1362,8 +1369,13 @@ async fn new_page<R: Resource>(
     let mut conn = state.pool.acquire().await?;
     let choices = R::choices(&mut conn, &signed_in.access).await?;
     let mut values = R::new_values(&mut conn, &signed_in).await?;
-    values.extend(prefill(R::FIELDS, &choices, &pairs));
-    R::follow_on(&mut conn, &mut values).await?;
+    if returned(&pairs) {
+        // Back from adding a pick: the form exactly as it was left, with the new pick.
+        values.extend(returned_values(R::FIELDS, &choices, &pairs));
+    } else {
+        values.extend(prefill(R::FIELDS, &choices, &pairs));
+        R::follow_on(&mut conn, &mut values).await?;
+    }
     drop(conn);
     let csrf_token = csrf::token(&session).await?;
     let mut form = form::view(
@@ -1377,6 +1389,7 @@ async fn new_page<R: Resource>(
         None,
     );
     form.add_another = true;
+    form.offer_adds(R::ADDERS, &signed_in.access, &format!("{}/new", R::PATH));
     render(NewPage {
         path: R::PATH,
         list_title: R::DEF.title,
@@ -1384,6 +1397,166 @@ async fn new_page<R: Resource>(
         form,
         notice: notice_for(first(&pairs, "notice")),
         csrf_token,
+        back: None,
+    })
+}
+
+/// True when the link is the way back from adding a pick on another form.
+fn returned(pairs: &[(String, String)]) -> bool {
+    first(pairs, "returned").is_some()
+}
+
+/// The values a form had when its New button was pressed, plus the new pick: like
+/// [`prefill`], but a checkbox missing from the link was left unticked.
+fn returned_values(
+    fields: &[Field],
+    choices: &HashMap<&'static str, Vec<Choice>>,
+    pairs: &[(String, String)],
+) -> Vec<(String, String)> {
+    let mut values = prefill(fields, choices, pairs);
+    for field in fields.iter().filter(|f| f.kind == form::FieldKind::Bool) {
+        if first(pairs, field.name).is_none() {
+            values.push((field.name.to_string(), String::new()));
+        }
+    }
+    values
+}
+
+/// Where a new row goes once it is saved, when its form was opened from another form's New
+/// button: back to that form (its own new or edit page, never another site), as it was left,
+/// with the new row picked. Everything here came from the browser, so it is only ever a link
+/// to a page of ours that checks access again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Back {
+    /// That form's page, such as `/talent-bookings/new` or `/appointments/<id>`.
+    to: String,
+    /// Its picker the new row fills, such as `talent_id`.
+    field: String,
+    /// What that form held, as a query string.
+    carry: String,
+}
+
+impl Back {
+    fn new(to: &str, field: &str, carry: &str) -> Option<Back> {
+        let local_path = to.starts_with('/')
+            && !to.starts_with("//")
+            && to
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '-' | '_'));
+        let plain_name = !field.is_empty()
+            && field
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+        (local_path && plain_name).then(|| Back {
+            to: to.to_string(),
+            field: field.to_string(),
+            carry: carry.to_string(),
+        })
+    }
+
+    /// From the hidden inputs a new form carries.
+    fn from_form(raw: &HashMap<String, String>) -> Option<Back> {
+        Back::new(
+            raw.get("back_to")?,
+            raw.get("back_field")?,
+            raw.get("back_carry")
+                .map(String::as_str)
+                .unwrap_or_default(),
+        )
+    }
+
+    fn hidden(&self) -> Vec<(String, String)> {
+        vec![
+            ("back_to".into(), self.to.clone()),
+            ("back_field".into(), self.field.clone()),
+            ("back_carry".into(), self.carry.clone()),
+        ]
+    }
+
+    /// The link back, with `added` picked when it was saved.
+    fn url(&self, added: Option<Uuid>) -> String {
+        let mut query = form_urlencoded::Serializer::new(String::new());
+        for (name, value) in form_urlencoded::parse(self.carry.as_bytes()) {
+            if !matches!(name.as_ref(), "returned" | "notice") && name != self.field {
+                query.append_pair(&name, &value);
+            }
+        }
+        query.append_pair("returned", "1");
+        if let Some(id) = added {
+            query.append_pair(&self.field, &id.to_string());
+            query.append_pair("notice", "picked");
+        }
+        format!("{}?{}", self.to, query.finish())
+    }
+}
+
+/// A posted form as a query string, without its token and buttons.
+fn carry_query(raw: &HashMap<String, String>) -> String {
+    let mut names: Vec<&String> = raw.keys().collect();
+    names.sort();
+    let mut query = form_urlencoded::Serializer::new(String::new());
+    for name in names {
+        if !matches!(
+            name.as_str(),
+            "csrf_token"
+                | "add_another"
+                | "preview_field"
+                | "back_to"
+                | "back_field"
+                | "back_carry"
+        ) {
+            query.append_pair(name, &raw[name]);
+        }
+    }
+    query.finish()
+}
+
+#[derive(Debug, Deserialize)]
+struct FromQuery {
+    back_to: String,
+    field: String,
+}
+
+/// A new form opened by another form's New button, which posts that form as it stands (so
+/// nothing typed there is lost). Adding here goes back to it with the new row picked.
+async fn new_from<R: Resource>(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    session: Session,
+    Query(query): Query<FromQuery>,
+    Form(raw): Form<HashMap<String, String>>,
+) -> Result<Response, AppError> {
+    let token = raw.get("csrf_token").cloned().unwrap_or_default();
+    csrf::verify(&session, &token).await?;
+    if !R::can_insert(&signed_in.access) {
+        return Err(AppError::Forbidden);
+    }
+    let carry = carry_query(&raw);
+    let back = Back::new(&query.back_to, &query.field, &carry).ok_or(AppError::BadRequest)?;
+    let mut conn = state.pool.acquire().await?;
+    let choices = R::choices(&mut conn, &signed_in.access).await?;
+    let mut values = R::new_values(&mut conn, &signed_in).await?;
+    R::follow_on(&mut conn, &mut values).await?;
+    drop(conn);
+    let mut form = form::view(
+        R::FIELDS,
+        &values,
+        &FieldErrors::new(),
+        &choices,
+        R::PATH.to_string(),
+        "Add",
+        &token,
+        None,
+    );
+    form.hidden = back.hidden();
+    render(NewPage {
+        path: R::PATH,
+        list_title: R::DEF.title,
+        noun: R::NOUN,
+        form,
+        notice: Some("Saving this takes you back to the form you were filling in, with it picked."),
+        csrf_token: token,
+        back: Some(back.url(None)),
     })
 }
 
@@ -1458,6 +1631,7 @@ async fn create<R: Resource>(
         return Err(AppError::Forbidden);
     }
     let (input, choices) = read_input::<R>(&state.pool, &signed_in, &raw).await?;
+    let back = Back::from_form(&raw);
     let again = |errors: FieldErrors, message: Option<String>| {
         let mut form = form::view(
             R::FIELDS,
@@ -1470,7 +1644,15 @@ async fn create<R: Resource>(
             None,
         );
         form.error = message;
-        form.add_another = true;
+        match &back {
+            // Opened from another form: adding one goes back there, so no "add another",
+            // and no detour from this form to a third.
+            Some(back) => form.hidden = back.hidden(),
+            None => {
+                form.add_another = true;
+                form.offer_adds(R::ADDERS, &signed_in.access, &format!("{}/new", R::PATH));
+            }
+        }
         render(NewPage {
             path: R::PATH,
             list_title: R::DEF.title,
@@ -1478,6 +1660,7 @@ async fn create<R: Resource>(
             form,
             notice: None,
             csrf_token: token.clone(),
+            back: back.as_ref().map(|b| b.url(None)),
         })
     };
     let input = match input {
@@ -1510,10 +1693,14 @@ async fn create<R: Resource>(
     }
     .await;
     match result {
-        Ok(_) if raw.get("add_another").is_some_and(|v| v == "true") => {
-            Ok(Redirect::to(&add_another_url(R::PATH, R::FIELDS, &raw)).into_response())
-        }
-        Ok(id) => Ok(Redirect::to(&format!("{}/{id}?notice=created", R::PATH)).into_response()),
+        Ok(id) => Ok(Redirect::to(&match &back {
+            Some(back) => back.url(Some(id)),
+            None if raw.get("add_another").is_some_and(|v| v == "true") => {
+                add_another_url(R::PATH, R::FIELDS, &raw)
+            }
+            None => format!("{}/{id}?notice=created", R::PATH),
+        })
+        .into_response()),
         Err(err) => match write::refusal_message(&err, R::explain) {
             Some(message) => again(FieldErrors::new(), Some(message)),
             None => Err(err.into()),
@@ -1521,26 +1708,23 @@ async fn create<R: Resource>(
     }
 }
 
-#[derive(Debug, Deserialize)]
-struct NoticeQuery {
-    notice: Option<String>,
-}
-
 async fn show<R: Resource>(
     State(state): State<AppState>,
     signed_in: SignedIn,
     session: Session,
     Path(id): Path<Uuid>,
-    Query(query): Query<NoticeQuery>,
+    RawQuery(raw): RawQuery,
 ) -> Result<Response, AppError> {
     let csrf_token = csrf::token(&session).await?;
-    record_page::<R>(
+    let pairs = query_pairs(raw.as_deref());
+    draw_record::<R>(
         &state.pool,
         &signed_in,
         &csrf_token,
         id,
-        notice_for(query.notice.as_deref()),
+        notice_for(first(&pairs, "notice")),
         None,
+        returned(&pairs).then_some(pairs.as_slice()),
     )
     .await
 }
@@ -1554,6 +1738,19 @@ pub async fn record_page<R: Resource>(
     id: Uuid,
     notice: Option<&'static str>,
     error: Option<String>,
+) -> Result<Response, AppError> {
+    draw_record::<R>(pool, signed_in, csrf_token, id, notice, error, None).await
+}
+
+/// [`record_page`], with the form as it was left before adding a pick (`returned`), unsaved.
+async fn draw_record<R: Resource>(
+    pool: &PgPool,
+    signed_in: &SignedIn,
+    csrf_token: &str,
+    id: Uuid,
+    notice: Option<&'static str>,
+    error: Option<String>,
+    returned: Option<&[(String, String)]>,
 ) -> Result<Response, AppError> {
     if !R::can_view(&signed_in.access) {
         return Err(AppError::Forbidden);
@@ -1570,17 +1767,23 @@ pub async fn record_page<R: Resource>(
     drop(conn);
     let url = format!("{}/{id}", R::PATH);
     let tick_url = format!("{url}/tick");
+    let mut values = record.values.clone();
+    if let Some(pairs) = returned {
+        values.extend(returned_values(R::FIELDS, &choices, pairs));
+    }
     let mut form = form::view(
         R::FIELDS,
-        &record.values,
+        &values,
         &FieldErrors::new(),
         &choices,
-        url,
+        url.clone(),
         "Save",
         csrf_token,
-        Some(&tick_url),
+        // Unsaved values can't be ticked.
+        returned.is_none().then_some(tick_url.as_str()),
     );
     form.error = error;
+    form.offer_adds(R::ADDERS, &signed_in.access, &url);
     R::page(PageContext {
         pool,
         signed_in,
@@ -1653,6 +1856,7 @@ async fn save<R: Resource>(
             None,
         );
         form.error = message;
+        form.offer_adds(R::ADDERS, &signed_in.access, &url);
         R::page(PageContext {
             pool: &state.pool,
             signed_in: &signed_in,
@@ -1822,4 +2026,47 @@ async fn preview(
         has_diagram: rendered.has_diagram,
         csrf_token: token.to_string(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_way_back_is_only_ever_a_page_of_ours() {
+        for to in [
+            "//evil.example",
+            "https://evil.example",
+            "/a?b=c",
+            "/a b",
+            "talent",
+            "",
+        ] {
+            assert_eq!(Back::new(to, "talent_id", ""), None, "{to}");
+        }
+        assert_eq!(Back::new("/talent-bookings/new", "talent id", ""), None);
+        assert!(Back::new("/appointments/0b5c-9e", "location_id", "").is_some());
+    }
+
+    #[test]
+    fn the_way_back_keeps_the_form_and_picks_the_new_row() {
+        let back = Back::new(
+            "/talent-bookings/new",
+            "talent_id",
+            "appointment_id=a1&part=Host+%26+guest&talent_id=&notice=x&returned=1",
+        )
+        .unwrap();
+        let id = Uuid::nil();
+        assert_eq!(
+            back.url(Some(id)),
+            format!(
+                "/talent-bookings/new?appointment_id=a1&part=Host+%26+guest&returned=1\
+                 &talent_id={id}&notice=picked"
+            )
+        );
+        assert_eq!(
+            back.url(None),
+            "/talent-bookings/new?appointment_id=a1&part=Host+%26+guest&returned=1"
+        );
+    }
 }
