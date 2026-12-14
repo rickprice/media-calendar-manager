@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block head %}
+<style>
+    /* Only the form itself goes on paper: black on white, no card, compact enough for one or
+       two pages, with room to sign. */
+    @media print {
+        @page { margin: 15mm; }
+        body > header, nav[aria-label="breadcrumb"], aside { display: none; }
+        :root, body, main, article { background: #fff !important; color: #000 !important; }
+        main.container { max-width: none; padding: 0; }
+        article { box-shadow: none !important; border: 0 !important; padding: 0 !important; margin: 0 !important; }
+        article { font-size: 10.5pt; line-height: 1.35; }
+        article h1 { font-size: 16pt; margin-bottom: 0.3em; }
+        article li { margin-bottom: 0.45em; }
+        article p { margin-bottom: 0.9em; }
+        article li, article p { break-inside: avoid; }
+        article hr { margin: 0.8em 0; border-color: #000; }
+        figure { break-inside: avoid; }
+    }
+    /* The code is on the first page and again on the last, so the scan files itself whichever
+       page the reader finds first. */
+    article > figure:first-child { float: right; margin: 0 0 1rem 1rem; }
+</style>
+{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb"><ul><li><a href="{{ back_link }}">{{ back_name }}</a></li><li>{{ title }}</li></ul></nav>
+
+<aside>
+    {% if let Some(number) = number %}
+    <p><small>Print this page (Ctrl+P, or Cmd+P on a Mac), have it signed, and scan it into <code>_company/paperwork/inbox/</code>
+       on the NAS. The server reads the code and files the scan as a signed release by itself.
+       Every copy of this page (form {{ number }}) carries the same code.</small></p>
+    {% else %}
+    <p><small>Print this page (Ctrl+P, or Cmd+P on a Mac). A blank form has no code. Once it is signed, file it by hand with "File a signed
+       release" on the person's or the place's page.</small></p>
+    {% endif %}
+</aside>
+
+{% if let Some(problem) = problem %}<p role="alert"><strong>{{ problem }}</strong></p>{% endif %}
+
+<article>
+    {% if let Some(number) = number %}
+    <figure>
+        <img src="/paperwork/{{ number }}/label.svg" alt="Paperwork label {{ number }}" width="110" height="110">
+    </figure>
+    {% endif %}
+    {{ text_html|safe }}
+    {% if let Some(number) = number %}
+    <figure>
+        <img src="/paperwork/{{ number }}/label.svg" alt="Paperwork label {{ number }}, again on the last page" width="160" height="160">
+        <figcaption><small>Form {{ number }}. Keep the code clear of signatures and staples.</small></figcaption>
+    </figure>
+    {% endif %}
+</article>
+{% endblock %}

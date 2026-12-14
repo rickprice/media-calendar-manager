@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT pkid FROM talent WHERE pkid = $1 AND archived_at IS NULL",
+  "query": "INSERT INTO locations (name, address) VALUES ('Corner Bakery', '9 Queen St E, Toronto')\n         RETURNING pkid",
   "describe": {
     "columns": [
       {
@@ -9,20 +9,18 @@
         "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "talent",
+            "table": "locations",
             "name": "pkid"
           }
         }
       }
     ],
     "parameters": {
-      "Left": [
-        "Uuid"
-      ]
+      "Left": []
     },
     "nullable": [
       false
     ]
   },
-  "hash": "2e4b8b384b7be091a23f9f7bfe8dca37ce4d78654dd7574dfb49573d1c8e0e6f"
+  "hash": "efa81a7639ffada804b74502b1023651b4428cd0a940dd7cbd523103bd0443a1"
 }

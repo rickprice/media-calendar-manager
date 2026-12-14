@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT printed_text FROM talent_release_forms WHERE number = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "printed_text",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "talent_release_forms",
+            "name": "printed_text"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "55e21b435e56724d0a618a7f6cb27e2aa67477e74ebcaa84f4cb9bfaefa7ea4f"
+}

@@ -1,27 +1,27 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT file_root, slate_page_url FROM app_settings",
+  "query": "SELECT company_name, company_address FROM app_settings",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "file_root",
+        "name": "company_name",
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "app_settings",
-            "name": "file_root"
+            "name": "company_name"
           }
         }
       },
       {
         "ordinal": 1,
-        "name": "slate_page_url",
+        "name": "company_address",
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "app_settings",
-            "name": "slate_page_url"
+            "name": "company_address"
           }
         }
       }
@@ -34,5 +34,5 @@
       true
     ]
   },
-  "hash": "4441c53b867ef5fec81718d9d5c66c470bfddea0b3f2a19c04e45f446b391369"
+  "hash": "a91077d54c55ba38478f6ac3c63b92f868aea5d67cdc0a4ce621116c86c21bbf"
 }

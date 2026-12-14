@@ -20,7 +20,7 @@ use crate::{
     crud::write::{self, Need},
     csrf,
     error::{render, AppError},
-    files, AppState,
+    files, release_forms, AppState,
 };
 
 const PATH: &str = "/admin/settings";
@@ -30,6 +30,7 @@ pub fn routes() -> Router<AppState> {
         .route(PATH, get(show).post(save))
         .route(MOVE_PATH, post(move_folder))
         .route(SLATE_PATH, post(save_slate_page))
+        .route(COMPANY_PATH, post(save_company))
 }
 
 #[derive(Template)]
@@ -53,6 +54,13 @@ struct SettingsPage {
     /// The slate page's address, as saved or typed, and why it was refused.
     slate_page: String,
     slate_error: Option<String>,
+    /// The Producer on release forms, as saved or typed, and why it was refused.
+    company_name: String,
+    company_address: String,
+    company_error: Option<String>,
+    /// Which wording each release form prints with.
+    wordings: Vec<release_forms::Status>,
+    fields: &'static [(&'static str, &'static str)],
 }
 
 #[derive(Deserialize)]
@@ -73,6 +81,9 @@ struct Shown {
     move_error: Option<String>,
     slate_page: Option<String>,
     slate_error: Option<String>,
+    /// The company as typed, when it was refused.
+    company: Option<(String, String)>,
+    company_error: Option<String>,
 }
 
 async fn page(
@@ -82,9 +93,16 @@ async fn page(
     shown: Shown,
 ) -> Result<Response, AppError> {
     let mut conn = state.pool.acquire().await?;
-    let settings = sqlx::query!("SELECT file_root, slate_page_url FROM app_settings")
-        .fetch_one(&mut *conn)
-        .await?;
+    let settings = sqlx::query!(
+        "SELECT file_root, slate_page_url, company_name, company_address FROM app_settings"
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    let wordings = release_forms::statuses(&mut conn).await?;
+    let (company_name, company_address) = shown.company.unwrap_or((
+        settings.company_name.unwrap_or_default(),
+        settings.company_address.unwrap_or_default(),
+    ));
     let saved = settings.file_root;
     let root = files::root(&mut conn).await?;
     let root_found = match root {
@@ -111,6 +129,11 @@ async fn page(
             .or(settings.slate_page_url)
             .unwrap_or_default(),
         slate_error: shown.slate_error,
+        company_name,
+        company_address,
+        company_error: shown.company_error,
+        wordings,
+        fields: &release_forms::FIELDS,
     })
 }
 
@@ -466,6 +489,69 @@ async fn save_slate_page(
         let shown = Shown {
             slate_page: Some(form.slate_page_url),
             slate_error: Some(message),
+            ..Shown::default()
+        };
+        return page(&state, &session, None, shown).await;
+    }
+    tx.commit().await?;
+    Ok(Redirect::to(&format!("{PATH}?saved=1")).into_response())
+}
+
+const COMPANY_PATH: &str = "/admin/settings/company";
+
+#[derive(Deserialize)]
+struct CompanyForm {
+    csrf_token: String,
+    #[serde(default)]
+    company_name: String,
+    #[serde(default)]
+    company_address: String,
+}
+
+/// The company's name and address, printed on release forms as the Producer; empty for a line
+/// to write it on.
+async fn save_company(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    session: Session,
+    meta: RequestMeta,
+    Form(form): Form<CompanyForm>,
+) -> Result<Response, AppError> {
+    let mut tx = write::begin(
+        &state.pool,
+        &signed_in,
+        &session,
+        &meta,
+        &form.csrf_token,
+        Need::Admin,
+    )
+    .await?;
+    let tidy = |typed: &str| {
+        let lines: Vec<&str> = typed
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .collect();
+        (!lines.is_empty()).then(|| lines.join("\n"))
+    };
+    let saved = sqlx::query!(
+        "UPDATE app_settings SET company_name = $1, company_address = $2",
+        tidy(&form.company_name),
+        tidy(&form.company_address)
+    )
+    .execute(&mut *tx)
+    .await;
+    if let Err(err) = saved {
+        drop(tx);
+        let message = write::refusal_message(&err, |name| match name {
+            "app_settings_company_name_ok" => Some("The company's name is at most 200 characters."),
+            "app_settings_company_address_ok" => Some("The address is at most 500 characters."),
+            _ => None,
+        })
+        .ok_or(AppError::Database(err))?;
+        let shown = Shown {
+            company: Some((form.company_name, form.company_address)),
+            company_error: Some(message),
             ..Shown::default()
         };
         return page(&state, &session, None, shown).await;

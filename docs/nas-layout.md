@@ -145,6 +145,7 @@ media-calendar-manager/                      the file root (FILE_ROOT)
 | Thumbnails, captions | `<video>/thumbnails/`, `<video>/captions/` | Delivered with the video; named for the channel when they differ. |
 | Signed talent releases | `_company/paperwork/talent/<person>/` | Kept with the person (talent is company-wide), named for the day it was filed. One release covers every video until it expires. Personal data: give `paperwork` folders tighter NAS permissions than the rest. |
 | Signed location releases | `_company/paperwork/locations/<place>/` | Kept with the location, named for the day it was filed. One release covers every video until it expires. |
+| Release form wording | `_company/paperwork/forms/` | `talent_release.md` and `location_release.md`: the company's own wording for printed release forms (README, "Release forms"). None: the built-in wording. |
 | Scanned paperwork | `_company/paperwork/inbox/`, then filed | The office scanner saves here. A scan with a paperwork label is filed by itself (see "Scanned paperwork"); the rest wait for a person. |
 | Signed content clearances | `<calendar>/paperwork/clearances/` | Named for the video and what is cleared. |
 | Equipment model pictures | `_company/gear/` | Gear is company-wide in the app. |
@@ -580,7 +581,7 @@ Make the top of the tree once, for a calendar called `main-brand`:
 ```sh
 cd /mnt/media/media-calendar-manager      # wherever the NAS is mounted
 mkdir -p _company/{gear,fonts,templates/{kdenlive,titles,luts,render-presets}}
-mkdir -p _company/paperwork/{inbox,talent,locations}
+mkdir -p _company/paperwork/{inbox,talent,locations,forms}
 mkdir -p main-brand/{inbox,shoots,paperwork/clearances}
 mkdir -p main-brand/library/{b-roll,stock,graphics,photos,lower-thirds,music,sfx,other}
 ```

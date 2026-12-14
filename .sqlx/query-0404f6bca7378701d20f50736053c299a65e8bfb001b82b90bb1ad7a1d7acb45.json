@@ -1,0 +1,133 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.video_id, v.working_title AS \"working_title!\", c.name AS calendar,\n                      a.name, to_char(a.starts_at AT TIME ZONE $2, $4) AS \"day!\",\n                      a.location_id, l.name AS \"place?\",\n                      (SELECT r.holder FROM location_releases r\n                        WHERE r.location_id = l.pkid AND r.archived_at IS NULL\n                        ORDER BY r.signed_at DESC LIMIT 1) AS \"last_holder?\",\n                      to_char(a.starts_at AT TIME ZONE $2, $3) || ' to '\n                        || to_char(a.ends_at AT TIME ZONE $2, $3) AS \"when!\",\n                      coalesce(a.location, '') AS \"location!\",\n                      to_char(local_to_utc(v.finish_local - a.needed_before, v.zone) AT TIME ZONE $2, $3)\n                        AS \"needed_by!\",\n                      a.ends_at > local_to_utc(v.finish_local - a.needed_before, v.zone) AS \"too_late!\"\n                 FROM appointments a\n                 JOIN planned_videos v ON v.pkid = a.video_id\n                 JOIN calendars c ON c.pkid = a.calendar_id\n                 LEFT JOIN locations l ON l.pkid = a.location_id AND l.archived_at IS NULL\n                WHERE a.pkid = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "video_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "video_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "working_title!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "planned_videos",
+            "name": "working_title"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "calendar",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "calendars",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "day!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "location_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "location_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "place?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "last_holder?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "when!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "location!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "needed_by!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "too_late!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      null,
+      true,
+      true,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "0404f6bca7378701d20f50736053c299a65e8bfb001b82b90bb1ad7a1d7acb45"
+}

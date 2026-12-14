@@ -50,13 +50,15 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         {% if ask_holder %}
         <label>Who will sign
-            <input type="text" name="holder" maxlength="200" required>
+            <input type="text" name="holder" maxlength="200" required value="{{ last_holder }}">
             <small>The owner or manager granting it.</small>
         </label>
         {% endif %}
         <label>What it covers
-            <textarea name="covers" required rows="3"></textarea>
-            <small>Markdown: what is agreed: media, territory, term. It is printed on the form.</small>
+            <textarea name="covers" required rows="3">{{ default_covers }}</textarea>
+            <small>Markdown: what is agreed. It is printed on the form, filled in with
+               {% if ask_holder %}the place's name and address{% else %}the person's name{% endif %}
+               and the company. To fill in a shoot's details too, print it from the shoot's page.</small>
         </label>
         <label>Lasts (months, optional)
             <input type="number" name="valid_for_months" min="1" max="1200" step="1">
@@ -64,6 +66,8 @@
         </label>
         <button type="submit">Make the form</button>
     </form>
+    <p><a href="/release-forms/{% if ask_holder %}location{% else %}talent{% endif %}" target="_blank" rel="noopener">Print a blank one</a>
+       <small>(no code: file it by hand below once signed)</small></p>
     <small>The form carries a code. Scan it once signed into <code>_company/paperwork/inbox/</code>
        on the NAS and it is filed here as a signed release by itself (<a href="/paperwork">Scanned paperwork</a>).</small>
 </article>

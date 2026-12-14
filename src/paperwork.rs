@@ -54,7 +54,8 @@ use crate::{
     error::{render, AppError},
     files, found_files,
     markdown::markdown,
-    shoots::company,
+    release_forms::{self, Values, Wording},
+    shoots::{appointment_scope, company},
     uploads, AppState,
 };
 
@@ -160,6 +161,10 @@ struct Printed {
     /// The person's or the place's page.
     holder_link: String,
     archived: bool,
+    /// A release form's text as printed; None for one printed before forms kept it.
+    printed_text: Option<String>,
+    /// The place's address, for a location release.
+    location_address: String,
 }
 
 async fn printed(conn: &mut PgConnection, number: i64) -> Result<Option<Printed>, sqlx::Error> {
@@ -179,7 +184,7 @@ async fn printed(conn: &mut PgConnection, number: i64) -> Result<Option<Printed>
     Ok(Some(match kind {
         Kind::TalentRelease => {
             let r = sqlx::query!(
-                "SELECT f.covers, f.valid_for_months, t.pkid, t.name
+                "SELECT f.covers, f.valid_for_months, f.printed_text, t.pkid, t.name
                    FROM talent_release_forms f JOIN talent t ON t.pkid = f.talent_id
                   WHERE f.number = $1",
                 number
@@ -200,11 +205,14 @@ async fn printed(conn: &mut PgConnection, number: i64) -> Result<Option<Printed>
                 folder_path: String::new(),
                 holder_link: format!("/talent/{}", r.pkid),
                 archived: false,
+                printed_text: r.printed_text,
+                location_address: String::new(),
             }
         }
         Kind::LocationRelease => {
             let r = sqlx::query!(
-                "SELECT f.covers, f.valid_for_months, f.holder, l.pkid, l.name
+                "SELECT f.covers, f.valid_for_months, f.holder, f.printed_text, l.pkid, l.name,
+                        l.address
                    FROM location_release_forms f JOIN locations l ON l.pkid = f.location_id
                   WHERE f.number = $1",
                 number
@@ -225,6 +233,8 @@ async fn printed(conn: &mut PgConnection, number: i64) -> Result<Option<Printed>
                 folder_path: String::new(),
                 holder_link: format!("/locations/{}", r.pkid),
                 archived: false,
+                printed_text: r.printed_text,
+                location_address: r.address,
             }
         }
         Kind::Folder => {
@@ -249,6 +259,8 @@ async fn printed(conn: &mut PgConnection, number: i64) -> Result<Option<Printed>
                 folder_path: r.folder_path,
                 holder_link: format!("{}/{}", PaperworkFolders::PATH, r.pkid),
                 archived: r.archived,
+                printed_text: None,
+                location_address: String::new(),
             }
         }
     }))
@@ -281,12 +293,7 @@ struct LabelPage {
     csrf_token: String,
     title: String,
     number: i64,
-    is_release: bool,
-    is_location: bool,
     name: String,
-    holder: String,
-    covers_html: String,
-    lasts: String,
     folder_path: String,
     holder_link: String,
     archived: bool,
@@ -301,32 +308,71 @@ async fn label_page(
 ) -> Result<Response, AppError> {
     let p = visible(&state, &signed_in, number).await?;
     let kind = p.label.kind;
-    render(LabelPage {
+    let wording = match kind {
+        Kind::TalentRelease => Wording::Talent,
+        Kind::LocationRelease => Wording::Location,
+        Kind::Folder => {
+            return render(LabelPage {
+                csrf_token: csrf::token(&session).await?,
+                title: format!("Paperwork: {}", p.label.name),
+                number,
+                name: p.label.name,
+                folder_path: p.folder_path,
+                holder_link: p.holder_link,
+                archived: p.archived,
+            })
+        }
+    };
+    // A form printed before forms kept their text shows today's wording, filled in the same.
+    let (text, problem) = match p.printed_text {
+        Some(text) => (text, None),
+        None => {
+            let mut conn = state.pool.acquire().await?;
+            match release_forms::load(&mut conn, wording).await? {
+                Ok(loaded) => {
+                    let (company_name, company_address) =
+                        release_forms::company_details(&mut conn).await?;
+                    let printed_on = sqlx::query_scalar!(
+                        r#"SELECT to_char($1::timestamptz AT TIME ZONE $2, $3) AS "day!""#,
+                        p.label.printed_at,
+                        signed_in.user.time_zone.as_str(),
+                        release_forms::FORM_DATE
+                    )
+                    .fetch_one(&mut *conn)
+                    .await?;
+                    let mut values = Values::from([
+                        ("company", company_name),
+                        ("company_address", company_address),
+                        ("covers", p.covers),
+                        ("term", release_forms::term(p.valid_for_months)),
+                        ("form_number", number.to_string()),
+                        ("printed_on", printed_on.clone()),
+                        ("today", printed_on),
+                    ]);
+                    match kind {
+                        Kind::LocationRelease => {
+                            values.insert("location", p.label.name.clone());
+                            values.insert("location_address", p.location_address);
+                            values.insert("holder", p.holder);
+                        }
+                        _ => {
+                            values.insert("name", p.label.name.clone());
+                        }
+                    }
+                    (release_forms::fill(&loaded.text, &values), None)
+                }
+                Err(problem) => (String::new(), Some(problem)),
+            }
+        }
+    };
+    render(release_forms::FormPage {
         csrf_token: csrf::token(&session).await?,
-        title: match kind {
-            Kind::Folder => format!("Paperwork: {}", p.label.name),
-            _ => format!("{}: {}", kind.title(), p.label.name),
-        },
-        number,
-        is_release: kind != Kind::Folder,
-        is_location: kind == Kind::LocationRelease,
-        name: p.label.name,
-        holder: p.holder,
-        covers_html: markdown(&p.covers, None).html,
-        lasts: match p.valid_for_months {
-            None => "It does not expire.".into(),
-            Some(1) => "It lasts one month from the day it is signed.".into(),
-            Some(n) if n % 12 == 0 && n / 12 == 1 => {
-                "It lasts one year from the day it is signed.".into()
-            }
-            Some(n) if n % 12 == 0 => {
-                format!("It lasts {} years from the day it is signed.", n / 12)
-            }
-            Some(n) => format!("It lasts {n} months from the day it is signed."),
-        },
-        folder_path: p.folder_path,
-        holder_link: p.holder_link,
-        archived: p.archived,
+        title: format!("{} {number}: {}", wording.title(), p.label.name),
+        back_link: p.holder_link,
+        back_name: p.label.name,
+        number: Some(number),
+        text_html: markdown(&text, None).html,
+        problem,
     })
 }
 
@@ -360,6 +406,9 @@ struct FormRequest {
     covers: String,
     #[serde(default)]
     valid_for_months: String,
+    /// Printed from a shoot's page: the shoot, whose details fill in the form.
+    #[serde(default)]
+    appointment_id: String,
 }
 
 impl FormRequest {
@@ -377,6 +426,15 @@ impl FormRequest {
                     .into(),
             ),
         }
+    }
+
+    /// The shoot it is printed from, if any.
+    fn appointment(&self) -> Result<Option<Uuid>, AppError> {
+        let typed = self.appointment_id.trim();
+        if typed.is_empty() {
+            return Ok(None);
+        }
+        typed.parse().map(Some).map_err(|_| AppError::BadRequest)
     }
 }
 
@@ -396,6 +454,86 @@ async fn refused(session: &Session, message: String, back: String) -> Result<Res
     })
 }
 
+/// What a shoot adds to a form printed from its page: its name, day, video, calendar and place
+/// (the saved place, else the place typed on it), and the person's part on it. Only for someone
+/// who may see the shoot; its id is never taken as proof of anything else.
+async fn shoot_values(
+    conn: &mut PgConnection,
+    signed_in: &SignedIn,
+    appointment_id: Uuid,
+    talent_id: Option<Uuid>,
+    values: &mut Values,
+) -> Result<(), AppError> {
+    let scope = appointment_scope(&mut *conn, Some(appointment_id))
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if !signed_in
+        .access
+        .allows(Screen::Appointments, Permission::View, scope)
+    {
+        return Err(AppError::Forbidden);
+    }
+    let a = sqlx::query!(
+        r#"SELECT a.name, to_char(a.starts_at AT TIME ZONE $2, $3) AS "day!",
+                  v.working_title AS video, c.name AS calendar,
+                  coalesce(l.name, a.location, '') AS "location!",
+                  coalesce(l.address, '') AS "location_address!",
+                  coalesce((SELECT b.part FROM appointment_talent b
+                             WHERE b.appointment_id = a.pkid AND b.talent_id = $4
+                               AND b.archived_at IS NULL), '') AS "part!"
+             FROM appointments a
+             JOIN videos v ON v.pkid = a.video_id
+             JOIN calendars c ON c.pkid = a.calendar_id
+             LEFT JOIN locations l ON l.pkid = a.location_id AND l.archived_at IS NULL
+            WHERE a.pkid = $1 AND a.archived_at IS NULL"#,
+        appointment_id,
+        signed_in.user.time_zone.as_str(),
+        release_forms::FORM_DATE,
+        talent_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or(AppError::NotFound)?;
+    values.insert("shoot", a.name);
+    values.insert("shoot_date", a.day);
+    values.insert("video", a.video);
+    values.insert("calendar", a.calendar);
+    values.insert("part", a.part);
+    // A location release names its own place; the shoot's fills in a talent release.
+    values.entry("location").or_insert(a.location);
+    values
+        .entry("location_address")
+        .or_insert(a.location_address);
+    Ok(())
+}
+
+/// Makes the form's label number, fills in its wording with `values` and returns the number
+/// and the text to keep with the form.
+async fn label_and_text(
+    conn: &mut PgConnection,
+    signed_in: &SignedIn,
+    kind: Kind,
+    wording: &str,
+    mut values: Values,
+) -> Result<(i64, String), sqlx::Error> {
+    let made = sqlx::query!(
+        r#"INSERT INTO paperwork_labels (kind) VALUES ($1)
+           RETURNING number, to_char(made_at AT TIME ZONE $2, $3) AS "day!""#,
+        kind.code(),
+        signed_in.user.time_zone.as_str(),
+        release_forms::FORM_DATE
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    let (company_name, company_address) = release_forms::company_details(conn).await?;
+    values.insert("company", company_name);
+    values.insert("company_address", company_address);
+    values.insert("form_number", made.number.to_string());
+    values.insert("printed_on", made.day.clone());
+    values.insert("today", made.day);
+    Ok((made.number, release_forms::fill(wording, &values)))
+}
+
 async fn print_talent_form(
     State(state): State<AppState>,
     signed_in: SignedIn,
@@ -404,7 +542,11 @@ async fn print_talent_form(
     Path(id): Path<Uuid>,
     Form(form): Form<FormRequest>,
 ) -> Result<Response, AppError> {
-    let back = format!("/talent/{id}");
+    let appointment = form.appointment()?;
+    let back = match appointment {
+        Some(a) => format!("/appointments/{a}"),
+        None => format!("/talent/{id}"),
+    };
     let mut tx = write::begin(
         &state.pool,
         &signed_in,
@@ -425,23 +567,37 @@ async fn print_talent_form(
     if form.covers.trim().is_empty() {
         return refused(&session, "Say what the release covers.".into(), back).await;
     }
-    sqlx::query_scalar!(
-        "SELECT pkid FROM talent WHERE pkid = $1 AND archived_at IS NULL",
+    let name = sqlx::query_scalar!(
+        "SELECT name FROM talent WHERE pkid = $1 AND archived_at IS NULL",
         id
     )
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(AppError::NotFound)?;
-    let number = sqlx::query_scalar!(
-        "WITH l AS (INSERT INTO paperwork_labels (kind) VALUES ('talent_release') RETURNING number)
-         INSERT INTO talent_release_forms (number, talent_id, covers, valid_for_months)
-         SELECT l.number, $1, $2, $3 FROM l
-         RETURNING number",
+    let wording = match release_forms::load(&mut tx, Wording::Talent).await? {
+        Ok(loaded) => loaded.text,
+        Err(message) => return refused(&session, message, back).await,
+    };
+    let mut values = Values::from([
+        ("name", name),
+        ("covers", form.covers.trim().to_string()),
+        ("term", release_forms::term(months)),
+    ]);
+    if let Some(appointment) = appointment {
+        shoot_values(&mut tx, &signed_in, appointment, Some(id), &mut values).await?;
+    }
+    let (number, text) =
+        label_and_text(&mut tx, &signed_in, Kind::TalentRelease, &wording, values).await?;
+    sqlx::query!(
+        "INSERT INTO talent_release_forms (number, talent_id, covers, valid_for_months, printed_text)
+         VALUES ($1, $2, $3, $4, $5)",
+        number,
         id,
         form.covers.trim(),
-        months
+        months,
+        text
     )
-    .fetch_one(&mut *tx)
+    .execute(&mut *tx)
     .await?;
     tx.commit().await?;
     Ok(Redirect::to(&format!("/paperwork/{number}")).into_response())
@@ -455,7 +611,11 @@ async fn print_location_form(
     Path(id): Path<Uuid>,
     Form(form): Form<FormRequest>,
 ) -> Result<Response, AppError> {
-    let back = format!("/locations/{id}");
+    let appointment = form.appointment()?;
+    let back = match appointment {
+        Some(a) => format!("/appointments/{a}"),
+        None => format!("/locations/{id}"),
+    };
     let mut tx = write::begin(
         &state.pool,
         &signed_in,
@@ -482,25 +642,41 @@ async fn print_location_form(
         )
         .await;
     }
-    sqlx::query_scalar!(
-        "SELECT pkid FROM locations WHERE pkid = $1 AND archived_at IS NULL",
+    let place = sqlx::query!(
+        "SELECT name, address FROM locations WHERE pkid = $1 AND archived_at IS NULL",
         id
     )
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(AppError::NotFound)?;
-    let number = sqlx::query_scalar!(
-        "WITH l AS (INSERT INTO paperwork_labels (kind) VALUES ('location_release')
-                    RETURNING number)
-         INSERT INTO location_release_forms (number, location_id, holder, covers, valid_for_months)
-         SELECT l.number, $1, $2, $3, $4 FROM l
-         RETURNING number",
+    let wording = match release_forms::load(&mut tx, Wording::Location).await? {
+        Ok(loaded) => loaded.text,
+        Err(message) => return refused(&session, message, back).await,
+    };
+    let mut values = Values::from([
+        ("location", place.name),
+        ("location_address", place.address),
+        ("holder", holder.to_string()),
+        ("covers", form.covers.trim().to_string()),
+        ("term", release_forms::term(months)),
+    ]);
+    if let Some(appointment) = appointment {
+        shoot_values(&mut tx, &signed_in, appointment, None, &mut values).await?;
+    }
+    let (number, text) =
+        label_and_text(&mut tx, &signed_in, Kind::LocationRelease, &wording, values).await?;
+    sqlx::query!(
+        "INSERT INTO location_release_forms
+                (number, location_id, holder, covers, valid_for_months, printed_text)
+         VALUES ($1, $2, $3, $4, $5, $6)",
+        number,
         id,
         holder,
         form.covers.trim(),
-        months
+        months,
+        text
     )
-    .fetch_one(&mut *tx)
+    .execute(&mut *tx)
     .await?;
     tx.commit().await?;
     Ok(Redirect::to(&format!("/paperwork/{number}")).into_response())

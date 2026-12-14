@@ -1,0 +1,83 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.name, to_char(a.starts_at AT TIME ZONE $2, $3) AS \"day!\",\n                  v.working_title AS video, c.name AS calendar,\n                  coalesce(l.name, a.location, '') AS \"location!\",\n                  coalesce(l.address, '') AS \"location_address!\",\n                  coalesce((SELECT b.part FROM appointment_talent b\n                             WHERE b.appointment_id = a.pkid AND b.talent_id = $4\n                               AND b.archived_at IS NULL), '') AS \"part!\"\n             FROM appointments a\n             JOIN videos v ON v.pkid = a.video_id\n             JOIN calendars c ON c.pkid = a.calendar_id\n             LEFT JOIN locations l ON l.pkid = a.location_id AND l.archived_at IS NULL\n            WHERE a.pkid = $1 AND a.archived_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "day!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "video",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "working_title"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "calendar",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "calendars",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "location!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "location_address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "part!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      false,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "46ff2f89235da42ab320847ae7cb24e85c043f014befc2508cc24ef439011f4d"
+}
