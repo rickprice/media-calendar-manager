@@ -17,6 +17,7 @@ use NixOS, but the steps are the same anywhere: Postgres, one binary, and its en
   | `TLS_CERT_PATH`, `TLS_KEY_PATH` | no | PEM files. With both set the app serves HTTPS on port 443; without them, plain HTTP on port 3000 (put a TLS proxy such as Caddy or nginx in front). |
   | `FILE_ROOT` | no | The folder where the company's media share is mounted on the server, e.g. `/mnt/media`. Asset files and equipment thumbnails are paths inside it. When set it wins over the root an admin saves under Admin > Settings. |
   | `UPLOAD_LIMIT_MB` | no | The largest file someone may upload from their browser or phone, in megabytes. Default `4096` (4 GB). |
+  | `GOOGLE_SERVICE_ACCOUNT_FILE` | no | The key file of the Google service account that calendars sync with. Without it nothing goes to or comes from Google. Setup: [google-calendar.md](google-calendar.md). |
   | `RUST_LOG` | no | Log level, e.g. `info` |
 
 **The media share** (optional): mount the NAS **read-write** on the server (on NixOS, a
@@ -80,7 +81,8 @@ transaction, so a failed one leaves the database as it was), then creates its se
 
 **People's browsers** load Pico.css, HTMX and (on pages with a diagram) Mermaid from
 `cdn.jsdelivr.net`, each at a pinned version with an integrity hash, so the browser refuses a
-file that was changed. The server itself fetches nothing. If your users sit behind a proxy that
+file that was changed. The server itself
+fetches nothing, except from Google when Google Calendar sync is set up. If your users sit behind a proxy that
 blocks jsDelivr, pages still work but look plain, and diagrams show as their text.
 
 ## NixOS

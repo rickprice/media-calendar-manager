@@ -32,6 +32,7 @@ pub fn routes() -> Router<AppState> {
         .route(SLATE_PATH, post(save_slate_page))
         .route(COMPANY_PATH, post(save_company))
         .route(FOLDERS_PATH, post(make_folders))
+        .route(GOOGLE_PATH, post(save_google))
 }
 
 #[derive(Template)]
@@ -59,6 +60,12 @@ struct SettingsPage {
     company_name: String,
     company_address: String,
     company_error: Option<String>,
+    /// The address Google calendars are shared with, when the server has an account's key.
+    google_account: Option<String>,
+    google_key_var: &'static str,
+    /// Minutes between reads of Google, as saved or typed, and why it was refused.
+    google_minutes: String,
+    google_error: Option<&'static str>,
     /// Which wording each release form prints with.
     wordings: Vec<release_forms::Status>,
     fields: &'static [(&'static str, &'static str)],
@@ -89,6 +96,8 @@ struct Shown {
     /// The company as typed, when it was refused.
     company: Option<(String, String)>,
     company_error: Option<String>,
+    /// The minutes between reads of Google as typed, when they were refused.
+    google_minutes: Option<String>,
     /// What "Create missing folders" made.
     made: Option<crate::standard_folders::Made>,
 }
@@ -101,7 +110,8 @@ async fn page(
 ) -> Result<Response, AppError> {
     let mut conn = state.pool.acquire().await?;
     let settings = sqlx::query!(
-        "SELECT file_root, slate_page_url, company_name, company_address FROM app_settings"
+        "SELECT file_root, slate_page_url, company_name, company_address, google_pull_minutes
+           FROM app_settings"
     )
     .fetch_one(&mut *conn)
     .await?;
@@ -140,6 +150,15 @@ async fn page(
         company_name,
         company_address,
         company_error: shown.company_error,
+        google_account: state.google.as_ref().map(|g| g.email().to_string()),
+        google_key_var: crate::google::KEY_FILE_VAR,
+        google_error: shown.google_minutes.is_some().then_some(GOOGLE_REFUSED),
+        google_minutes: shown.google_minutes.unwrap_or_else(|| {
+            settings
+                .google_pull_minutes
+                .map(|m| m.to_string())
+                .unwrap_or_default()
+        }),
         wordings,
         fields: &release_forms::FIELDS,
         places,
@@ -586,6 +605,64 @@ async fn save_slate_page(
         let shown = Shown {
             slate_page: Some(form.slate_page_url),
             slate_error: Some(message),
+            ..Shown::default()
+        };
+        return page(&state, &session, None, shown).await;
+    }
+    tx.commit().await?;
+    Ok(Redirect::to(&format!("{PATH}?saved=1")).into_response())
+}
+
+const GOOGLE_PATH: &str = "/admin/settings/google";
+const GOOGLE_REFUSED: &str =
+    "Give a whole number of minutes from 5 to 10080 (a week), or leave it \
+                              empty to read Google only when someone presses the button.";
+
+#[derive(Deserialize)]
+struct GoogleForm {
+    csrf_token: String,
+    #[serde(default)]
+    minutes: String,
+}
+
+/// How often the server reads Google's calendars; empty for only when asked.
+async fn save_google(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    session: Session,
+    meta: RequestMeta,
+    Form(form): Form<GoogleForm>,
+) -> Result<Response, AppError> {
+    let mut tx = write::begin(
+        &state.pool,
+        &signed_in,
+        &session,
+        &meta,
+        &form.csrf_token,
+        Need::Admin,
+    )
+    .await?;
+    let typed = form.minutes.trim();
+    let minutes = (!typed.is_empty())
+        .then(|| typed.parse::<i32>())
+        .transpose();
+    let saved = match minutes {
+        Ok(minutes) => {
+            let saved = sqlx::query!("UPDATE app_settings SET google_pull_minutes = $1", minutes)
+                .execute(&mut *tx)
+                .await;
+            match saved {
+                Ok(_) => true,
+                Err(err) if write::refusal_message(&err, |_| None).is_some() => false,
+                Err(err) => return Err(err.into()),
+            }
+        }
+        Err(_) => false,
+    };
+    if !saved {
+        drop(tx);
+        let shown = Shown {
+            google_minutes: Some(form.minutes),
             ..Shown::default()
         };
         return page(&state, &session, None, shown).await;

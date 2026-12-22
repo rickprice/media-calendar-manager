@@ -1,7 +1,7 @@
 use std::{net::SocketAddr, process::ExitCode};
 
 use axum_server::tls_rustls::RustlsConfig;
-use media_calendar_manager::{bootstrap::bootstrap_admin, build_router};
+use media_calendar_manager::{bootstrap::bootstrap_admin, build_router_with, google};
 use std::str::FromStr;
 
 use sqlx::{
@@ -45,7 +45,8 @@ async fn connect() -> Result<PgPool, Box<dyn std::error::Error>> {
     // report), so it is off for the app's connections.
     let options = PgConnectOptions::from_str(&database_url)?.options([("jit", "off")]);
     let pool = PgPoolOptions::new()
-        .max_connections(5)
+        // One of these waits for changes to send to Google, when that is set up.
+        .max_connections(6)
         .connect_with(options)
         .await?;
     sqlx::migrate!().run(&pool).await?;
@@ -70,7 +71,12 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
         .zip(std::env::var("TLS_KEY_PATH").ok());
 
     media_calendar_manager::found_files::scan_every_hour(pool.clone());
-    let app = build_router(pool, tls_paths.is_some()).await?;
+    // A key that can't be read stops the start, so it isn't found out weeks later.
+    let google = google::Google::from_env()?;
+    if let Some(google) = &google {
+        google::keep_in_step(pool.clone(), google.clone());
+    }
+    let app = build_router_with(pool, tls_paths.is_some(), google).await?;
     // Connection info gives the audit log each request's IP address.
     let service = app.into_make_service_with_connect_info::<SocketAddr>();
 

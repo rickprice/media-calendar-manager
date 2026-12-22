@@ -1,0 +1,189 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT q.pkid, q.calendar_id, q.question, q.reason, a.pkid AS appointment_id,\n                  a.name AS name_here, v.working_title, c.name AS calendar,\n                  to_char(q.asked_at AT TIME ZONE $1, $2) AS \"asked!\",\n                  to_char(a.starts_at AT TIME ZONE $1, $2) || ' to '\n                    || to_char(a.ends_at AT TIME ZONE $1, $2) AS \"times_here!\",\n                  coalesce(a.location, '') AS \"location_here!\", a.notes AS notes_here,\n                  q.name, q.location, q.notes,\n                  to_char(q.starts_at AT TIME ZONE $1, $2) || ' to '\n                    || to_char(q.ends_at AT TIME ZONE $1, $2) AS times\n             FROM google_questions q\n             JOIN google_events e ON e.pkid = q.google_event_id AND e.archived_at IS NULL\n             JOIN appointments a ON a.pkid = e.appointment_id AND a.archived_at IS NULL\n             JOIN videos v ON v.pkid = a.video_id\n             JOIN calendars c ON c.pkid = q.calendar_id\n            WHERE q.answered_at IS NULL ORDER BY q.asked_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "google_questions",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "calendar_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "google_questions",
+            "name": "calendar_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "question",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_questions",
+            "name": "question"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_questions",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "appointment_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "name_here",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "working_title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "working_title"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "calendar",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "calendars",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "asked!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "times_here!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "location_here!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "notes_here",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "notes"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_questions",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "location",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_questions",
+            "name": "location"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "notes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_questions",
+            "name": "notes"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "times",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      false,
+      true,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "0fc05a26f9971068f8c155e65d30838069a4118e01cbae9d3adead2f34dd2fe3"
+}

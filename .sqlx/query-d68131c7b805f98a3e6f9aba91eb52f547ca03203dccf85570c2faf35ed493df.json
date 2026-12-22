@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE google_routes SET archived_at = now()\n              WHERE google_calendar_id = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d68131c7b805f98a3e6f9aba91eb52f547ca03203dccf85570c2faf35ed493df"
+}

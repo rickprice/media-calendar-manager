@@ -241,6 +241,11 @@ built-in wording. To change the built-in wording for everyone, edit the files in
 A field with nothing to fill it (a blank form, a form printed from a person's page with no
 shoot) prints a line to write on instead.
 
+## Google Calendar
+
+Shoots, releases and deadlines can go to one or more Google calendars as they change, and shoots
+moved or edited in Google come back. Setup and rules: [docs/google-calendar.md](docs/google-calendar.md).
+
 ## Kdenlive starter projects
 
 `crates/kdenlive` writes a Kdenlive project from a rundown: segments end to end with a coloured
@@ -286,6 +291,8 @@ See [crates/kdenlive/README.md](crates/kdenlive/README.md) for the YAML format.
 | `/talent/{id}/release-form`, `/locations/{id}/release-form` | POST | Make a release form to print (with `appointment_id`: filled in from that shoot) |
 | `/paperwork/{number}` | GET | A printed form or folder label, with its QR code |
 | `/release-forms/{talent,location}`, `/release-forms/{kind}/wording.md` | GET | A blank release form; the built-in wording to start your own from |
+| `/calendar-sync`, `/calendar-sync/pull` | GET, POST | Google Calendar sync: how it is going, reading Google now, and what was changed there |
+| `/admin/google-calendars`, `/admin/google-routes` | GET, POST | Google calendars, and what goes to each (admins) |
 | `/problems` | GET | Late stages, overdue milestones, assets not ready, uploads due and releases missing or expiring, problems first |
 
 ## License

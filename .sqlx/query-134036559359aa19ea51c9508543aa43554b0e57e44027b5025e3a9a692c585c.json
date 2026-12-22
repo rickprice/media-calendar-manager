@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE appointments\n                SET name = coalesce($2, name), starts_at = coalesce($3, starts_at),\n                    ends_at = coalesce($4, ends_at), notes = coalesce($5, notes),\n                    location = CASE WHEN $6::text IS NULL THEN location\n                                    ELSE nullif(btrim($6), '') END\n              WHERE pkid = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz",
+        "Timestamptz",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "134036559359aa19ea51c9508543aa43554b0e57e44027b5025e3a9a692c585c"
+}

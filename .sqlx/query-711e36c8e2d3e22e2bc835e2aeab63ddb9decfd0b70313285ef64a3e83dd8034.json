@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO google_routes (calendar_id, group_id, google_calendar_id)\n             SELECT $1, pkid, $2 FROM google_entry_groups WHERE code = ANY($3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "711e36c8e2d3e22e2bc835e2aeab63ddb9decfd0b70313285ef64a3e83dd8034"
+}

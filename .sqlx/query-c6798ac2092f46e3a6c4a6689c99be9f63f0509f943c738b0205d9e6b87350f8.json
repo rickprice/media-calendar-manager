@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE google_routes SET archived_at = now()\n          WHERE group_id = (SELECT pkid FROM google_entry_groups WHERE code = 'releases')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "c6798ac2092f46e3a6c4a6689c99be9f63f0509f943c738b0205d9e6b87350f8"
+}

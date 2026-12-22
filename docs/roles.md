@@ -61,6 +61,7 @@ V = view, I = insert, M = modify, D = delete (archive), · = no access. \* = com
 | Publishing | VIMD | V | · | V | · | · | · | VIMD | · | V | · | · | · | · | · |
 | Milestones | VIMD | VIM | V | VM | V | V | · | V | · | V | · | · | · | · | · |
 | Appointments | VIMD | VIMD | V | V | VM | · | VM | · | V | V | V | V | VIM | V | · |
+| Calendar sync | VM | VM | · | · | · | · | VM | · | · | V | · | · | VM | · | · |
 | Shoot needs | VIMD | VIMD | · | · | · | · | V | · | · | V | V | V | · | · | · |
 | Packing | VIMD | VIMD | · | · | · | · | VM | · | · | V | VIMD | · | · | · | · |
 | Templates | VIMD | V | V | V | · | · | · | · | · | V | · | · | · | · | VIMD |
@@ -80,6 +81,7 @@ What some permissions open, beyond their own screen:
 - **Videos, modify**: moving a video through its workflow, and making its starter Kdenlive project.
 - **Assets, insert**: running the Kdenlive sync, and adding found files as assets (with Found files, modify).
 - **Appointments, modify**: uploading footage to a shoot.
+- **Calendar sync, modify**: reading Google Calendar now, and answering what was changed there. An answer that changes a shoot also needs that permission on Appointments ([google-calendar.md](google-calendar.md)).
 - **Packing, modify**: checking gear out and in.
 - **Talent or Locations, insert and modify**: filing and replacing signed releases for that person or place. The **Releases** screen is the list of releases and clearances each video needs.
 - **Templates, insert**: saving a video as a new template.

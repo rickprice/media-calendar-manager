@@ -1,0 +1,112 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT q.question, q.name, q.starts_at, q.ends_at, q.location, q.notes,\n                  e.pkid AS link, e.appointment_id AS \"appointment_id!\"\n             FROM google_questions q JOIN google_events e ON e.pkid = q.google_event_id\n            WHERE q.pkid = $1 AND q.answered_at IS NULL FOR UPDATE OF q, e",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "question",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_questions",
+            "name": "question"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_questions",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "starts_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "google_questions",
+            "name": "starts_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "ends_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "google_questions",
+            "name": "ends_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "location",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_questions",
+            "name": "location"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "notes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_questions",
+            "name": "notes"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "link",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "google_events",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "appointment_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "google_events",
+            "name": "appointment_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "6a62122135f1dbaec38897eefa1153ad5bb5c10308e89dc4dff34231316263f4"
+}

@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO google_events (google_calendar_id, address, event_id, calendar_id, kind,\n                                      video_id, publication_id, milestone_id, appointment_id,\n                                      shoot_need_id, state_id)\n           VALUES ($1, $2, $3, $4, $5,\n                   CASE WHEN $5 IN ('finish', 'stage') THEN $6::uuid END,\n                   CASE WHEN $5 IN ('go_live', 'upload') THEN $6::uuid END,\n                   CASE WHEN $5 = 'milestone' THEN $6::uuid END,\n                   CASE WHEN $5 = 'appointment' THEN $6::uuid END,\n                   CASE WHEN $5 = 'shoot_need' THEN $6::uuid END, $7)\n           RETURNING pkid, entry_key AS \"entry_key!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "google_events",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "entry_key!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_events",
+            "name": "entry_key"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "a0434dbdd743dc92c775dfed1b0a7252f3ec5372cb7305fc76fc124be5be81b3"
+}

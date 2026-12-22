@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE google_events\n            SET etag = $2, google = $3, gone_at = NULL, pushed = CASE WHEN $4 THEN NULL ELSE pushed END\n          WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Jsonb",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a7a5b46cf6f616afb7205c20cbfea81f173b5bf97ad76406e3cadee42d459ae4"
+}

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT file_root, slate_page_url, company_name, company_address FROM app_settings",
+  "query": "SELECT file_root, slate_page_url, company_name, company_address, google_pull_minutes\n           FROM app_settings",
   "describe": {
     "columns": [
       {
@@ -46,6 +46,17 @@
             "name": "company_address"
           }
         }
+      },
+      {
+        "ordinal": 4,
+        "name": "google_pull_minutes",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "app_settings",
+            "name": "google_pull_minutes"
+          }
+        }
       }
     ],
     "parameters": {
@@ -55,8 +66,9 @@
       true,
       true,
       true,
+      true,
       true
     ]
   },
-  "hash": "e106cf8cff4588caaa2e57d57b41c8ba2834c6921fbb295c7e05c9f2ec51e429"
+  "hash": "a6f604bf93679478e625752fec1f821686d5792853b0924232869572d894782c"
 }

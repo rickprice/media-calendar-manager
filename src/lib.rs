@@ -13,6 +13,7 @@ pub mod folders;
 pub mod found_files;
 pub mod frame_rate;
 pub mod gear;
+pub mod google;
 pub mod library;
 pub mod markdown;
 pub mod models;
@@ -44,6 +45,8 @@ use crate::{
 #[derive(Clone)]
 pub struct AppState {
     pub pool: sqlx::PgPool,
+    /// The Google account calendars sync with; None when the server has no key for one.
+    pub google: Option<std::sync::Arc<google::Google>>,
 }
 
 #[derive(Template)]
@@ -60,7 +63,7 @@ struct DashboardTemplate {
 }
 
 /// The planning pages, and the screen each needs on at least one calendar.
-const PLANNING: [(access::Screen, &str, &str, &str); 50] = [
+const PLANNING: [(access::Screen, &str, &str, &str); 51] = [
     (
         access::Screen::Videos,
         "/calendar",
@@ -216,6 +219,12 @@ const PLANNING: [(access::Screen, &str, &str, &str); 50] = [
         "/appointments",
         "Appointments",
         "shoots, studio slots and interviews, and who and what each books",
+    ),
+    (
+        access::Screen::CalendarSync,
+        google::PATH,
+        "Calendar sync",
+        "shoots, releases and deadlines on Google Calendar, and what was changed there",
     ),
     (
         access::Screen::Appointments,
@@ -374,6 +383,15 @@ const SESSION_IDLE_HOURS: i64 = 8;
 /// (production) and `false` over plain HTTP (local dev), since a `Secure`
 /// session cookie is dropped by the browser on a non-HTTPS connection.
 pub async fn build_router(pool: sqlx::PgPool, secure_cookies: bool) -> Result<Router, sqlx::Error> {
+    build_router_with(pool, secure_cookies, None).await
+}
+
+/// [`build_router`], syncing with `google`.
+pub async fn build_router_with(
+    pool: sqlx::PgPool,
+    secure_cookies: bool,
+    google: Option<std::sync::Arc<google::Google>>,
+) -> Result<Router, sqlx::Error> {
     let session_store = PostgresStore::new(pool.clone());
     session_store.migrate().await?;
 
@@ -384,7 +402,7 @@ pub async fn build_router(pool: sqlx::PgPool, secure_cookies: bool) -> Result<Ro
     let backend = Backend::new(pool.clone());
     let auth_layer = AuthManagerLayerBuilder::new(backend, session_layer).build();
 
-    let state = AppState { pool };
+    let state = AppState { pool, google };
 
     let app = Router::new()
         .route("/dashboard", get(dashboard))
@@ -399,6 +417,7 @@ pub async fn build_router(pool: sqlx::PgPool, secure_cookies: bool) -> Result<Ro
         .merge(slates::routes())
         .merge(paperwork::routes())
         .merge(release_forms::routes())
+        .merge(google::routes())
         .merge(crud::resource_routes::<paperwork::PaperworkFolders>())
         .route("/", get(root))
         .with_state(state)

@@ -1,0 +1,107 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT l.kind, l.appointment_id, l.entry_key AS \"entry_key!\", l.etag, l.pushed, l.google,\n                  l.gone_at IS NOT NULL AS \"gone!\", g.takes_changes\n             FROM google_events l JOIN google_calendars g ON g.pkid = l.google_calendar_id\n            WHERE l.pkid = $1 AND l.archived_at IS NULL FOR UPDATE OF l",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_events",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "appointment_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "google_events",
+            "name": "appointment_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "entry_key!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_events",
+            "name": "entry_key"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "etag",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_events",
+            "name": "etag"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "pushed",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "google_events",
+            "name": "pushed"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "google",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "google_events",
+            "name": "google"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "gone!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "takes_changes",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "google_calendars",
+            "name": "takes_changes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      null,
+      false
+    ]
+  },
+  "hash": "2af5d80b5a73e178bd28891e174ef7a378512410e7c0eff3940769c55b8d77c4"
+}

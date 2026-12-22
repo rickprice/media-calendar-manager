@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT google_calendar_id FROM google_finds WHERE pkid = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "google_calendar_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "google_finds",
+            "name": "google_calendar_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "171fb7582a1c5874599dd5d91f0eb88bcf4a0a1fb890896af05c829473b5bfce"
+}

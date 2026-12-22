@@ -20,6 +20,7 @@ pub enum Screen {
     Publications,
     Milestones,
     Appointments,
+    CalendarSync,
     ShootNeeds,
     Packages,
     Templates,
@@ -36,7 +37,7 @@ pub enum Screen {
 }
 
 impl Screen {
-    pub const ALL: [Screen; 21] = [
+    pub const ALL: [Screen; 22] = [
         Screen::Series,
         Screen::Videos,
         Screen::Segments,
@@ -45,6 +46,7 @@ impl Screen {
         Screen::Publications,
         Screen::Milestones,
         Screen::Appointments,
+        Screen::CalendarSync,
         Screen::ShootNeeds,
         Screen::Packages,
         Screen::Templates,
@@ -71,6 +73,7 @@ impl Screen {
             Screen::Publications => "Publishing",
             Screen::Milestones => "Milestones",
             Screen::Appointments => "Appointments",
+            Screen::CalendarSync => "Calendar sync",
             Screen::ShootNeeds => "Shoot needs",
             Screen::Packages => "Packing",
             Screen::Templates => "Templates",
@@ -97,6 +100,7 @@ impl Screen {
             Screen::Publications => "publications",
             Screen::Milestones => "milestones",
             Screen::Appointments => "appointments",
+            Screen::CalendarSync => "calendar_sync",
             Screen::ShootNeeds => "shoot_needs",
             Screen::Packages => "packages",
             Screen::Templates => "templates",

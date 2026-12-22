@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+
+{% block title %}Calendar sync{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<article>
+    <h1>Calendar sync</h1>
+    <p>Shoots, releases and deadlines appear on Google Calendar within seconds of a change here.
+       {% if let Some(minutes) = minutes %}Google is read for changes every {{ minutes }} minutes{% else %}Google is read for changes only when someone presses the button{% endif %}.</p>
+    {% if let Some(notice) = notice %}<p role="status">{{ notice }}</p>{% endif %}
+    {% if let Some(error) = error %}<p role="alert"><strong>{{ error }}</strong></p>{% endif %}
+    {% if !set_up %}
+    <p>The server isn't connected to a Google account yet.{% if is_admin %} See <a href="/admin/settings">Settings</a>.{% else %} Ask an admin.{% endif %}</p>
+    {% endif %}
+    {% if calendars.is_empty() %}
+    <p>Nothing goes to Google yet.{% if is_admin %} Add <a href="/admin/google-calendars">Google calendars</a>, then pick <a href="/admin/google-routes">what goes to each</a>.{% endif %}</p>
+    {% else %}
+    <figure><table>
+        <thead><tr><th scope="col">Google calendar</th><th scope="col">Gets</th><th scope="col">Changes made in Google</th><th scope="col">Last read ({{ zone }})</th></tr></thead>
+        <tbody>
+        {% for g in calendars %}
+        <tr>
+            <td>{{ g.name }}</td>
+            <td>{% for what in g.gets %}{{ what }}<br>{% endfor %}</td>
+            <td>{% if g.takes_changes %}Shoots change here too{% else %}Put back{% endif %}</td>
+            <td>{{ g.last_read }}
+                {% if let Some(problem) = g.problem %}<p role="alert">{{ problem }}</p>{% endif %}
+                {% if g.refused > 0 %}<p role="alert">Google wouldn't take {{ g.refused }} of its events. The server's log says why.</p>{% endif %}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table></figure>
+    {% endif %}
+    {% if can_pull %}
+    <form method="post" action="/calendar-sync/pull">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="secondary">Read Google now</button>
+    </form>
+    {% endif %}
+</article>
+
+{% if !questions.is_empty() %}
+<article>
+    <h2>Changed in Google</h2>
+    {% for q in questions %}
+    <section>
+        <h3><a href="/appointments/{{ q.appointment_id }}">{{ q.appointment }}</a></h3>
+        <p>{{ q.calendar }} · {{ q.video }} · noticed {{ q.asked }}</p>
+        {% if q.question == "deleted" %}
+        <p>Someone deleted this from Google. It is still booked here.</p>
+        {% else %}
+        {% if q.question == "refused" %}
+        <p>Someone changed this in Google, but the change doesn't fit: {{ q.reason }}</p>
+        {% else %}
+        <p>This was changed both here and in Google. It is as it was set here.</p>
+        {% endif %}
+        <table>
+            <thead><tr><th scope="col">Part</th><th scope="col">Here</th><th scope="col">In Google</th></tr></thead>
+            <tbody>
+            {% for (part, here, there) in q.parts %}
+            <tr><td>{{ part }}</td><td>{{ here }}</td><td>{{ there }}</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        {% endif %}
+        {% if q.can_keep %}
+        <form method="post" action="/calendar-sync/questions/{{ q.id }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div role="group">
+                {% if q.can_accept %}
+                <button type="submit" name="action" value="accept">{% if q.question == "deleted" %}Archive the appointment{% else %}Use Google's version{% endif %}</button>
+                {% endif %}
+                <button type="submit" name="action" value="keep" class="secondary">{% if q.question == "deleted" %}Put it back in Google{% else %}Keep it as it is here{% endif %}</button>
+            </div>
+        </form>
+        {% endif %}
+    </section>
+    {% endfor %}
+</article>
+{% endif %}
+
+{% if !finds.is_empty() %}
+<article>
+    <h2>New in Google</h2>
+    <p>Events whose title starts with <code>Shoot:</code> or <code>Appointment:</code>. Name the video, series or episode in the title, such as <code>Shoot: Hope, E014</code>, and its video is picked for you.</p>
+    {% for f in finds %}
+    <section>
+        <h3>{{ f.name }}</h3>
+        <p>{{ f.when }}{% if !f.location.is_empty() %} at {{ f.location }}{% endif %} · on {{ f.google_calendar }}</p>
+        {% if !f.notes.is_empty() %}<p>{{ f.notes }}</p>{% endif %}
+        {% if f.can_decide %}
+        <form method="post" action="/calendar-sync/new/{{ f.id }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            {% if !videos.is_empty() %}
+            <label for="n_{{ f.id }}">Name</label>
+            <input type="text" id="n_{{ f.id }}" name="name" value="{{ f.name }}" maxlength="200">
+            <label for="v_{{ f.id }}">Video</label>
+            <select id="v_{{ f.id }}" name="video_id">
+                <option value="">Pick one</option>
+                {% for v in videos %}<option value="{{ v.value }}"{% if v.value == f.video_id %} selected{% endif %}>{{ v.label }}</option>{% endfor %}
+            </select>
+            {% endif %}
+            <div role="group">
+                {% if !videos.is_empty() %}<button type="submit" name="action" value="add">Add as an appointment</button>{% endif %}
+                <button type="submit" name="action" value="dismiss" class="secondary">Dismiss</button>
+            </div>
+        </form>
+        {% endif %}
+    </section>
+    {% endfor %}
+</article>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,109 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.pkid, f.google_calendar_id, g.name AS google_calendar, f.name, f.location,\n                  f.notes, f.video_id,\n                  to_char(f.starts_at AT TIME ZONE $2, $3) || ' to '\n                    || to_char(f.ends_at AT TIME ZONE $2, $3) AS \"when!\"\n             FROM google_finds f JOIN google_calendars g ON g.pkid = f.google_calendar_id\n            WHERE f.decided_at IS NULL AND f.google_calendar_id = ANY($1)\n            ORDER BY f.starts_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "google_finds",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "google_calendar_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "google_finds",
+            "name": "google_calendar_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "google_calendar",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_calendars",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_finds",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "location",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_finds",
+            "name": "location"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "notes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_finds",
+            "name": "notes"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "video_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "google_finds",
+            "name": "video_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "when!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "5d0d069c2c7fa2fe0be0d46a75baff4788f4c3b71a13dcc81bc197ebc3478456"
+}

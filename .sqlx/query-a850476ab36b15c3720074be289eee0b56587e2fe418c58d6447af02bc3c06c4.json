@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO google_events (google_calendar_id, address, event_id, calendar_id, kind,\n                                    appointment_id, etag, google)\n         SELECT f.google_calendar_id, g.address, f.event_id, a.calendar_id, 'appointment', a.pkid,\n                f.etag, $3\n           FROM google_finds f\n           JOIN google_calendars g ON g.pkid = f.google_calendar_id\n           JOIN appointments a ON a.pkid = $2\n          WHERE f.pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a850476ab36b15c3720074be289eee0b56587e2fe418c58d6447af02bc3c06c4"
+}

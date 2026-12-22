@@ -1,0 +1,105 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT pkid, google_calendar_id, address, event_id, entry_key AS \"entry_key!\", etag,\n                  pushed, gone_at IS NOT NULL AS \"gone!\"\n             FROM google_events WHERE archived_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "google_events",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "google_calendar_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "google_events",
+            "name": "google_calendar_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "address",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_events",
+            "name": "address"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "event_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_events",
+            "name": "event_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "entry_key!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_events",
+            "name": "entry_key"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "etag",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_events",
+            "name": "etag"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "pushed",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "google_events",
+            "name": "pushed"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "gone!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "f9b8d0e96b3370a6a92ecb9a6f0e2c6670aea1f60260975dd5c805d414f0cc1f"
+}

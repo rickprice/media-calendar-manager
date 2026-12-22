@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE google_calendars\n                SET last_tried_at = now(), last_error = $2,\n                    last_pulled_at = CASE WHEN $2::text IS NULL THEN now() ELSE last_pulled_at END\n              WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9a04f80aab3c5a6c6e80b485d04be5a87c68e1fba23f7ff5c9f62bd04bfad49d"
+}
