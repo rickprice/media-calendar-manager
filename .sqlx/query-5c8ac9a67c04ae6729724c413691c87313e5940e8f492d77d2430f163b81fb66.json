@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE google_events SET gone_at = now() WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5c8ac9a67c04ae6729724c413691c87313e5940e8f492d77d2430f163b81fb66"
+}

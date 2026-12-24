@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE google_events SET etag = NULL, pushed = NULL, google = NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "3188283a7e9b72ab5e15bd752cb077fe7d85435a985062d4e84c50900cb777cb"
+}

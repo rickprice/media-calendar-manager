@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT g.pkid FROM google_calendars g\n          WHERE g.archived_at IS NULL\n            AND EXISTS (SELECT 1 FROM google_routes r\n                         WHERE r.google_calendar_id = g.pkid AND r.archived_at IS NULL\n                           AND ($1 OR r.calendar_id = ANY($2)))\n          ORDER BY lower(g.name)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "google_calendars",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1e9fbaecaeabc4c6971143d16a019cb83719bf09d47c810c7c562c5f33e1e849"
+}

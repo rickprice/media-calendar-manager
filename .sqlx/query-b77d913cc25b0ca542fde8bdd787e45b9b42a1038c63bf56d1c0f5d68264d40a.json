@@ -1,0 +1,212 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.entry_key AS \"entry_key!\", e.google_calendar_id AS \"google_calendar_id!\",\n                  e.calendar_id AS \"calendar_id!\", e.kind AS \"kind!\", e.subject_id AS \"subject_id!\",\n                  e.state_id AS \"state_id?\", e.label AS \"label!\", e.due_at AS \"due_at!\",\n                  e.done_at IS NOT NULL AS \"done!\", e.working_title AS \"working_title!\",\n                  e.episode_number AS \"episode_number?\", e.series AS \"series!\",\n                  g.takes_changes AS \"takes_changes!\",\n                  a.name AS \"name?\", a.ends_at AS \"ends_at?\", a.notes AS \"notes?\",\n                  coalesce(a.location, l.name, '') AS \"location!\"\n             FROM google_entries e\n             JOIN google_calendars g ON g.pkid = e.google_calendar_id\n             LEFT JOIN appointments a ON e.kind = 'appointment' AND a.pkid = e.subject_id\n             LEFT JOIN locations l ON l.pkid = a.location_id AND l.archived_at IS NULL\n            WHERE ($1::text IS NULL OR e.entry_key = $1) AND e.due_at IS NOT NULL\n              AND ((e.due_at >= now() - make_interval(days => $2)\n                    AND e.due_at < now() + make_interval(days => $3))\n                   OR e.entry_key IN (SELECT x.entry_key FROM google_events x\n                                       WHERE x.archived_at IS NULL))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "entry_key!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_entries",
+            "name": "entry_key"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "google_calendar_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "google_entries",
+            "name": "google_calendar_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "calendar_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "google_entries",
+            "name": "calendar_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_entries",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "subject_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "google_entries",
+            "name": "subject_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "state_id?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "google_entries",
+            "name": "state_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "label!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_entries",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "due_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "google_entries",
+            "name": "due_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "done!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "working_title!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_entries",
+            "name": "working_title"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "episode_number?",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "google_entries",
+            "name": "episode_number"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "series!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_entries",
+            "name": "series"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "takes_changes!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "google_calendars",
+            "name": "takes_changes"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "ends_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "ends_at"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "notes?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "notes"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "location!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      null,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "b77d913cc25b0ca542fde8bdd787e45b9b42a1038c63bf56d1c0f5d68264d40a"
+}

@@ -123,10 +123,11 @@ impl Page {
 
 impl Browser {
     pub async fn new(pool: &PgPool) -> Self {
-        Self {
-            app: build_router(pool.clone(), false).await.unwrap(),
-            cookie: None,
-        }
+        Self::with(build_router(pool.clone(), false).await.unwrap())
+    }
+
+    pub fn with(app: Router) -> Self {
+        Self { app, cookie: None }
     }
 
     pub async fn send(&mut self, mut request: Request<Body>) -> Page {

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE google_calendars\n                SET name = $2, address = $3, takes_changes = $4,\n                    sync_token = CASE WHEN address = $3 THEN sync_token END\n              WHERE pkid = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b78e9c1cdcc41f28b464261bb6a89f4e41be69b5e00d2ce95948c76b4deae2fd"
+}

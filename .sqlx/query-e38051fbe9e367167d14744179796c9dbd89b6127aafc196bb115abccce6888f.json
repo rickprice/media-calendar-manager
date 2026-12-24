@@ -1,0 +1,80 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT pkid, name, takes_changes, last_error,\n                  coalesce(to_char(last_pulled_at AT TIME ZONE $2, $3), 'Not yet') AS \"last_read!\",\n                  (SELECT count(*) FROM google_events e\n                    WHERE e.google_calendar_id = g.pkid AND e.archived_at IS NULL\n                      AND e.push_error IS NOT NULL) AS \"refused!\"\n             FROM google_calendars g WHERE pkid = ANY($1) ORDER BY lower(name)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "google_calendars",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_calendars",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "takes_changes",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "google_calendars",
+            "name": "takes_changes"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "last_error",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_calendars",
+            "name": "last_error"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "last_read!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "refused!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "e38051fbe9e367167d14744179796c9dbd89b6127aafc196bb115abccce6888f"
+}

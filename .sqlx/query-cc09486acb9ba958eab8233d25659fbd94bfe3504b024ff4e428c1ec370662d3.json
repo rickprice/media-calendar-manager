@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE google_routes SET calendar_id = $2, group_id = $3, google_calendar_id = $4\n              WHERE pkid = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cc09486acb9ba958eab8233d25659fbd94bfe3504b024ff4e428c1ec370662d3"
+}

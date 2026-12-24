@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT g.pkid FROM google_calendars g, app_settings s\n          WHERE g.archived_at IS NULL AND s.google_pull_minutes IS NOT NULL\n            AND EXISTS (SELECT 1 FROM google_routes r\n                         WHERE r.google_calendar_id = g.pkid AND r.archived_at IS NULL)\n            AND (g.last_tried_at IS NULL\n                 OR g.last_tried_at + make_interval(mins => s.google_pull_minutes) <= now())",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "google_calendars",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3780a0d180f2ec4fd1a55f090a14385c797e3423f7c88f4070cdcde470e1c339"
+}

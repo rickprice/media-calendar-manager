@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.calendar_id, r.group_id, r.google_calendar_id,\n                      c.name || ': ' || k.label AS \"title!\"\n                 FROM google_routes r\n                 JOIN calendars c ON c.pkid = r.calendar_id\n                 JOIN google_entry_groups k ON k.pkid = r.group_id\n                WHERE r.pkid = $1 AND r.archived_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "calendar_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "google_routes",
+            "name": "calendar_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "group_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "google_routes",
+            "name": "group_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "google_calendar_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "google_routes",
+            "name": "google_calendar_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "title!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "e69a6235c722d9e9f0bcdbf53ff68bbb566917f078f78bec0cbe15d884a6e5f2"
+}

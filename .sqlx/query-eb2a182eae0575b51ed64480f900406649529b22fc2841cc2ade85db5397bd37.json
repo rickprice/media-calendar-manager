@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT v.pkid, v.working_title, v.episode_number, s.title AS series\n           FROM videos v\n           JOIN series s ON s.pkid = v.series_id AND s.archived_at IS NULL\n           JOIN calendars c ON c.pkid = v.calendar_id AND c.archived_at IS NULL\n           JOIN google_entry_groups k ON k.code = 'shoots'\n           JOIN google_routes r ON r.calendar_id = v.calendar_id AND r.group_id = k.pkid\n                               AND r.google_calendar_id = $1 AND r.archived_at IS NULL\n          WHERE v.archived_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "pkid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "working_title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "working_title"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "episode_number",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "episode_number"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "series",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "series",
+            "name": "title"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "eb2a182eae0575b51ed64480f900406649529b22fc2841cc2ade85db5397bd37"
+}

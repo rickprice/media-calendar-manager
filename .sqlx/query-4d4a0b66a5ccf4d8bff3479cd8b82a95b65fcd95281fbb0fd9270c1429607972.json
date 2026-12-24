@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"n!\" FROM audit_events a JOIN audit_events g USING (request_id)\n            WHERE a.action = 'appointments.update' AND a.actor_user_id IS NULL\n              AND g.action = 'google.change'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "4d4a0b66a5ccf4d8bff3479cd8b82a95b65fcd95281fbb0fd9270c1429607972"
+}

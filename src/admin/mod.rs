@@ -8,6 +8,7 @@ pub mod calendar_grants;
 pub mod calendars;
 pub mod channels;
 pub mod file_folders;
+pub mod google_calendars;
 pub mod grants;
 pub mod groups;
 pub mod roles;
@@ -36,6 +37,8 @@ pub fn router() -> Router<AppState> {
         .merge(crud::resource_routes::<calendar_grants::ChannelGrants>())
         .merge(crud::resource_routes::<auditor_calendars::AuditorCalendars>())
         .merge(crud::resource_routes::<file_folders::FileFolders>())
+        .merge(crud::resource_routes::<google_calendars::GoogleCalendars>())
+        .merge(crud::resource_routes::<google_calendars::GoogleRoutes>())
         .merge(settings::routes())
         .merge(crate::upgrade::routes())
         .merge(crud::list_routes::<activity::Activity>())

@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT google_pull_minutes FROM app_settings",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "google_pull_minutes",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "app_settings",
+            "name": "google_pull_minutes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "7b2ed40b57fe3b4ee413cd0537120e905d693c3d84f2b71f5ba964025cdf50bd"
+}

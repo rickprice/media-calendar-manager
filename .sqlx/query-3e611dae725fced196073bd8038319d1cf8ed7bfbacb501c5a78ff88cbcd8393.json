@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO appointments (calendar_id, video_id, name, starts_at, ends_at, location, notes)\n         SELECT v.calendar_id, v.pkid, $3, f.starts_at, f.ends_at, nullif(f.location, ''), f.notes\n           FROM videos v, google_finds f WHERE v.pkid = $1 AND f.pkid = $2\n         RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "appointments",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3e611dae725fced196073bd8038319d1cf8ed7bfbacb501c5a78ff88cbcd8393"
+}

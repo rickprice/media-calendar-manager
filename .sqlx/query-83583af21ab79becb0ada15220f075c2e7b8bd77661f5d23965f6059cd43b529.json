@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO google_finds (google_calendar_id, event_id, etag, name, starts_at, ends_at,\n                                     location, notes, video_id)\n           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)\n           ON CONFLICT (google_calendar_id, event_id) DO UPDATE\n              SET etag = excluded.etag, name = excluded.name, starts_at = excluded.starts_at,\n                  ends_at = excluded.ends_at, location = excluded.location,\n                  notes = excluded.notes, video_id = excluded.video_id\n            WHERE google_finds.decided_at IS NULL\n           RETURNING xmax = 0 AS \"new!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "new!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Timestamptz",
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "83583af21ab79becb0ada15220f075c2e7b8bd77661f5d23965f6059cd43b529"
+}

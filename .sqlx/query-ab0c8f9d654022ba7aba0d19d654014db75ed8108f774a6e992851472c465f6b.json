@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM google_routes WHERE archived_at IS NULL)\n               OR EXISTS (SELECT 1 FROM google_events WHERE archived_at IS NULL) AS \"any!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "any!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ab0c8f9d654022ba7aba0d19d654014db75ed8108f774a6e992851472c465f6b"
+}
