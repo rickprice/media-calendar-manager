@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT pkid, login_name, display_name, password_hash, must_change_password,\n                      can_login, failed_logins,\n                      (SELECT code FROM time_zones WHERE time_zones.pkid = users.time_zone_id)\n                          AS \"time_zone!\",\n                      locked_at IS NOT NULL AS \"locked_by_admin!\",\n                      coalesce(locked_until > now(), false) AS \"temporarily_locked_out!\",\n                      totp_secret_enc, totp_confirmed_at, totp_last_step\n                 FROM users\n                WHERE login_name = $1 AND employment @> now()\n                  FOR UPDATE",
+  "query": "SELECT pkid, login_name, display_name, password_hash, must_change_password,\n                      can_login, failed_logins,\n                      (SELECT code FROM time_zones WHERE time_zones.pkid = users.time_zone_id)\n                          AS \"time_zone!\",\n                      locked_at IS NOT NULL AS \"locked_by_admin!\",\n                      coalesce(locked_until > now(), false) AS \"temporarily_locked_out!\",\n                      totp_secret_enc, totp_confirmed_at, totp_last_step,\n                      (SELECT string_agg(p.pkid::text, ',' ORDER BY p.pkid) FROM passkeys p\n                        WHERE p.user_id = users.pkid AND p.archived_at IS NULL) AS passkeys\n                 FROM users\n                WHERE login_name = $1 AND employment @> now()\n                  FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -130,6 +130,12 @@
             "name": "totp_last_step"
           }
         }
+      },
+      {
+        "ordinal": 13,
+        "name": "passkeys",
+        "type_info": "Text",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -150,8 +156,9 @@
       null,
       true,
       true,
-      true
+      true,
+      null
     ]
   },
-  "hash": "9ba037a66d1fc56555d071be3ca37504e1fb524328cc168b2767d94ca2a5cb63"
+  "hash": "a3d6ff7929700e3d06dfba664e66a7f08f977fd77b57776c6d6045b6c825cf70"
 }

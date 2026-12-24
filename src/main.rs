@@ -5,7 +5,7 @@ use media_calendar_manager::{
     bootstrap::{bootstrap_admin, reset_two_factor},
     build_router,
     client::TrustedProxies,
-    google, two_factor, Config,
+    google, passkeys, two_factor, Config,
 };
 use std::str::FromStr;
 
@@ -88,6 +88,7 @@ async fn reset(login_name: &str) -> Result<(), Box<dyn std::error::Error>> {
 async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     // Settings that can't be read stop the start, so it isn't found out weeks later.
     let two_factor_key = two_factor::Key::from_env()?;
+    let passkeys = passkeys::Site::from_env()?;
     let trusted_proxies = TrustedProxies::from_env()?;
     let google = google::Google::from_env()?;
     let pool = connect().await?;
@@ -106,6 +107,7 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
             tls: tls_paths.is_some(),
             google,
             two_factor_key,
+            passkeys,
             trusted_proxies,
         },
     )

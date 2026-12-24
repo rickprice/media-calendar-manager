@@ -35,7 +35,7 @@
     <form method="post" action="{{ path }}/{{ id }}/two-factor/reset">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button type="submit" class="secondary">Reset two-factor sign-in</button>
-        <small>For a lost phone. Make sure it is really them asking. They sign in with only their password until they set it up again, which admins must do at once.</small>
+        <small>For a lost phone. It turns off codes and removes every passkey. Make sure it is really them asking. They sign in with only their password until they set it up again, which admins must do at once.</small>
     </form>
     {% endif %}
     {% endif %}

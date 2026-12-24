@@ -28,14 +28,15 @@ use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, PgPool};
 use tower_sessions::Session;
 use uuid::Uuid;
+use webauthn_rs::prelude::{DiscoverableAuthentication, PublicKeyCredential};
 
 use crate::{
     access::Access,
     audit::{self, Event, RequestMeta},
-    csrf,
+    browser_headers, csrf,
     error::{render, AppError},
-    models::{CodeForm, Credentials, CsrfForm, LoginForm, PasswordForm, User},
-    password, two_factor, AppState,
+    models::{CodeForm, Credentials, CsrfForm, LoginForm, PasskeyForm, PasswordForm, User},
+    passkeys, password, two_factor, AppState,
 };
 
 pub type AuthSession = axum_login::AuthSession<Backend>;
@@ -50,6 +51,7 @@ const TOO_MANY_FROM_ADDRESS: &str =
     "Too many failed sign-ins from your network. Wait 15 minutes, then try again.";
 const TOO_MANY_CODES: &str = "Too many wrong codes. Wait 15 minutes, then sign in again.";
 const CODE_TOO_LATE: &str = "That took too long. Sign in again.";
+const PASSKEY_REFUSED: &str = "That passkey didn't work. Try again, or use your password.";
 
 /// Where the session keeps a [`PasswordAccepted`].
 const ACCEPTED: &str = "password_accepted";
@@ -69,6 +71,7 @@ pub enum Refusal {
     NoPasswordSet,
     WrongPassword,
     WrongCode,
+    WrongPasskey,
 }
 
 impl Refusal {
@@ -82,6 +85,7 @@ impl Refusal {
             Refusal::NoPasswordSet => "no_password_set",
             Refusal::WrongPassword => "wrong_password",
             Refusal::WrongCode => "wrong_code",
+            Refusal::WrongPasskey => "wrong_passkey",
         }
     }
 }
@@ -157,7 +161,10 @@ impl AuthnBackend for Backend {
     async fn get_user(&self, user_id: &UserId<Self>) -> Result<Option<Self::User>, Self::Error> {
         let row = sqlx::query!(
             r#"SELECT u.pkid, u.login_name, u.display_name, u.password_hash,
-                      u.must_change_password, tz.code AS "time_zone", u.totp_confirmed_at
+                      u.must_change_password, tz.code AS "time_zone",
+                      u.totp_confirmed_at,
+                      (SELECT string_agg(p.pkid::text, ',' ORDER BY p.pkid) FROM passkeys p
+                        WHERE p.user_id = u.pkid AND p.archived_at IS NULL) AS passkeys
                  FROM users u
                  JOIN time_zones tz ON tz.pkid = u.time_zone_id
                 WHERE u.pkid = $1 AND u.employment @> now() AND u.can_login
@@ -167,15 +174,18 @@ impl AuthnBackend for Backend {
         .fetch_optional(&self.pool)
         .await?;
         Ok(row.map(|row| {
-            User::new(
-                row.pkid,
-                row.login_name,
-                row.display_name,
-                row.password_hash,
-                row.must_change_password,
-                row.time_zone,
-                row.totp_confirmed_at,
-            )
+            User {
+                pkid: row.pkid,
+                login_name: row.login_name,
+                display_name: row.display_name,
+                password_hash: row.password_hash,
+                must_change_password: row.must_change_password,
+                time_zone: row.time_zone,
+                codes_since: row.totp_confirmed_at,
+                passkeys: row.passkeys,
+                session_key: String::new(),
+            }
+            .keyed()
         }))
     }
 }
@@ -193,7 +203,7 @@ pub const CODE_MINUTES: i64 = 5;
 #[derive(Debug)]
 pub enum SignIn {
     Done(User),
-    /// The password is right, and this account also needs a code.
+    /// The password is right, and this account also needs a code or a passkey.
     NeedsCode(PasswordAccepted),
     Refused,
     /// Too many failures from this address; the account wasn't even looked at.
@@ -226,6 +236,8 @@ pub struct PasswordAccepted {
     login_name: String,
     /// SHA-256 of the password hash, so a password changed meanwhile ends this sign-in.
     password: Vec<u8>,
+    /// Whether a code finishes it; if not, only a passkey does.
+    code: bool,
     pub at: DateTime<Utc>,
 }
 
@@ -248,6 +260,7 @@ struct Account {
     totp_secret_enc: Option<Vec<u8>>,
     totp_confirmed_at: Option<DateTime<Utc>>,
     totp_last_step: Option<i64>,
+    passkeys: Option<String>,
 }
 
 impl Account {
@@ -261,7 +274,9 @@ impl Account {
                           AS "time_zone!",
                       locked_at IS NOT NULL AS "locked_by_admin!",
                       coalesce(locked_until > now(), false) AS "temporarily_locked_out!",
-                      totp_secret_enc, totp_confirmed_at, totp_last_step
+                      totp_secret_enc, totp_confirmed_at, totp_last_step,
+                      (SELECT string_agg(p.pkid::text, ',' ORDER BY p.pkid) FROM passkeys p
+                        WHERE p.user_id = users.pkid AND p.archived_at IS NULL) AS passkeys
                  FROM users
                 WHERE login_name = $1 AND employment @> now()
                   FOR UPDATE"#,
@@ -281,15 +296,18 @@ impl Account {
     }
 
     fn into_user(self) -> User {
-        User::new(
-            self.pkid,
-            self.login_name,
-            self.display_name,
-            self.password_hash,
-            self.must_change_password,
-            self.time_zone,
-            self.totp_confirmed_at,
-        )
+        User {
+            pkid: self.pkid,
+            login_name: self.login_name,
+            display_name: self.display_name,
+            password_hash: self.password_hash,
+            must_change_password: self.must_change_password,
+            time_zone: self.time_zone,
+            codes_since: self.totp_confirmed_at,
+            passkeys: self.passkeys,
+            session_key: String::new(),
+        }
+        .keyed()
     }
 }
 
@@ -339,7 +357,7 @@ pub async fn sign_in(pool: &PgPool, creds: &Credentials) -> Result<SignIn, sqlx:
             log_refusal(&mut tx, meta, Some(account.pkid), &login_name, reason).await?;
             SignIn::Refused
         }
-        None if account.totp_confirmed_at.is_some() => {
+        None if account.totp_confirmed_at.is_some() || account.passkeys.is_some() => {
             // The failure count stays until the code is right too, or someone with the password
             // could clear it between guesses at the code.
             audit::record(
@@ -357,11 +375,12 @@ pub async fn sign_in(pool: &PgPool, creds: &Credentials) -> Result<SignIn, sqlx:
                 user: account.pkid,
                 login_name,
                 password: digest(account.password_hash.as_deref()),
+                code: account.totp_confirmed_at.is_some(),
                 at: Utc::now(),
             })
         }
         None => {
-            complete(&mut tx, meta, &account, None).await?;
+            complete(&mut tx, meta, &account, Proof::Password).await?;
             SignIn::Done(account.into_user())
         }
     };
@@ -407,7 +426,7 @@ pub async fn sign_in_code(
         return Ok(CodeSignIn::StartAgain(SIGN_IN_REFUSED));
     }
     let (Some(sealed), Some(_)) = (&account.totp_secret_enc, account.totp_confirmed_at) else {
-        // Two-factor was reset since the password: that sign-in has nothing left to check.
+        // Codes were turned off since the password, or never on: that sign-in has nothing left to check.
         return Ok(CodeSignIn::StartAgain(CODE_TOO_LATE));
     };
     let secret = key.open(account.pkid, sealed)?;
@@ -419,7 +438,7 @@ pub async fn sign_in_code(
     );
     let outcome = match step {
         Some(step) => {
-            complete(&mut tx, meta, &account, Some(step)).await?;
+            complete(&mut tx, meta, &account, Proof::Code(step)).await?;
             CodeSignIn::Done(account.into_user())
         }
         None if count_failure(&mut tx, meta, &account, Refusal::WrongCode).await? => {
@@ -431,13 +450,101 @@ pub async fn sign_in_code(
     Ok(outcome)
 }
 
+/// Checks a passkey's answer to `challenge`. It stands in for the password and the code; the
+/// account's own rules still apply. A wrong one counts towards the limit by address but not
+/// towards the account's lockout: a passkey can't be guessed.
+pub async fn sign_in_passkey(
+    pool: &PgPool,
+    site: &passkeys::Site,
+    challenge: DiscoverableAuthentication,
+    answer: &PublicKeyCredential,
+    meta: &RequestMeta,
+) -> Result<SignIn, AppError> {
+    let mut tx = audit::begin(pool, None, meta).await?;
+    if failures_from_address(&mut tx, meta).await? >= MAX_FAILED_PER_IP {
+        return Ok(SignIn::TooManyFromAddress);
+    }
+    let Some((user, credential_id)) = site.claimed(answer) else {
+        log_refusal(&mut tx, meta, None, "", Refusal::WrongPasskey).await?;
+        tx.commit().await?;
+        return Ok(SignIn::Refused);
+    };
+    let kept = sqlx::query!(
+        "SELECT p.pkid, p.credential, u.login_name
+           FROM passkeys p JOIN users u ON u.pkid = p.user_id
+          WHERE p.credential_id = $1 AND p.user_id = $2 AND p.archived_at IS NULL
+            FOR UPDATE OF p",
+        credential_id,
+        user
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(kept) = kept else {
+        log_refusal(&mut tx, meta, None, "", Refusal::WrongPasskey).await?;
+        tx.commit().await?;
+        return Ok(SignIn::Refused);
+    };
+    let passkey = serde_json::from_value(kept.credential).map_err(|err| {
+        tracing::error!(%err, passkey = %kept.pkid, "a stored passkey can't be read");
+        AppError::Internal
+    })?;
+    let used = site.check(answer, challenge, passkey);
+    let account = Account::load(&mut tx, &kept.login_name)
+        .await?
+        .filter(|account| account.pkid == user);
+    let reason = match (&account, &used) {
+        (None, _) => Some(Refusal::NotEmployedNow),
+        (_, None) => Some(Refusal::WrongPasskey),
+        (Some(account), _) => refusal(account.state(), true),
+    };
+    let (Some(account), Some(used), None) = (account, used, reason) else {
+        let reason = reason.unwrap_or(Refusal::WrongPasskey);
+        log_refusal(&mut tx, meta, Some(user), &kept.login_name, reason).await?;
+        tx.commit().await?;
+        return Ok(SignIn::Refused);
+    };
+    sqlx::query!(
+        "UPDATE passkeys SET credential = $2, last_used_at = now() WHERE pkid = $1",
+        kept.pkid,
+        serde_json::to_value(&used).map_err(|_| AppError::Internal)?
+    )
+    .execute(&mut *tx)
+    .await?;
+    complete(&mut tx, meta, &account, Proof::Passkey).await?;
+    tx.commit().await?;
+    Ok(SignIn::Done(account.into_user()))
+}
+
+/// What someone signed in with.
+#[derive(Clone, Copy)]
+enum Proof {
+    Password,
+    /// A password, then the code of this step.
+    Code(i64),
+    Passkey,
+}
+
+impl Proof {
+    fn label(self) -> &'static str {
+        match self {
+            Proof::Password => "password",
+            Proof::Code(_) => "password and code",
+            Proof::Passkey => "passkey",
+        }
+    }
+}
+
 /// Clears the failure count, notes the code used, if any, and logs the sign-in.
 async fn complete(
     conn: &mut PgConnection,
     meta: &RequestMeta,
     account: &Account,
-    step: Option<i64>,
+    proof: Proof,
 ) -> Result<(), sqlx::Error> {
+    let step = match proof {
+        Proof::Code(step) => Some(step),
+        Proof::Password | Proof::Passkey => None,
+    };
     sqlx::query!(
         "UPDATE users
             SET failed_logins = 0, locked_until = NULL, last_login_at = now(),
@@ -455,7 +562,7 @@ async fn complete(
             action: "auth.login",
             actor: Some(account.pkid),
             user: Some(account.pkid),
-            details: json!({ "login_name": account.login_name, "two_factor": step.is_some() }),
+            details: json!({ "login_name": account.login_name, "with": proof.label() }),
         },
     )
     .await
@@ -578,7 +685,8 @@ async fn log_refusal(
 
 /// A signed-in user who may use the app, with their access for this request. Handlers take
 /// this instead of `AuthSession`. Not signed in: to the sign-in page. Must change password: to
-/// the change-password page, and nowhere else. An admin without two-factor: to set it up.
+/// the change-password page, and nowhere else. An admin without codes
+/// or a passkey: to set one up.
 pub struct SignedIn {
     pub user: User,
     pub access: Access,
@@ -608,7 +716,7 @@ impl FromRequestParts<AppState> for SignedIn {
         let access = Access::load(&mut conn, user.pkid)
             .await
             .map_err(|err| AppError::from(err).into_response())?;
-        if access.is_admin() && user.two_factor_since.is_none() {
+        if access.is_admin() && !user.two_factor() {
             return Err(Redirect::to(two_factor::PATH).into_response());
         }
         Ok(Self { user, access })
@@ -619,6 +727,8 @@ impl FromRequestParts<AppState> for SignedIn {
 #[template(path = "login.html")]
 struct LoginTemplate {
     error: Option<&'static str>,
+    /// The options of the passkey button, where passkeys are set up.
+    passkey: Option<String>,
     csrf_token: String,
 }
 
@@ -626,6 +736,8 @@ struct LoginTemplate {
 #[template(path = "login_code.html")]
 struct CodeTemplate {
     error: Option<&'static str>,
+    code: bool,
+    passkey: Option<String>,
     csrf_token: String,
 }
 
@@ -641,6 +753,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/login", get(login_form).post(login))
         .route("/login/code", get(code_form).post(code))
+        .route("/login/passkey", post(passkey))
         .route("/logout", post(logout))
         .route(
             "/account/password",
@@ -648,23 +761,47 @@ pub fn router() -> Router<AppState> {
         )
 }
 
-async fn login_form(session: Session) -> Result<Response, AppError> {
-    render(LoginTemplate {
-        error: None,
-        csrf_token: csrf::token(&session).await?,
-    })
+async fn login_form(State(state): State<AppState>, session: Session) -> Result<Response, AppError> {
+    login_page(&state, &session, None).await
+}
+
+async fn login_page(
+    state: &AppState,
+    session: &Session,
+    error: Option<&'static str>,
+) -> Result<Response, AppError> {
+    let page = render(LoginTemplate {
+        error,
+        passkey: passkeys::sign_in_options(state, session).await?,
+        csrf_token: csrf::token(session).await?,
+    })?;
+    Ok(browser_headers::with_own_script(page))
+}
+
+/// The page after the password: a code, a passkey, or either.
+async fn code_page(
+    state: &AppState,
+    session: &Session,
+    accepted: &PasswordAccepted,
+    error: Option<&'static str>,
+) -> Result<Response, AppError> {
+    let page = render(CodeTemplate {
+        error,
+        code: accepted.code,
+        passkey: passkeys::sign_in_options(state, session).await?,
+        csrf_token: csrf::token(session).await?,
+    })?;
+    Ok(browser_headers::with_own_script(page))
 }
 
 /// The sign-in page again, saying why.
 async fn login_again(
+    state: &AppState,
     session: &Session,
     status: StatusCode,
     error: &'static str,
 ) -> Result<Response, AppError> {
-    let page = render(LoginTemplate {
-        error: Some(error),
-        csrf_token: csrf::token(session).await?,
-    })?;
+    let page = login_page(state, session, Some(error)).await?;
     Ok((status, page).into_response())
 }
 
@@ -682,29 +819,57 @@ async fn login(
         password: form.password,
         meta,
     };
-    match sign_in(&state.pool, &creds).await? {
-        SignIn::Done(user) => enter(&auth_session, &session, user).await,
+    let outcome = sign_in(&state.pool, &creds).await?;
+    after_sign_in(&state, &auth_session, &session, outcome, SIGN_IN_REFUSED).await
+}
+
+/// A passkey's answer, from the sign-in page or the page after the password.
+async fn passkey(
+    State(state): State<AppState>,
+    auth_session: AuthSession,
+    session: Session,
+    meta: RequestMeta,
+    Form(form): Form<PasskeyForm>,
+) -> Result<Response, AppError> {
+    csrf::verify(&session, &form.csrf_token).await?;
+    let site = state.passkeys.as_ref().ok_or(AppError::NotFound)?;
+    let answer: PublicKeyCredential =
+        serde_json::from_str(&form.credential).map_err(|_| AppError::BadRequest)?;
+    let outcome = match passkeys::take_challenge(&session).await? {
+        Some(challenge) => sign_in_passkey(&state.pool, site, challenge, &answer, &meta).await?,
+        // Already answered, such as by going back and pressing again.
+        None => SignIn::Refused,
+    };
+    after_sign_in(&state, &auth_session, &session, outcome, PASSKEY_REFUSED).await
+}
+
+async fn after_sign_in(
+    state: &AppState,
+    auth_session: &AuthSession,
+    session: &Session,
+    outcome: SignIn,
+    refused: &'static str,
+) -> Result<Response, AppError> {
+    match outcome {
+        SignIn::Done(user) => enter(auth_session, session, user).await,
         SignIn::NeedsCode(accepted) => {
             session.cycle_id().await?;
             session.insert(ACCEPTED, accepted).await?;
             Ok(Redirect::to("/login/code").into_response())
         }
-        SignIn::Refused => login_again(&session, StatusCode::OK, SIGN_IN_REFUSED).await,
+        SignIn::Refused => login_again(state, session, StatusCode::OK, refused).await,
         SignIn::TooManyFromAddress => {
             let status = StatusCode::TOO_MANY_REQUESTS;
-            login_again(&session, status, TOO_MANY_FROM_ADDRESS).await
+            login_again(state, session, status, TOO_MANY_FROM_ADDRESS).await
         }
     }
 }
 
-async fn code_form(session: Session) -> Result<Response, AppError> {
-    if session.get::<PasswordAccepted>(ACCEPTED).await?.is_none() {
-        return Ok(Redirect::to("/login").into_response());
+async fn code_form(State(state): State<AppState>, session: Session) -> Result<Response, AppError> {
+    match session.get::<PasswordAccepted>(ACCEPTED).await? {
+        Some(accepted) => code_page(&state, &session, &accepted, None).await,
+        None => Ok(Redirect::to("/login").into_response()),
     }
-    render(CodeTemplate {
-        error: None,
-        csrf_token: csrf::token(&session).await?,
-    })
 }
 
 async fn code(
@@ -720,17 +885,14 @@ async fn code(
     };
     let key = &state.two_factor_key;
     match sign_in_code(&state.pool, key, &accepted, &form.code, &meta).await? {
-        CodeSignIn::Done(user) => {
-            session.remove::<PasswordAccepted>(ACCEPTED).await?;
-            enter(&auth_session, &session, user).await
+        CodeSignIn::Done(user) => enter(&auth_session, &session, user).await,
+        CodeSignIn::WrongCode => {
+            let error = Some(two_factor::WRONG_CODE);
+            code_page(&state, &session, &accepted, error).await
         }
-        CodeSignIn::WrongCode => render(CodeTemplate {
-            error: Some(two_factor::WRONG_CODE),
-            csrf_token: csrf::token(&session).await?,
-        }),
         CodeSignIn::StartAgain(why) => {
             session.remove::<PasswordAccepted>(ACCEPTED).await?;
-            login_again(&session, StatusCode::OK, why).await
+            login_again(&state, &session, StatusCode::OK, why).await
         }
     }
 }
@@ -741,6 +903,7 @@ async fn enter(
     session: &Session,
     user: User,
 ) -> Result<Response, AppError> {
+    session.remove::<PasswordAccepted>(ACCEPTED).await?;
     auth_session.login(&user).await?; // issues a new session id
     csrf::rotate(session).await?;
 
@@ -750,6 +913,16 @@ async fn enter(
         "/dashboard"
     };
     Ok(Redirect::to(next).into_response())
+}
+
+/// Keeps this browser signed in after its user changed how they sign in, which ends every other
+/// session of theirs.
+pub async fn go_on(auth_session: &AuthSession, user: Uuid) -> Result<(), AppError> {
+    let user = auth_session.backend().get_user(&user).await?;
+    auth_session
+        .login(&user.ok_or(AppError::Forbidden)?)
+        .await?;
+    Ok(())
 }
 
 async fn logout(
@@ -854,7 +1027,7 @@ async fn change_password(
 
     // The session is tied to the password hash: sign this session in again with the new one.
     // Every other session of this user ends.
-    auth_session.login(&user.with_new_password(hash)).await?;
+    go_on(&auth_session, user.pkid).await?;
     Ok(Redirect::to("/dashboard").into_response())
 }
 
@@ -954,6 +1127,7 @@ mod tests {
             Refusal::NoPasswordSet,
             Refusal::WrongPassword,
             Refusal::WrongCode,
+            Refusal::WrongPasskey,
         ];
         let mut codes: Vec<_> = all.iter().map(|r| r.code()).collect();
         codes.sort_unstable();

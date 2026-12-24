@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT changes->>'with' AS \"w!\" FROM audit_events\n            WHERE action = 'auth.login' AND actor_user_id = $1 ORDER BY pkid DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "w!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ac1273e5428a1780fc55771a0432e6b6fe71d68988f294fc208745141023d3e4"
+}

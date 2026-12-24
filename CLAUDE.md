@@ -6,7 +6,7 @@
 - **Database:** PostgreSQL via `sqlx` (0.9) — NO heavy ORMs. Use `sqlx::query!` or `sqlx::query_as!`. The one exception is the shared list query, built with `sqlx::QueryBuilder` from whitelisted column SQL only.
 - **Auth & Sessions:** `axum-login` (0.19) + `tower-sessions` (0.15) with `tower-sessions-sqlx-store` (Postgres) + `password-auth` (Argon2).
 - **Templating:** `askama` (0.16) — Server-side rendered HTML only. Do NOT build a JSON REST API.
-- **Frontend:** Plain semantic HTML5 + Pico.css (CDN) + HTMX (CDN) for partial swaps where helpful. Zero custom JavaScript files; Mermaid (pinned CDN, like HTMX) draws diagrams in Markdown.
+- **Frontend:** Plain semantic HTML5 + Pico.css (CDN) + HTMX (CDN) for partial swaps where helpful. Zero custom JavaScript files but one: `static/passkeys.js`, because a browser has no other way to use a passkey. Never grow it or add another. Mermaid (pinned CDN, like HTMX) draws diagrams in Markdown.
 
 ## Coding & Workflow Guardrails
 1. **Fast Verification:** Always run `cargo check` while iterating on code. Only run `cargo build` or `cargo run` when testing the running server.
@@ -47,7 +47,8 @@
    every value bound; exports keep the viewer's access and are audit-logged.
    New CDN scripts or styles need a pinned version and an integrity hash, and their URL in
    the Content-Security-Policy (`src/browser_headers.rs`), which allows nothing else. Never
-   add inline scripts, `hx-on` or `js:` values: the browser refuses them. Passwords,
+   add inline scripts, `hx-on` or `js:` values: the browser refuses them. Only the passkey pages
+   may run the app's own script (`with_own_script`), and they show nothing people uploaded. Passwords,
    temporary ones included, are only stored as Argon2id hashes and never logged.
    Two-factor secrets are only stored encrypted (`two_factor::Key`), never logged, and shown once.
    There is no sign-up route; only admins create users.

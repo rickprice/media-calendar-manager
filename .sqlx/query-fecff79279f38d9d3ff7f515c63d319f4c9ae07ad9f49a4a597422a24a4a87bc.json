@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT changes->>'reason' AS \"r!\" FROM audit_events\n            WHERE action = 'auth.login_failed' ORDER BY pkid DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "r!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "fecff79279f38d9d3ff7f515c63d319f4c9ae07ad9f49a4a597422a24a4a87bc"
+}

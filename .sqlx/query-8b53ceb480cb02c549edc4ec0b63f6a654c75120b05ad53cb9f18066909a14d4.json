@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE passkeys SET archived_at = now() WHERE user_id = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8b53ceb480cb02c549edc4ec0b63f6a654c75120b05ad53cb9f18066909a14d4"
+}

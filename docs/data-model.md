@@ -2707,12 +2707,12 @@ A company tool holding unreleased content and client work needs these from the f
 | --- | --- | --- |
 | Sign-up | No sign-up: only admins create users and assign login names | Public register page exists; would change |
 | Passwords | Argon2id one-way hashes with a per-user salt, never reversible; at least 12 characters, checked against known-breached passwords (guess) | Argon2 via `password-auth` already |
-| Two-factor | TOTP codes (authenticator app), required for admins; anyone else can turn it on (Q17) | Built (`0035_two_factor`): each code works once |
+| Two-factor | TOTP codes (authenticator app), required for admins; anyone else can turn it on (Q17) | Built (`0035_two_factor`): each code works once. A passkey (`0036_passkeys`) does as well, and signs in on its own |
 | Brute force | Rate-limit login by IP and by account; slow down after 5 failures; same error text for a wrong login name and a wrong password | Built: 5 failures lock the account for 15 minutes, and 20 from one address in 15 minutes stop sign-in from there |
 | Sessions | Secure, HttpOnly, SameSite=Lax cookies; new session id on login; 8-hour idle and 7-day absolute timeout (guess); log out all sessions on password change | Cookies via `tower-sessions`; timeouts to set |
 | CSRF | A per-session token in every form and HTMX request, checked on every POST | Not built |
 | Transport | HTTPS only, HSTS header | Built: TLS in the app or a proxy in front, and HSTS whenever the browser is on HTTPS |
-| Browser headers | Content-Security-Policy limited to self plus the pinned Pico, HTMX and Mermaid CDN files with integrity hashes; `frame-ancestors 'none'`; `Referrer-Policy: same-origin` | Built (`src/browser_headers.rs`); inline styles are allowed, scripts only from the two pinned URLs |
+| Browser headers | Content-Security-Policy limited to self plus the pinned Pico, HTMX and Mermaid CDN files with integrity hashes; `frame-ancestors 'none'`; `Referrer-Policy: same-origin` | Built (`src/browser_headers.rs`); inline styles are allowed, scripts only from the two pinned URLs, plus the app's own passkey script on the sign-in and two-factor pages |
 | Output | Askama auto-escaping left on; no raw HTML from users | Default already |
 | Access checks | Every query goes through `effective_access`; denied attempts get a 403, not logged for now (Q20) | This design |
 | Leavers | Users are never deleted; leaving sets an end date, after which their sessions and access stop | This design |

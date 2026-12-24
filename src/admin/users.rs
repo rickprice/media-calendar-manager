@@ -30,7 +30,7 @@ use crate::{
         CsrfOnly, ListResource, PageContext, Record, Resource,
     },
     error::{render, AppError},
-    password, two_factor, tz, AppState,
+    passkeys, password, two_factor, tz, AppState,
 };
 
 pub struct Users;
@@ -93,7 +93,8 @@ static COLUMNS: [Column; 14] = [
     Column {
         key: "two_factor",
         label: "Two-factor on",
-        sql: "u.totp_confirmed_at IS NOT NULL",
+        sql: "(u.totp_confirmed_at IS NOT NULL OR EXISTS (SELECT 1 FROM passkeys p
+                WHERE p.user_id = u.pkid AND p.archived_at IS NULL))",
         kind: Kind::Bool,
         shown: false,
     },
@@ -367,6 +368,9 @@ impl Resource for Users {
             .execute(&mut *conn)
             .await?;
         }
+        if !input.bool("can_login") {
+            passkeys::remove_all(&mut *conn, id).await?;
+        }
         sqlx::query!(
             "UPDATE users
                 SET display_name = $2, login_name = $3, email = $4, time_zone_id = $5,
@@ -400,7 +404,9 @@ impl Resource for Users {
         let account = sqlx::query!(
             r#"SELECT password_hash IS NOT NULL AS "has_password!", must_change_password,
                       can_login, locked_reason,
-                      totp_confirmed_at IS NOT NULL AS "two_factor!",
+                      totp_confirmed_at IS NOT NULL OR EXISTS (SELECT 1 FROM passkeys p
+                          WHERE p.user_id = users.pkid AND p.archived_at IS NULL)
+                          AS "two_factor!",
                       to_char(locked_at AT TIME ZONE $2, $3) AS locked_at,
                       coalesce(locked_until > now(), false) AS "locked_out!",
                       to_char(last_login_at AT TIME ZONE $2, $3) AS last_login_at,
@@ -606,7 +612,7 @@ async fn temporary_password(
     })
 }
 
-/// Forgets someone's two-factor secret, for a lost phone. Their password still works, and every
+/// Forgets someone's two-factor secret and passkeys, for a lost phone. Their password still works, and every
 /// session they have ends. Not for your own account: that asks for your password, on your own
 /// two-factor page.
 async fn reset_two_factor(
@@ -629,7 +635,7 @@ async fn reset_two_factor(
     if id == signed_in.user.pkid {
         return Err(AppError::Forbidden);
     }
-    if two_factor::clear(&mut tx, id).await? {
+    if two_factor::reset(&mut tx, id).await? {
         audit::record(
             &mut tx,
             &meta,

@@ -75,7 +75,7 @@ pub async fn reset_two_factor(pool: &PgPool, login_name: &str) -> Result<(), Boo
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(BootstrapError::NoTwoFactor)?;
-    if !two_factor::clear(&mut tx, user).await? {
+    if !two_factor::reset(&mut tx, user).await? {
         return Err(BootstrapError::NoTwoFactor);
     }
     audit::record(

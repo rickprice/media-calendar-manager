@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT u.pkid, u.login_name, u.display_name, u.password_hash,\n                      u.must_change_password, tz.code AS \"time_zone\", u.totp_confirmed_at\n                 FROM users u\n                 JOIN time_zones tz ON tz.pkid = u.time_zone_id\n                WHERE u.pkid = $1 AND u.employment @> now() AND u.can_login\n                  AND u.locked_at IS NULL",
+  "query": "SELECT u.pkid, u.login_name, u.display_name, u.password_hash,\n                      u.must_change_password, tz.code AS \"time_zone\",\n                      u.totp_confirmed_at,\n                      (SELECT string_agg(p.pkid::text, ',' ORDER BY p.pkid) FROM passkeys p\n                        WHERE p.user_id = u.pkid AND p.archived_at IS NULL) AS passkeys\n                 FROM users u\n                 JOIN time_zones tz ON tz.pkid = u.time_zone_id\n                WHERE u.pkid = $1 AND u.employment @> now() AND u.can_login\n                  AND u.locked_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -79,6 +79,12 @@
             "name": "totp_confirmed_at"
           }
         }
+      },
+      {
+        "ordinal": 7,
+        "name": "passkeys",
+        "type_info": "Text",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -93,8 +99,9 @@
       true,
       false,
       false,
-      true
+      true,
+      null
     ]
   },
-  "hash": "3a3f829b640d1d0e65d168f76a16bd0f69d87011fddf3aadbd6294bab704c7f9"
+  "hash": "9d3da4e74619ca3803eaf69e7932b263b9bf70d74adb9bffd86458c18383fe63"
 }

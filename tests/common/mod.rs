@@ -13,6 +13,7 @@ use media_calendar_manager::{
     audit::{self, RequestMeta},
     build_router,
     client::TrustedProxies,
+    passkeys,
     planning::publications,
     two_factor::{self, Key},
     Config,
@@ -23,6 +24,9 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 pub const GOOD_PASSWORD: &str = "violet tractor sings at noon";
+
+/// The address the tests' browsers think they are at.
+pub const SITE: &str = "https://calendar.example.com";
 
 /// Every test admin's authenticator app holds this secret.
 pub const TOTP_SECRET: &[u8] = b"12345678901234567890";
@@ -36,6 +40,7 @@ pub fn config() -> Config {
         tls: false,
         google: None,
         two_factor_key: two_factor_key(),
+        passkeys: Some(passkeys::Site::new(SITE).unwrap()),
         trusted_proxies: TrustedProxies::default(),
     }
 }

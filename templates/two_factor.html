@@ -11,14 +11,15 @@
     <p role="alert"><strong>{{ error }}</strong></p>
     {% endif %}
     {% if on %}
+    <h2>Authenticator app</h2>
     <p>It is on: signing in asks for your password and a code from your authenticator app.</p>
-    <h2>New phone, or turning it off</h2>
-    <p>Turn it off here{% if required %}, then set it up again straight away. Admins can't use the app without it{% else %}. To use a new phone, set it up again afterwards{% endif %}.</p>
+    <p>To move to a new phone, turn it off here and set it up again. Admins must always have this or a passkey.</p>
     <form method="post" action="/account/two-factor/off">
     {% else %}
     {% if required %}
-    <p>Admins must have two-factor sign-in. Set it up before you go on.</p>
+    <p>Admins must have two-factor sign-in. Set {% if passkeys_offered %}up either one below{% else %}it up{% endif %} before you go on.</p>
     {% endif %}
+    <h2>Authenticator app</h2>
     <p>Signing in will ask for your password and a 6-digit code from an authenticator app on your phone, such as Google Authenticator, Microsoft Authenticator or 1Password. Someone who learns your password still can't get in.</p>
     <form method="post" action="/account/two-factor/start">
     {% endif %}
@@ -33,4 +34,47 @@
         {% endif %}
     </form>
 </article>
+
+{% if passkeys_offered || !passkeys.is_empty() %}
+<article>
+    <h2>Passkeys</h2>
+    <p>A passkey signs you in with your phone's or computer's fingerprint, face or PIN, with no password or code to type. It works only on this site, so a fake page can't ask for it.</p>
+    {% if !passkeys.is_empty() %}
+    <table>
+        <thead><tr><th>Name</th><th>Added</th><th>Last used</th></tr></thead>
+        <tbody>
+        {% for passkey in passkeys %}
+        <tr><td>{{ passkey.name }}</td><td>{{ passkey.created }}</td><td>{% if let Some(at) = passkey.last_used %}{{ at }}{% else %}Never{% endif %}</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+    {% if passkeys_offered %}
+    <form method="post" action="/account/passkeys/start">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label>Current password
+            <input type="password" name="current_password" autocomplete="current-password" required>
+        </label>
+        <button type="submit">Add a passkey</button>
+    </form>
+    {% endif %}
+    {% if !passkeys.is_empty() %}
+    <details>
+        <summary>Remove a passkey</summary>
+        <form method="post" action="/account/passkeys/remove">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <label>Passkey
+                <select name="passkey" required>
+                    {% for passkey in passkeys %}<option value="{{ passkey.pkid }}">{{ passkey.name }}</option>{% endfor %}
+                </select>
+            </label>
+            <label>Current password
+                <input type="password" name="current_password" autocomplete="current-password" required>
+            </label>
+            <button type="submit" class="secondary">Remove it</button>
+        </form>
+    </details>
+    {% endif %}
+</article>
+{% endif %}
 {% endblock %}
