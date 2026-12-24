@@ -75,7 +75,7 @@ pub async fn rotate(session: &Session) -> Result<(), AppError> {
 }
 
 /// Compares in time that doesn't depend on where the first difference is.
-fn same(a: &[u8], b: &[u8]) -> bool {
+pub(crate) fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 

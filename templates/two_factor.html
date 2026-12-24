@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+
+{% block title %}Two-factor sign-in{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<article>
+    <h1>Two-factor sign-in</h1>
+    {% if let Some(error) = error %}
+    <p role="alert"><strong>{{ error }}</strong></p>
+    {% endif %}
+    {% if on %}
+    <p>It is on: signing in asks for your password and a code from your authenticator app.</p>
+    <h2>New phone, or turning it off</h2>
+    <p>Turn it off here{% if required %}, then set it up again straight away. Admins can't use the app without it{% else %}. To use a new phone, set it up again afterwards{% endif %}.</p>
+    <form method="post" action="/account/two-factor/off">
+    {% else %}
+    {% if required %}
+    <p>Admins must have two-factor sign-in. Set it up before you go on.</p>
+    {% endif %}
+    <p>Signing in will ask for your password and a 6-digit code from an authenticator app on your phone, such as Google Authenticator, Microsoft Authenticator or 1Password. Someone who learns your password still can't get in.</p>
+    <form method="post" action="/account/two-factor/start">
+    {% endif %}
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label for="current_password">Current password</label>
+        <input type="password" id="current_password" name="current_password"
+               autocomplete="current-password" required>
+        {% if on %}
+        <button type="submit" class="secondary">Turn it off</button>
+        {% else %}
+        <button type="submit">Set it up</button>
+        {% endif %}
+    </form>
+</article>
+{% endblock %}

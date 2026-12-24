@@ -5,15 +5,17 @@
 //! any change made without `app.request_id`, so a handler that skips this cannot write at all.
 //! Sign-in events happen outside any table change, so the app writes them with [`record`].
 
-use std::net::{IpAddr, SocketAddr};
+use std::net::IpAddr;
 
 use axum::{
-    extract::{ConnectInfo, FromRequestParts},
+    extract::FromRequestParts,
     http::{header, request::Parts},
 };
 use serde_json::Value;
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
+
+use crate::client;
 
 /// Who is asking, from where: read once per request and passed to every audit write.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,10 +47,7 @@ impl<S: Send + Sync> FromRequestParts<S> for RequestMeta {
         }
         let meta = RequestMeta {
             request_id: Uuid::new_v4(),
-            ip: parts
-                .extensions
-                .get::<ConnectInfo<SocketAddr>>()
-                .map(|ConnectInfo(addr)| addr.ip()),
+            ip: client::ip(&parts.extensions, &parts.headers),
             user_agent: parts
                 .headers
                 .get(header::USER_AGENT)
@@ -117,7 +116,9 @@ pub async fn record(
 
 #[cfg(test)]
 mod tests {
-    use axum::http::Request;
+    use std::net::SocketAddr;
+
+    use axum::{extract::ConnectInfo, http::Request};
 
     use super::*;
 

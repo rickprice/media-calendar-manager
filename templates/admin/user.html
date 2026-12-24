@@ -27,6 +27,18 @@
         <small>Shown once, on the next page. They must choose their own at next sign-in, and their other sessions end.</small>
     </form>
     {% endif %}
+    {% if two_factor %}
+    <p>Two-factor sign-in is on.</p>
+    {% if own_page %}
+    <p><a href="/account/two-factor">Change it on your own two-factor page</a></p>
+    {% else %}
+    <form method="post" action="{{ path }}/{{ id }}/two-factor/reset">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="secondary">Reset two-factor sign-in</button>
+        <small>For a lost phone. Make sure it is really them asking. They sign in with only their password until they set it up again, which admins must do at once.</small>
+    </form>
+    {% endif %}
+    {% endif %}
     {% if let Some(at) = locked_at %}
     <p>Locked since {{ at }}{% if let Some(reason) = locked_reason %}: {{ reason }}{% endif %}.</p>
     <form method="post" action="{{ path }}/{{ id }}/unlock">
@@ -35,7 +47,7 @@
     </form>
     {% else %}
     {% if locked_out %}
-    <p>Locked out for a few minutes after too many wrong passwords.</p>
+    <p>Locked out for a few minutes after too many wrong passwords or codes.</p>
     <form method="post" action="{{ path }}/{{ id }}/unlock">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button type="submit" class="secondary">Clear the lockout</button>

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users SET totp_secret_enc = $2, totp_confirmed_at = now(), totp_last_step = 0\n          WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9ee2388e4cf4eb20cc664ba5be36f56178bad349636e254fc637cd943e242e9c"
+}
