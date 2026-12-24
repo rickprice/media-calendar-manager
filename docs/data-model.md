@@ -6,11 +6,12 @@ Nov 27, 2026 · @Frederick Price
 
 The app runs one company's video production. Each company gets its own installation and database, so nothing can leak between companies. The company has one or more **content calendars**; each calendar holds **channels** and series; every video belongs to a **series**, breaks into **segments**, and tracks its **assets** until it is **published** on one or more platforms. People sit in **groups**, and each group gets roles across the company, on a whole calendar or on one channel, and a role says what may be viewed, added, changed or archived on each screen. Every change and sign-in is written to an **audit log**. Each video is planned around its release on its series' primary channel, and backwards from when it must be uploaded, so moving the release moves everything tied to it. Times are stored in UTC and shown in each person's own time zone, except a video's release: it is kept as a clock time on its primary channel, so a daylight saving change can't move it. That is 77 tables (counted under Proposed Postgres schema) beside the existing `users` table.
 
+**Status, 24 December 2026:** all eight stages of the Build plan are built, and the app has grown past this design. The glossary, rules and reasons here still hold. The draft SQL does not follow every later change: `migrations/` is the source of truth, and [Since this design](#since-this-design) lists what was added.
+
 How to read this draft:
 
 - **(guess)** marks a choice I made without your input. Change it freely.
 - **Q1, Q2, ...** point to the Open questions at the end.
-- Only this doc and CLAUDE.md change in PR 1. Migrations come only after you approve this model, in the stages of the Build plan.
 
 ## Glossary
 
@@ -83,7 +84,11 @@ These are the terms the app will use in its screens and its code. The last colum
 | Thumbnail | The still image shown before someone clicks. | `assets.kind = thumbnail` |
 | Captions / subtitles | Timed text of the dialogue (captions) or a translation (subtitles), usually an .srt file. | `assets.kind = captions` |
 | Rights / license | Permission to use an asset you did not create, with its terms and expiry. | License columns on `assets` (guess, Q5) |
-| File root | The folder on the server where the company's media share is mounted. An asset's file and an equipment model's thumbnail are stored as paths inside it, so moving the share changes one setting. Set by `FILE_ROOT` or by an admin; the share is mounted at that same path on every computer. The app also writes there (new episode and shoot folders, Kdenlive starter projects) but never deletes, moves or overwrites a file. | `app_settings.file_root`, `assets.file_path`, `equipment_models.thumbnail_path` |
+| File root | The folder on the server where the company's media share is mounted. An asset's file and an equipment model's thumbnail are stored as paths inside it, so moving the share changes one setting. Set by `FILE_ROOT` or by an admin; the share is mounted at that same path on every computer. The app also writes there (folders, uploads, Kdenlive starter projects) but never deletes or overwrites anyone's file; what it moves is in [nas-layout.md](nas-layout.md). | `app_settings.file_root`, `assets.file_path`, `equipment_models.thumbnail_path` |
+| Found file | A file on the NAS that no asset has yet, listed by the hourly scan with a guess at its video and kind. A person adds it as an asset, matches it to a planned one, or ignores it. | `found_files`, `found_file_folders` |
+| Slate | A shoot's QR code (also playable as timecode), held up in front of the cameras so its footage is filed with the shoot. Each shoot has its own slate number, never reused. | `appointments.slate_number`, `found_file_slates` |
+| Starter project | The Kdenlive project the app writes from a video's rundown and assets. The app then reads it to see which files the video uses. | `videos.project_path`, `video_assets.from_project` |
+| Paperwork label | The numbered QR code on a printed release form or a folder's cover sheet, which files the page when it is scanned. | `paperwork_labels`, `paperwork_scans` |
 
 ### Production stages
 
@@ -260,7 +265,7 @@ The role is the only place screen permissions live, so changing what designers m
 
 ### Draft SQL
 
-This is a sketch for review, not a migration. If you approve it, it would become `migrations/0002_content_calendar.sql`.
+This was a sketch for review, not a migration. The schema that was built from it is in `migrations/`, which has changed since (see [Since this design](#since-this-design)).
 
 ```sql
 -- Conventions
@@ -2429,9 +2434,10 @@ SELECT DISTINCT u.display_name, a.pkid, a.name, a.starts_at, a.ends_at, a.locati
 A video may only show people, places and work it has permission to show, so its releases are deliverables like its assets: it cannot go out until they are in hand.
 
 - **Talent are not users.** Actors, models, guests and extras are kept once for the whole company in `talent`, with contact details in Markdown. Contact details are personal data, so the list sits behind its own company-wide Talent screen, and only roles given that screen see it.
-- **Each shoot lists its talent.** Booking a person on an appointment (`appointment_talent`, with the part they play) means they need a signed talent release for that shoot. A release row exists only once it is signed, so it always has the signed file and date, and an expiry, if any, must come after signing. A booking has at most one live release.
-- **Clearances are listed on the video.** A location release or a content clearance (such as a passage read from a book) is a need on the video (`clearance_needs`), met by one signed clearance (`clearances`) with its holder, what it covers, the file, the date signed and any expiry.
-- **One list of what a video needs.** The `video_releases` view puts both together: every booked person on the video's shoots (due when the shoot starts) and every clearance need (due at the finish), each missing, expired or ok. It is what the Releases screen shows.
+- **A release belongs to the person or the place.** One signed talent release (`talent_releases`) covers every shoot and video that person is in until it expires, and a location release (`location_releases`) does the same for a place. A row exists only once it is signed, so it always has a signed copy (a file on the NAS, a link, or both) and a date, and an expiry, if any, must come after signing.
+- **Footage carries its people and place.** Footage says where it came from: a shoot (whose booked people and location come with it), people and a place named by hand (`asset_talent`, `assets.location_id`), or that nothing in it needs a release. A video that uses it needs those releases too.
+- **Clearances are listed on the video.** A content clearance (such as a passage read from a book) is a need on the video (`clearance_needs`), met by one signed clearance (`clearances`) with its holder, what it covers, the signed copy, the date signed and any expiry. A location can be listed by hand as well; the place's own release meets it.
+- **One list of what a video needs.** The `video_releases` view works it out: everyone booked on the video's shoots or in footage it uses, every place it shoots or whose footage it uses, and its listed clearances, each missing, expired or ok.
 - **No release, no upload.** The database refuses to set a publication to Scheduled or Published while any of the video's releases is missing or expired. No constraint can look across those tables, so this is a trigger, the sixth named in the design rule.
 - **The problems report warns ahead.** A missing release shows as a warning from 3 days before it is due (a shoot tomorrow with someone unsigned) and as a problem once due; a signed release shows as a warning from 30 days before it expires and a problem once expired (both guesses).
 
@@ -2589,7 +2595,7 @@ Work is often made to the same pattern, so a calendar keeps **templates** for th
 - **Can't be published by mistake.** Templates live in their own tables with no workflow state or publications, so the database cannot schedule one.
 - **Access.** Templates belong to a calendar and have their own Templates screen, so a role can let someone use templates without letting them edit them.
 
-**Editor project files.** A segment, and a segment template, can carry a link to its editing project (`project_url`), such as a Kdenlive project (a .kdenlive file) kept next to the footage, and a new video made from a template copies the link. The file itself stays with the footage (Q28).
+**Editor project files.** A segment, and a segment template, can carry a link to its editing project (`project_url`), such as a Kdenlive project (a .kdenlive file) kept next to the footage, and a new video made from a template copies the link. The file itself stays with the footage (Q28). The project the app uses is the video's own (`videos.project_path`): the starter project it makes, or one an editor points it at.
 
 ### Can this user do this, right now?
 
@@ -2705,18 +2711,18 @@ A company tool holding unreleased content and client work needs these from the f
 
 | Area | Practice | Status today |
 | --- | --- | --- |
-| Sign-up | No sign-up: only admins create users and assign login names | Public register page exists; would change |
-| Passwords | Argon2id one-way hashes with a per-user salt, never reversible; at least 12 characters, checked against known-breached passwords (guess) | Argon2 via `password-auth` already |
-| Two-factor | TOTP codes (authenticator app), required for admins; anyone else can turn it on (Q17) | Not built |
-| Brute force | Rate-limit login by IP and by account; slow down after 5 failures; same error text for a wrong login name and a wrong password | Not built |
-| Sessions | Secure, HttpOnly, SameSite=Lax cookies; new session id on login; 8-hour idle and 7-day absolute timeout (guess); log out all sessions on password change | Cookies via `tower-sessions`; timeouts to set |
-| CSRF | A per-session token in every form and HTMX request, checked on every POST | Not built |
-| Transport | HTTPS only, HSTS header | TLS via rustls already |
+| Sign-up | No sign-up: only admins create users and assign login names | Built |
+| Passwords | Argon2id one-way hashes with a per-user salt, never reversible; at least 12 characters, checked against known-breached passwords (guess) | Built: length, no names, and a zxcvbn strength score in place of a breached-password list |
+| Two-factor | TOTP codes (authenticator app), required for admins; anyone else can turn it on (Q17) | Not built (the columns exist) |
+| Brute force | Rate-limit login by IP and by account; slow down after 5 failures; same error text for a wrong login name and a wrong password | Lockout after 5 failures and one error text are built; no limit by IP |
+| Sessions | Secure, HttpOnly, SameSite=Lax cookies; new session id on login; 8-hour idle and 7-day absolute timeout (guess); log out all sessions on password change | 8-hour idle timeout built, and a new password ends other sessions; no absolute timeout |
+| CSRF | A per-session token in every form and HTMX request, checked on every POST | Built |
+| Transport | HTTPS only, HSTS header | TLS built in, or a proxy in front; no HSTS header from the app |
 | Browser headers | Content-Security-Policy limited to self plus the pinned Pico, HTMX and Mermaid CDN files with integrity hashes; `frame-ancestors 'none'`; `Referrer-Policy: same-origin` | Not built |
-| Output | Askama auto-escaping left on; no raw HTML from users | Default already |
-| Access checks | Every query goes through `effective_access`; denied attempts get a 403, not logged for now (Q20) | This design |
-| Leavers | Users are never deleted; leaving sets an end date, after which their sessions and access stop | This design |
-| Database | App login has no DDL rights and cannot alter the audit log; backups encrypted | To set up |
+| Output | Askama auto-escaping left on; no raw HTML from users | Built |
+| Access checks | Every query goes through `effective_access`; denied attempts get a 403, not logged for now (Q20) | Built |
+| Leavers | Users are never deleted; leaving sets an end date, after which their sessions and access stop | Built |
+| Database | App login has no DDL rights and cannot alter the audit log; backups encrypted | The no-delete and audit triggers are built; a separate migration login is not: the app migrates as its own role |
 | Dependencies | `cargo audit` and `cargo deny` in CI | Not set up |
 
 ## Building the screens
@@ -2734,6 +2740,8 @@ Most screens are the same idea again and again: a list, a form to add or change 
 - **SVG drawings are shown as pictures, never pasted into the page.** A fenced block whose language is `svg` holds a hand-written or pasted SVG. SVG can carry scripts, event handlers and links to outside files, so the helper never inlines it. It checks that the text parses as XML (`roxmltree`, no DTDs) with an `<svg>` root and is at most 256 KB, then shows it as `<img src="data:image/svg+xml;base64,…">`, with alt text from the SVG's `<title>` or "Drawing". Browsers never run scripts or fetch anything from an SVG drawn as an image. Text that fails the check shows as a plain code block. The helper adds the diagram and picture markup itself after `ammonia` has run, so nothing typed can reach the page with a class or a `data:` URL.
 
 ## Proposed CLAUDE.md changes
+
+These were adopted. The rules in force are in [CLAUDE.md](../CLAUDE.md), which has changed since.
 
 Rule 4 in the repo's CLAUDE.md says every query must filter by `user_id`. Shared ownership breaks that rule, so it needs replacing before any of this is built. Proposed wording:
 
@@ -2807,7 +2815,10 @@ These rules come from the data model and will surprise people unless the help pa
 * **A crew can't be in two time slots at once.** Booking a person (directly or through a crew), a studio or a piece of gear that is already booked at an overlapping time is refused, even when the person is on two crews. Archive the other booking first, or pick another time. Two shoots at the same location are fine.
 * **My appointments.** Everyone sees their own bookings, with time and place, on one page. Crew leads also see every booking of their crew.
 * **Shoot needs.** Open a shoot and add what it needs: food, rented gear, a location, a permit, a guest, the call sheet. Pick the type (you are offered only the workflows for that type), write what is needed in the details (Markdown, checklists welcome), and say when it is due counted from the shoot's start, such as lunch 4 hours in. Step each need through its stages (for food: Needed, Ordered or shopping, Ready). Each stage's deadline shows on the calendar, and on the problems report if it slips. Moving the shoot moves them all.
-* **Talent and releases.** Add the people who appear on camera to the Talent list once, with their contact details, and book them onto each shoot. File each person's signed release on their booking, and list on the video any location release or content clearance it needs, filing the signed copy when it arrives. The Releases screen shows what each video still lacks; a video cannot be scheduled or published until every release is in hand and none has expired.
+* **Talent and releases.** Add the people who appear on camera to the Talent list once, with their contact details, and book them onto each shoot. Print their release from the shoot's page, have them sign it, and scan it into the paperwork inbox; it files itself and covers them until it expires. Places work the same way. List on the video any content clearance it needs, and file the signed copy when it arrives. The Releases screen shows what each video still lacks; a video cannot be scheduled or published until every release is in hand and none has expired.
+* **Slates.** Hold the shoot's slate up in front of each camera at the start and after a card change. Its files are then matched to the shoot when they reach the NAS.
+* **New files.** Copy or upload files into the right folder and they show on Found files within the hour, with a guess at what they are.
+* **Reordering episodes.** Move a video to another slot on the series page. The dates and episode numbers stay with the slots, and the video's folder moves with it.
 * **Rented gear.** Add a rental need with the rental house and its order number. When the gear arrives, tag each piece, pack it like your own, and step the need to Picked up. Step it to Returned when it goes back; its tagged pieces are archived with it.
 * **Writing notes.** Every long text box (notes, descriptions, briefs, need details) takes Markdown: headings, bold, lists, links, tables and checklists (`- [ ] buy rice`). Tick a checklist item right on the page, or edit the text. For a diagram, write a fenced code block with the language `mermaid` (a flowchart, timeline or Gantt chart); for a drawing, paste SVG into a fenced block with the language `svg`. Both show as pictures, and Preview shows them before you save.
 * **Lists your way.** On any list, hide or reorder columns, sort, and filter, then save it as a named view; pick it from the list's menu next time, or make it your default. Admins can save shared views everyone sees. **Download** gives the same list as CSV or Excel.
@@ -2822,7 +2833,7 @@ These rules come from the data model and will surprise people unless the help pa
 
 ## Build plan
 
-This design goes in as PR 1, with no code. The build then comes in eight stages, one pull request each, so every step is small enough to review and test on its own. Each stage brings its tables (one numbered migration), its screens and its tests, and leaves the app working. The order follows what depends on what: nothing in a stage needs a later one.
+All eight stages are built (finished 30 November 2026). The plan as it was: the design went in as PR 1, with no code, and the build came in eight stages, one pull request each, so every step is small enough to review and test on its own. Each stage brings its tables (one numbered migration), its screens and its tests, and leaves the app working. The order follows what depends on what: nothing in a stage needs a later one.
 
 1. **Core: people, access and the audit log.** The changes to `users`, time zones, `system_roles`, groups, roles, screens and grants, the `effective_access` view, the audit triggers and `audit_events`, the no-delete guard, sign-in events and the admin lockout guard. The request transaction that sets `app.user_id`, `app.ip` and `app.request_id`, and the access check every handler calls. No admin screens yet: the first admin is created from the command line, and tests prove every rule.
 2. **The CRUD toolkit, proven on admin screens.** The shared trait and handlers, the one write helper (access, audit transaction, CSRF), list screens with saved views, safe filters and sorting, CSV and Excel export, and the `markdown()` helper with checklists, Mermaid and SVG. It is proven by building the admin screens on it: users, groups, roles, grants, and the Activity page for the audit log.
@@ -2834,6 +2845,34 @@ This design goes in as PR 1, with no code. The build then comes in eight stages,
 8. **Templates.** Video, segment, series and package templates, and the series wizard that creates a run of episodes from them. Its unit tests lay out slots across a daylight saving change and check each keeps its clock time.
 
 Why this order: every screen needs the access check and the audit log, so they come first; every screen after stage 2 is built with the toolkit, so it comes next and is proven on screens that are simple but security-heavy. The workflow crate comes before any table that is attached to it. Templates come last because they copy from almost everything else.
+
+## Since this design
+
+What the migrations after the eight stages added. Each file's comments say why.
+
+| Migration | What it added |
+| --- | --- |
+| `0012_files` | The file root; asset files and equipment thumbnails as paths inside it |
+| `0013_series_zones_cadences` | The series owns the time zone; cadences typed in English, each with a template |
+| `0014_list_view_layouts` | Saved views as a list, week or month |
+| `0015_faster_release_times` | Faster release-time functions and views, with the same results |
+| `0016_photo_asset_kind` | The Photo asset kind |
+| `0017_folders` | A saved NAS folder on calendars, series, videos and appointments |
+| `0018_video_projects`, `0019_one_mount` | A video's Kdenlive project; one NAS mount path for everyone |
+| `0020_found_files` | Found files, and the folder rules that say what each file is |
+| `0021_signed_forms`, `0022_forms_follow_footage` | Signed copies on the NAS, the Locations list, and releases that belong to the person or the place and follow the footage |
+| `0023_project_sync` | A video's assets kept in step with its Kdenlive project, and the `project_warnings` view |
+| `0024_camera_card_folders` | Skipping the folders on camera cards that hold no footage |
+| `0025_standard_roles` | Fifteen standard roles and eleven starter groups ([roles.md](roles.md)) |
+| `0026_slates`, `0027_footage_cameras` | Slate numbers, and which shoot and camera each found file came from |
+| `0028_paperwork` | Printed release forms, cover sheets and scans filed by their label |
+| `0029_segment_asset_order` | The order of a segment's assets |
+| `0030_episode_slot_folders` | Fixed slot folders with the video's folder inside |
+| `0031_release_form_wording` | The company's name and address, and the text each form was printed with |
+| `0032_found_paperwork`, `0033_fix_found_file_slates_read_again_audit` | Signed forms found outside the paperwork inbox |
+| `0034_google_calendar` | Google Calendar sync and its Calendar sync screen ([google-calendar.md](google-calendar.md)) |
+
+Three answers below have changed since. The app holds uploaded files on the NAS as well as links (Q6). Releases belong to the person or the place, not to one shoot (Q55). A video has one Kdenlive project of its own, besides the link a segment can carry (Q28).
 
 ## Open questions
 

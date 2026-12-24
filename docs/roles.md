@@ -80,10 +80,13 @@ What some permissions open, beyond their own screen:
 
 - **Videos, modify**: moving a video through its workflow, and making its starter Kdenlive project.
 - **Assets, insert**: running the Kdenlive sync, and adding found files as assets (with Found files, modify).
+- **Found files, modify**: looking for new files now, uploading into a calendar's inbox, and moving inbox files into their shoots' folders. Filing a signed release found there also needs insert on Talent or Locations.
+- **Appointments, view**: a shoot's slate.
 - **Appointments, modify**: uploading footage to a shoot.
 - **Calendar sync, modify**: reading Google Calendar now, and answering what was changed there. An answer that changes a shoot also needs that permission on Appointments ([google-calendar.md](google-calendar.md)).
 - **Packing, modify**: checking gear out and in.
-- **Talent or Locations, insert and modify**: filing and replacing signed releases for that person or place. The **Releases** screen is the list of releases and clearances each video needs.
+- **Talent, view**: Scanned paperwork, and a blank talent release (Locations, view: a blank location release).
+- **Talent or Locations, insert and modify**: printing release forms, and filing and replacing signed releases for that person or place. Insert also adds a new person or place from any form that picks one. The **Releases** screen is the list of releases and clearances each video needs.
 - **Templates, insert**: saving a video as a new template.
 
 ## Starter groups
