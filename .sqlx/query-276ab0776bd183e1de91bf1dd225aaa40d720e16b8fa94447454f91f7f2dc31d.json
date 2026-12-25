@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT password_hash IS NOT NULL AS \"has_password!\", must_change_password,\n                      can_login, locked_reason,\n                      to_char(locked_at AT TIME ZONE $2, $3) AS locked_at,\n                      coalesce(locked_until > now(), false) AS \"locked_out!\",\n                      to_char(last_login_at AT TIME ZONE $2, $3) AS last_login_at,\n                      employment @> now() AS \"current!\"\n                 FROM users WHERE pkid = $1",
+  "query": "SELECT password_hash IS NOT NULL AS \"has_password!\", must_change_password,\n                      can_login, locked_reason,\n                      totp_confirmed_at IS NOT NULL AS \"two_factor!\",\n                      to_char(locked_at AT TIME ZONE $2, $3) AS locked_at,\n                      coalesce(locked_until > now(), false) AS \"locked_out!\",\n                      to_char(last_login_at AT TIME ZONE $2, $3) AS last_login_at,\n                      employment @> now() AS \"current!\"\n                 FROM users WHERE pkid = $1",
   "describe": {
     "columns": [
       {
@@ -44,24 +44,30 @@
       },
       {
         "ordinal": 4,
+        "name": "two_factor!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
         "name": "locked_at",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "locked_out!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "last_login_at",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "current!",
         "type_info": "Bool",
         "origin": "Expression"
@@ -82,8 +88,9 @@
       null,
       null,
       null,
+      null,
       null
     ]
   },
-  "hash": "92236806f4a9a45d42e531f17c67745d301f17db5700aeec01328d8212a044b4"
+  "hash": "276ab0776bd183e1de91bf1dd225aaa40d720e16b8fa94447454f91f7f2dc31d"
 }

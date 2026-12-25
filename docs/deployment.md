@@ -14,6 +14,8 @@ use NixOS, but the steps are the same anywhere: Postgres, one binary, and its en
   | Variable | Needed | Meaning |
   | --- | --- | --- |
   | `DATABASE_URL` | yes | e.g. `postgres:///media_calendar?host=/run/postgresql` (Unix socket, peer auth) |
+  | `TWO_FACTOR_KEY_FILE` | yes | The file holding the key that encrypts two-factor sign-in secrets. The app doesn't start without it: see [Two-factor sign-in](#two-factor-sign-in). |
+  | `TRUSTED_PROXIES` | no | IP addresses of proxies on *other* machines, separated by commas. One on the same machine needs nothing. See [Behind a proxy](#behind-a-proxy). |
   | `TLS_CERT_PATH`, `TLS_KEY_PATH` | no | PEM files. With both set the app serves HTTPS on port 443; without them, plain HTTP on port 3000 (put a TLS proxy such as Caddy or nginx in front). |
   | `PORT` | no | The port to listen on, when the default (443 with TLS, 3000 without) is taken, such as by a second copy of the app on the same server. |
   | `FILE_ROOT` | no | The folder where the company's media share is mounted on the server, e.g. `/mnt/media`. Asset files and equipment thumbnails are paths inside it. When set it wins over the root an admin saves under Admin > Settings. |
@@ -47,6 +49,56 @@ The app both reads and writes there:
   its shoot's folder, and scanned paperwork into the folder its label names.
 - It **never deletes or overwrites** anyone's file. A name that is taken gets the next free one
   (`-2` for an upload, `_v02` for a starter project), so nobody's work is ever replaced.
+
+### Two-factor sign-in
+
+Admins must sign in with a password and a code from an authenticator app on their phone; anyone
+else may turn it on. The server keeps each person's secret encrypted with a key that is not in
+the database. Make the key once, before the first start:
+
+```sh
+sudo install -d -m 700 /var/lib/secrets
+sudo sh -c 'umask 077; openssl rand -base64 32 > /var/lib/secrets/two-factor.key'
+```
+
+Point `TWO_FACTOR_KEY_FILE` at it. Only the app needs to read it (the NixOS service below hands
+it over without opening the folder). On NixOS, never write the key in the configuration itself:
+everything there can be read by every user of the machine.
+
+**Back the key up, somewhere other than the database backups.** With both, someone who steals a
+backup could make codes. Without the key, nobody who has two-factor on can sign in.
+
+- **Someone lost their phone:** an admin opens their page under Admin > Users and presses
+  **Reset two-factor sign-in**, after making sure it is really them asking.
+- **The only admin lost their phone, or the key is gone:** on the server, run the binary as the
+  app's user, like `bootstrap-admin` below, with `reset-two-factor` and the login name:
+  `media-calendar-manager reset-two-factor admin`. The password still works, and the app asks
+  that admin to set two-factor up again. They can then reset the others.
+- **Every code is refused:** check the server's clock. Codes depend on the time, and more than
+  about 30 seconds off is too much.
+
+### Behind a proxy
+
+After 20 failed sign-ins from one address in 15 minutes, sign-in from that address is refused
+for up to 15 minutes. An office behind one internet connection counts as one address. The app
+must know each person's own address for this, and for the audit log, so the proxy has to send it:
+
+- **Caddy** does, with nothing to set.
+- **nginx** needs these in the `location`:
+
+  ```nginx
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  proxy_set_header X-Forwarded-Proto $scheme;
+  ```
+
+The app believes these headers only from a proxy on the same machine or one listed in
+`TRUSTED_PROXIES`. For a proxy on another machine, list its address: otherwise all its visitors
+look like one, and one person's wrong guesses can shut everyone out. With a proxy on the same
+machine that doesn't send the headers, there is no limit by address (the lockout of an account
+after 5 failures still works).
+
+When the browser is on HTTPS, the app also tells it to use nothing else for this site for a year
+(HSTS). So don't go back to plain HTTP at the same name afterwards.
 
 **Uploads through a proxy:** phone videos run to gigabytes. When Caddy or nginx sits in front,
 let big request bodies through: nginx needs `client_max_body_size 4g;` (its default is 1 MB)
@@ -140,11 +192,13 @@ disk does not survive the disk.
       DATABASE_URL = "postgres:///media_calendar?host=/run/postgresql";
       FILE_ROOT = "/mnt/media/media-calendar-manager";   # omit if not using the media share
       RUST_LOG = "info";
+      TWO_FACTOR_KEY_FILE = "%d/two-factor.key";         # %d: where LoadCredential puts it
     };
     serviceConfig = {
       User = "media_calendar";
       ExecStart = "/opt/media-calendar-manager/media-calendar-manager";
       Restart = "on-failure";
+      LoadCredential = "two-factor.key:/var/lib/secrets/two-factor.key";
       NoNewPrivileges = true;
       ProtectSystem = "strict";
       ProtectHome = true;
@@ -210,7 +264,8 @@ bites if someone runs the first migration by hand as `postgres` instead.
    ```
 
    It prints a one-time password for the user `admin`, to that terminal only. Sign in with it
-   and choose your own. The command refuses to run again once the admin has a password.
+   and choose your own, then set up two-factor sign-in with an authenticator app. The command
+   refuses to run again once the admin has a password.
 
 ## Upgrading
 
@@ -272,6 +327,13 @@ Beyond the usual steps:
   `_company/paperwork/inbox/`, and set the company's name and address under Admin > Settings so
   release forms name the Producer.
 - Google Calendar sync stays off until it has a key ([google-calendar.md](google-calendar.md)).
+
+### Upgrading to two-factor sign-in (migration 0035)
+
+**Before starting the new version**, make the key and set `TWO_FACTOR_KEY_FILE`
+([Two-factor sign-in](#two-factor-sign-in)); without it the app says so and stops. If the app is
+behind a proxy, check [Behind a proxy](#behind-a-proxy). Each admin is asked to set up two-factor
+at their next click, so have an authenticator app ready. Nobody else has to do anything.
 
 ## Restoring a backup
 

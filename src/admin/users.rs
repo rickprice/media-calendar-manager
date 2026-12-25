@@ -30,14 +30,14 @@ use crate::{
         CsrfOnly, ListResource, PageContext, Record, Resource,
     },
     error::{render, AppError},
-    password, tz, AppState,
+    password, two_factor, tz, AppState,
 };
 
 pub struct Users;
 
 const PATH: &str = "/admin/users";
 
-static COLUMNS: [Column; 13] = [
+static COLUMNS: [Column; 14] = [
     Column {
         key: "display_name",
         label: "Name",
@@ -87,6 +87,13 @@ static COLUMNS: [Column; 13] = [
         key: "can_login",
         label: "Can sign in",
         sql: "u.can_login",
+        kind: Kind::Bool,
+        shown: false,
+    },
+    Column {
+        key: "two_factor",
+        label: "Two-factor on",
+        sql: "u.totp_confirmed_at IS NOT NULL",
         kind: Kind::Bool,
         shown: false,
     },
@@ -364,6 +371,9 @@ impl Resource for Users {
             "UPDATE users
                 SET display_name = $2, login_name = $3, email = $4, time_zone_id = $5,
                     can_login = $6, password_hash = CASE WHEN $6 THEN password_hash END,
+                    totp_secret_enc = CASE WHEN $6 THEN totp_secret_enc END,
+                    totp_confirmed_at = CASE WHEN $6 THEN totp_confirmed_at END,
+                    totp_last_step = CASE WHEN $6 THEN totp_last_step END,
                     started_at = $7, ended_at = $8
               WHERE pkid = $1",
             id,
@@ -390,6 +400,7 @@ impl Resource for Users {
         let account = sqlx::query!(
             r#"SELECT password_hash IS NOT NULL AS "has_password!", must_change_password,
                       can_login, locked_reason,
+                      totp_confirmed_at IS NOT NULL AS "two_factor!",
                       to_char(locked_at AT TIME ZONE $2, $3) AS locked_at,
                       coalesce(locked_until > now(), false) AS "locked_out!",
                       to_char(last_login_at AT TIME ZONE $2, $3) AS last_login_at,
@@ -450,6 +461,8 @@ impl Resource for Users {
             locked_at: account.locked_at,
             locked_reason: account.locked_reason,
             locked_out: account.locked_out,
+            two_factor: account.two_factor,
+            own_page: ctx.signed_in.user.pkid == ctx.id,
             last_login_at: account.last_login_at,
             current: account.current,
             roles,
@@ -490,6 +503,8 @@ struct UserPage {
     locked_at: Option<String>,
     locked_reason: Option<String>,
     locked_out: bool,
+    two_factor: bool,
+    own_page: bool,
     last_login_at: Option<String>,
     current: bool,
     roles: Vec<RoleRow>,
@@ -511,6 +526,10 @@ struct TemporaryPasswordPage {
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route(&format!("{PATH}/{{id}}/password"), post(temporary_password))
+        .route(
+            &format!("{PATH}/{{id}}/two-factor/reset"),
+            post(reset_two_factor),
+        )
         .route(&format!("{PATH}/{{id}}/lock"), post(lock))
         .route(&format!("{PATH}/{{id}}/unlock"), post(unlock))
         .route(&format!("{PATH}/{{id}}/roles"), post(add_role))
@@ -585,6 +604,46 @@ async fn temporary_password(
         password: temporary,
         csrf_token: form.csrf_token,
     })
+}
+
+/// Forgets someone's two-factor secret, for a lost phone. Their password still works, and every
+/// session they have ends. Not for your own account: that asks for your password, on your own
+/// two-factor page.
+async fn reset_two_factor(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    session: Session,
+    meta: RequestMeta,
+    Path(id): Path<Uuid>,
+    Form(form): Form<CsrfOnly>,
+) -> Result<Response, AppError> {
+    let mut tx = write::begin(
+        &state.pool,
+        &signed_in,
+        &session,
+        &meta,
+        &form.csrf_token,
+        Need::Admin,
+    )
+    .await?;
+    if id == signed_in.user.pkid {
+        return Err(AppError::Forbidden);
+    }
+    if two_factor::clear(&mut tx, id).await? {
+        audit::record(
+            &mut tx,
+            &meta,
+            Event {
+                action: "auth.two_factor_reset",
+                actor: Some(signed_in.user.pkid),
+                user: Some(id),
+                details: json!({}),
+            },
+        )
+        .await?;
+        tx.commit().await?;
+    }
+    Ok(Redirect::to(&format!("{PATH}/{id}?notice=saved")).into_response())
 }
 
 #[derive(Debug, Deserialize)]

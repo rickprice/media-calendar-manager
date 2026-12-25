@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block title %}Sign in{% endblock %}
+
+{% block content %}
+<article>
+    <h1>Enter your code</h1>
+    {% if let Some(error) = error %}
+    <p role="alert"><strong>{{ error }}</strong></p>
+    {% endif %}
+    <form method="post" action="/login/code">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+        <label for="code">6-digit code from your authenticator app</label>
+        <input type="text" id="code" name="code" inputmode="numeric" autocomplete="one-time-code"
+               maxlength="10" required autofocus>
+
+        <button type="submit">Sign in</button>
+    </form>
+    <p>Lost your phone? Ask an admin to reset two-factor sign-in on your user page. <a href="/login">Start again</a></p>
+</article>
+{% endblock %}

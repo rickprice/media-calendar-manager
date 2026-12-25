@@ -4,9 +4,9 @@ mod common;
 
 use common::*;
 use media_calendar_manager::{
-    auth::{sign_in, MAX_FAILED_LOGINS},
+    auth::{self, MAX_FAILED_LOGINS},
     bootstrap::{bootstrap_admin, BootstrapError},
-    models::Credentials,
+    models::{Credentials, User},
 };
 use serde_json::Value;
 use sqlx::PgPool;
@@ -18,6 +18,11 @@ fn creds(login_name: &str, password: &str) -> Credentials {
         password: password.to_string(),
         meta: meta(),
     }
+}
+
+/// The user, when the password alone signs them in.
+async fn sign_in(pool: &PgPool, creds: &Credentials) -> Result<Option<User>, sqlx::Error> {
+    auth::sign_in(pool, creds).await.map(auth::SignIn::done)
 }
 
 async fn sam(pool: &PgPool) -> Uuid {

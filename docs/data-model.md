@@ -2713,12 +2713,12 @@ A company tool holding unreleased content and client work needs these from the f
 | --- | --- | --- |
 | Sign-up | No sign-up: only admins create users and assign login names | Built |
 | Passwords | Argon2id one-way hashes with a per-user salt, never reversible; at least 12 characters, checked against known-breached passwords (guess) | Built: length, no names, and a zxcvbn strength score in place of a breached-password list |
-| Two-factor | TOTP codes (authenticator app), required for admins; anyone else can turn it on (Q17) | Not built (the columns exist) |
-| Brute force | Rate-limit login by IP and by account; slow down after 5 failures; same error text for a wrong login name and a wrong password | Lockout after 5 failures and one error text are built; no limit by IP |
+| Two-factor | TOTP codes (authenticator app), required for admins; anyone else can turn it on (Q17) | Built (`0035_two_factor`): each code works once |
+| Brute force | Rate-limit login by IP and by account; slow down after 5 failures; same error text for a wrong login name and a wrong password | Built: 5 failures lock the account for 15 minutes, and 20 from one address in 15 minutes stop sign-in from there |
 | Sessions | Secure, HttpOnly, SameSite=Lax cookies; new session id on login; 8-hour idle and 7-day absolute timeout (guess); log out all sessions on password change | 8-hour idle timeout built, and a new password ends other sessions; no absolute timeout |
 | CSRF | A per-session token in every form and HTMX request, checked on every POST | Built |
-| Transport | HTTPS only, HSTS header | TLS built in, or a proxy in front; no HSTS header from the app |
-| Browser headers | Content-Security-Policy limited to self plus the pinned Pico, HTMX and Mermaid CDN files with integrity hashes; `frame-ancestors 'none'`; `Referrer-Policy: same-origin` | Not built |
+| Transport | HTTPS only, HSTS header | Built: TLS in the app or a proxy in front, and HSTS whenever the browser is on HTTPS |
+| Browser headers | Content-Security-Policy limited to self plus the pinned Pico, HTMX and Mermaid CDN files with integrity hashes; `frame-ancestors 'none'`; `Referrer-Policy: same-origin` | Built (`src/browser_headers.rs`); inline styles are allowed, scripts only from the two pinned URLs |
 | Output | Askama auto-escaping left on; no raw HTML from users | Built |
 | Access checks | Every query goes through `effective_access`; denied attempts get a 403, not logged for now (Q20) | Built |
 | Leavers | Users are never deleted; leaving sets an end date, after which their sessions and access stop | Built |
@@ -2871,6 +2871,7 @@ What the migrations after the eight stages added. Each file's comments say why.
 | `0031_release_form_wording` | The company's name and address, and the text each form was printed with |
 | `0032_found_paperwork`, `0033_fix_found_file_slates_read_again_audit` | Signed forms found outside the paperwork inbox |
 | `0034_google_calendar` | Google Calendar sync and its Calendar sync screen ([google-calendar.md](google-calendar.md)) |
+| `0035_two_factor` | Two-factor sign-in: each code works once. An index that counts failed sign-ins by IP address |
 
 Three answers below have changed since. The app holds uploaded files on the NAS as well as links (Q6). Releases belong to the person or the place, not to one shoot (Q55). A video has one Kdenlive project of its own, besides the link a segment can carry (Q28).
 

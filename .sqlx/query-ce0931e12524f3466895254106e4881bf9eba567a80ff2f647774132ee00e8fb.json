@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users\n            SET totp_secret_enc = NULL, totp_confirmed_at = NULL, totp_last_step = NULL\n          WHERE pkid = $1 AND totp_secret_enc IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ce0931e12524f3466895254106e4881bf9eba567a80ff2f647774132ee00e8fb"
+}

@@ -18,8 +18,9 @@ use axum::{
 use base64::Engine;
 use common::*;
 use media_calendar_manager::{
-    build_router_with,
+    build_router,
     google::{sync, Client, Google},
+    Config,
 };
 use serde_json::{json, Value};
 use sqlx::PgPool;
@@ -382,9 +383,15 @@ impl Setup {
         let user = add_user(&mut tx, name).await;
         grant_on_calendar(&mut tx, user, self.calendar, screens, true).await;
         tx.commit().await.unwrap();
-        let app = build_router_with(self.pool.clone(), false, Some(self.google.clone()))
-            .await
-            .unwrap();
+        let app = build_router(
+            self.pool.clone(),
+            Config {
+                google: Some(self.google.clone()),
+                ..config()
+            },
+        )
+        .await
+        .unwrap();
         let mut browser = Browser::with(app);
         browser.sign_in(name, GOOD_PASSWORD).await;
         browser
@@ -726,9 +733,15 @@ async fn deleting_a_shoot_in_google_asks_first(pool: PgPool) {
     grant_on_calendar(&mut tx, user, s.calendar, &["calendar_sync"], true).await;
     grant_on_calendar(&mut tx, user, s.calendar, &["appointments"], false).await;
     tx.commit().await.unwrap();
-    let app = build_router_with(s.pool.clone(), false, Some(s.google.clone()))
-        .await
-        .unwrap();
+    let app = build_router(
+        s.pool.clone(),
+        Config {
+            google: Some(s.google.clone()),
+            ..config()
+        },
+    )
+    .await
+    .unwrap();
     let mut camera = Browser::with(app);
     camera.sign_in("camera", GOOD_PASSWORD).await;
     let page = camera.get("/calendar-sync").await;

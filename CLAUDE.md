@@ -45,8 +45,11 @@
    Mermaid (which draws `mermaid` blocks), both from pinned CDN URLs.
    List filters and sorts are built only from each CRUD trait's whitelisted column SQL, with
    every value bound; exports keep the viewer's access and are audit-logged.
-   New CDN scripts or styles need a pinned version and an integrity hash. Passwords,
+   New CDN scripts or styles need a pinned version and an integrity hash, and their URL in
+   the Content-Security-Policy (`src/browser_headers.rs`), which allows nothing else. Never
+   add inline scripts, `hx-on` or `js:` values: the browser refuses them. Passwords,
    temporary ones included, are only stored as Argon2id hashes and never logged.
+   Two-factor secrets are only stored encrypted (`two_factor::Key`), never logged, and shown once.
    There is no sign-up route; only admins create users.
 8. **No impossible states:** The database must not be able to hold data that makes no
    sense. Enforce every rule in the schema first: structure (required links, separate
