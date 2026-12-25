@@ -1,6 +1,7 @@
 # Design docs
 
 - [deployment.md](deployment.md): running it on a server (NixOS examples), backups, upgrades and restores.
+- [nginx-passkeys.md](nginx-passkeys.md): putting it behind NGINX on HTTPS so passkeys work, step by step, written for an AI assistant (NixOS first).
 - [nas-layout.md](nas-layout.md): how to lay out footage, assets, Kdenlive projects and exports on the NAS under the file root, with naming rules.
 - [workflow.md](workflow.md): the end-to-end user workflow, from creating a series to the videos going out on YouTube, and the steps the app doesn't handle yet.
 - [google-calendar.md](google-calendar.md): putting shoots, releases and deadlines on Google Calendar, what changes come back, and the setup steps.
