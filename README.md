@@ -49,7 +49,10 @@ Building needs LibRaw's development files and libclang (camera RAW slates, via f
    ```
    DATABASE_URL=postgres://user:password@localhost:5432/media-calendar-manager-app
    TWO_FACTOR_KEY_FILE=two-factor.key
+   PUBLIC_URL=http://localhost:3000
    ```
+
+   `PUBLIC_URL` turns on passkeys; leave it out to do without them.
 
 2. Run migrations (requires [`sqlx-cli`](https://github.com/launchbadge/sqlx/tree/main/sqlx-cli)):
 
@@ -75,7 +78,7 @@ Building needs LibRaw's development files and libclang (camera RAW slates, via f
 
    It prints a one-time password to your terminal only. Sign in as `admin` with it and you
    are asked to choose your own, then to set up two-factor sign-in with an authenticator app
-   on your phone, which every admin must have. The command refuses to run again after that.
+   on your phone or a passkey, one of which every admin must have. The command refuses to run again after that.
 
 There is no sign-up: admins create users.
 
@@ -288,7 +291,9 @@ See [crates/kdenlive/README.md](crates/kdenlive/README.md) for the YAML format.
 | `/login/code` | GET, POST | The code from your authenticator app, when two-factor sign-in is on |
 | `/logout` | POST | Sign out |
 | `/account/password` | GET, POST | Change your password (forced on first sign-in) |
+| `/login/passkey` | POST | Sign in with a passkey |
 | `/account/two-factor`, `/start`, `/confirm`, `/off` | GET, POST | Set up two-factor sign-in (forced for admins), or turn it off |
+| `/account/passkeys`, `/start`, `/remove` | POST | Add or remove a passkey |
 | `/dashboard` | GET | Links to the pages you can open, and the admin pages |
 | `/admin/users`, `/admin/groups`, `/admin/roles`, `/admin/grants` | GET, POST | Admin lists (`?c=…&s=…&f=…&v=…` arranges them), new (`/new`), record pages (`/{id}`) |
 | `/admin/users/{id}/password`, `/two-factor/reset`, `/lock`, `/unlock`, `/roles`, `/roles/{role_id}/end` | POST | Temporary password, two-factor reset, locks, admin and auditor roles |

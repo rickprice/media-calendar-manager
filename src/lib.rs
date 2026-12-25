@@ -20,6 +20,7 @@ pub mod library;
 pub mod markdown;
 pub mod models;
 pub mod paperwork;
+pub mod passkeys;
 pub mod password;
 pub mod planning;
 pub mod project_sync;
@@ -52,6 +53,8 @@ pub struct AppState {
     pub google: Option<std::sync::Arc<google::Google>>,
     /// Encrypts everyone's two-factor secrets.
     pub two_factor_key: two_factor::Key,
+    /// None when the server has no `PUBLIC_URL`, and offers no passkeys.
+    pub passkeys: Option<passkeys::Site>,
 }
 
 /// How this server is set up.
@@ -62,6 +65,7 @@ pub struct Config {
     pub tls: bool,
     pub google: Option<std::sync::Arc<google::Google>>,
     pub two_factor_key: two_factor::Key,
+    pub passkeys: Option<passkeys::Site>,
     pub trusted_proxies: client::TrustedProxies,
 }
 
@@ -409,12 +413,14 @@ pub async fn build_router(pool: sqlx::PgPool, config: Config) -> Result<Router, 
         pool,
         google: config.google,
         two_factor_key: config.two_factor_key,
+        passkeys: config.passkeys,
     };
 
     let app = Router::new()
         .route("/dashboard", get(dashboard))
         .merge(auth::router())
         .merge(two_factor::router())
+        .merge(passkeys::router())
         .merge(admin::router())
         .merge(workflows::router())
         .merge(planning::router())

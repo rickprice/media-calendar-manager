@@ -168,7 +168,10 @@ async fn signing_in_needs_the_password_and_then_a_fresh_code(pool: PgPool) {
     let page = browser.type_code(&code).await;
     assert_eq!(page.location.as_deref(), Some("/dashboard"));
     assert_eq!(browser.get("/dashboard").await.status, StatusCode::OK);
-    assert_eq!(events(&pool, "auth.login").await[0]["two_factor"], true);
+    assert_eq!(
+        events(&pool, "auth.login").await[0]["with"],
+        "password and code"
+    );
     let failed = sqlx::query_scalar!("SELECT failed_logins FROM users WHERE pkid = $1", user)
         .fetch_one(&pool)
         .await

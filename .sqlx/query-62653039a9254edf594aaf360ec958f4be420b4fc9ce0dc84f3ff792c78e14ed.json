@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO audit_events (action, changes, ip_address)\n         SELECT 'auth.login_failed', '{}', '198.51.100.7' FROM generate_series(1, $1::bigint)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "62653039a9254edf594aaf360ec958f4be420b4fc9ce0dc84f3ff792c78e14ed"
+}

@@ -15,62 +15,32 @@ pub struct User {
     pub must_change_password: bool,
     /// The IANA zone the user sees times in, such as 'America/Toronto'.
     pub time_zone: String,
-    /// When two-factor sign-in was turned on; None while it is off.
-    pub two_factor_since: Option<DateTime<Utc>>,
-    /// What this user's sessions are tied to.
-    session_key: Vec<u8>,
+    /// When codes were turned on; None while they are off.
+    pub codes_since: Option<DateTime<Utc>>,
+    /// The ids of the user's passkeys, in order; None without any.
+    pub passkeys: Option<String>,
+    /// What this user's sessions are tied to: see [`User::keyed`].
+    pub session_key: String,
 }
 
 impl User {
-    pub fn new(
-        pkid: Uuid,
-        login_name: String,
-        display_name: String,
-        password_hash: Option<String>,
-        must_change_password: bool,
-        time_zone: String,
-        two_factor_since: Option<DateTime<Utc>>,
-    ) -> Self {
-        let mut session_key = password_hash.clone().unwrap_or_default();
-        if let Some(since) = two_factor_since {
-            session_key.push_str(&format!("|{}", since.timestamp_micros()));
+    /// Ties the user's sessions to their password hash, codes and passkeys as they are now, so
+    /// changing or resetting any of them ends every other session.
+    pub fn keyed(mut self) -> Self {
+        self.session_key = self.password_hash.clone().unwrap_or_default();
+        if let Some(since) = self.codes_since {
+            self.session_key
+                .push_str(&format!("|{}", since.timestamp_micros()));
         }
-        Self {
-            pkid,
-            login_name,
-            display_name,
-            password_hash,
-            must_change_password,
-            time_zone,
-            two_factor_since,
-            session_key: session_key.into_bytes(),
+        if let Some(passkeys) = &self.passkeys {
+            self.session_key.push_str(&format!("|{passkeys}"));
         }
+        self
     }
 
-    /// The user after choosing a new password.
-    pub fn with_new_password(self, hash: String) -> Self {
-        Self::new(
-            self.pkid,
-            self.login_name,
-            self.display_name,
-            Some(hash),
-            false,
-            self.time_zone,
-            self.two_factor_since,
-        )
-    }
-
-    /// The user after two-factor sign-in was turned on, or off (None).
-    pub fn with_two_factor(self, since: Option<DateTime<Utc>>) -> Self {
-        Self::new(
-            self.pkid,
-            self.login_name,
-            self.display_name,
-            self.password_hash,
-            self.must_change_password,
-            self.time_zone,
-            since,
-        )
+    /// Whether a password alone is not enough to sign in.
+    pub fn two_factor(&self) -> bool {
+        self.codes_since.is_some() || self.passkeys.is_some()
     }
 }
 
@@ -81,10 +51,8 @@ impl AuthUser for User {
         self.pkid
     }
 
-    /// Sessions are tied to the password hash and to when two-factor was turned on, so changing
-    /// or resetting either ends every other session of that user.
     fn session_auth_hash(&self) -> &[u8] {
-        &self.session_key
+        self.session_key.as_bytes()
     }
 }
 
@@ -100,6 +68,13 @@ pub struct LoginForm {
 #[derive(Debug, Deserialize)]
 pub struct CodeForm {
     pub code: String,
+    pub csrf_token: String,
+}
+
+/// The answer a passkey gave the browser, as posted.
+#[derive(Debug, Deserialize)]
+pub struct PasskeyForm {
+    pub credential: String,
     pub csrf_token: String,
 }
 
@@ -129,15 +104,18 @@ mod tests {
     use super::*;
 
     fn test_user() -> User {
-        User::new(
-            Uuid::nil(),
-            "sam".to_string(),
-            "Sam".to_string(),
-            Some("$argon2id$v=19$dummy-hash".to_string()),
-            false,
-            "UTC".to_string(),
-            None,
-        )
+        User {
+            pkid: Uuid::nil(),
+            login_name: "sam".to_string(),
+            display_name: "Sam".to_string(),
+            password_hash: Some("$argon2id$v=19$dummy-hash".to_string()),
+            must_change_password: false,
+            time_zone: "UTC".to_string(),
+            codes_since: None,
+            passkeys: None,
+            session_key: String::new(),
+        }
+        .keyed()
     }
 
     #[test]
@@ -153,15 +131,34 @@ mod tests {
     }
 
     #[test]
-    fn session_auth_hash_changes_with_the_password_and_two_factor() {
+    fn session_auth_hash_changes_with_the_password_codes_and_passkeys() {
         let original = test_user().session_auth_hash().to_vec();
-        let password = test_user().with_new_password("$argon2id$v=19$other".to_string());
-        assert_ne!(password.session_auth_hash(), original);
+        let password_hash = Some("$argon2id$v=19$other".to_string());
+        let codes_since = DateTime::from_timestamp(1_800_000_000, 0);
+        let passkeys = Some("a-passkey".to_string());
+        for changed in [
+            User {
+                password_hash,
+                ..test_user()
+            },
+            User {
+                codes_since,
+                ..test_user()
+            },
+            User {
+                passkeys,
+                ..test_user()
+            },
+        ] {
+            assert_ne!(changed.keyed().session_auth_hash(), original);
+        }
+    }
 
-        let since = DateTime::from_timestamp(1_800_000_000, 0);
-        let on = test_user().with_two_factor(since);
-        assert_ne!(on.session_auth_hash(), original);
-        assert_eq!(on.with_two_factor(None).session_auth_hash(), original);
+    #[test]
+    fn session_auth_hash_is_empty_without_a_password() {
+        let mut user = test_user();
+        user.password_hash = None;
+        assert!(user.keyed().session_auth_hash().is_empty());
     }
 
     #[test]

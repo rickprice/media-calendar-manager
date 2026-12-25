@@ -1,5 +1,5 @@
 //! Two-factor sign-in: codes from an authenticator app (TOTP, RFC 6238), and the pages to turn
-//! it on and off. Admins must have it; anyone else may.
+//! it on and off. Admins must have it, or a passkey (see `passkeys`); anyone else may.
 //!
 //! The server needs each person's secret to check their codes, so secrets can't be hashed like
 //! passwords. They are encrypted (AES-256-GCM) with a key kept in a file outside the database: a
@@ -30,11 +30,11 @@ use uuid::Uuid;
 use crate::{
     access::Access,
     audit::{self, Event, RequestMeta},
-    auth::AuthSession,
+    auth::{self, AuthSession},
     csrf,
     error::{render, AppError},
     models::User,
-    AppState,
+    passkeys, AppState,
 };
 
 pub const PATH: &str = "/account/two-factor";
@@ -185,8 +185,11 @@ fn otpauth(login_name: &str, secret: &str) -> String {
 struct TwoFactorPage {
     error: Option<&'static str>,
     csrf_token: String,
+    /// Whether codes are on.
     on: bool,
     required: bool,
+    passkeys_offered: bool,
+    passkeys: Vec<passkeys::Row>,
 }
 
 #[derive(Template)]
@@ -222,7 +225,7 @@ pub fn router() -> Router<AppState> {
 
 /// The signed-in user. These pages can't use `SignedIn`, which sends admins without two-factor
 /// here.
-async fn user(auth: &AuthSession) -> Result<User, Response> {
+pub async fn user(auth: &AuthSession) -> Result<User, Response> {
     match auth.user().await {
         None => Err(Redirect::to("/login").into_response()),
         Some(user) if user.must_change_password => {
@@ -232,7 +235,7 @@ async fn user(auth: &AuthSession) -> Result<User, Response> {
     }
 }
 
-async fn page(
+pub async fn page(
     state: &AppState,
     session: &Session,
     user: &User,
@@ -243,8 +246,10 @@ async fn page(
     render(TwoFactorPage {
         error,
         csrf_token: csrf::token(session).await?,
-        on: user.two_factor_since.is_some(),
-        required: access.is_admin(),
+        on: user.codes_since.is_some(),
+        required: access.is_admin() && !user.two_factor(),
+        passkeys_offered: state.passkeys.is_some(),
+        passkeys: passkeys::list(&mut conn, user).await?,
     })
 }
 
@@ -259,13 +264,13 @@ async fn show(
     }
 }
 
-fn password_is(user: &User, typed: &str) -> bool {
+pub fn password_is(user: &User, typed: &str) -> bool {
     user.password_hash
         .as_deref()
         .is_some_and(|hash| verify_password(typed, hash).is_ok())
 }
 
-const WRONG_PASSWORD: &str = "Your current password is wrong.";
+pub const WRONG_PASSWORD: &str = "Your current password is wrong.";
 
 /// Makes a new secret and shows its QR code, on this response only. Starting again makes
 /// another, so a secret someone else may have seen is never the one confirmed.
@@ -358,19 +363,18 @@ async fn confirm(
         drop(tx);
         return setup_page(&session, &user, &secret, Some(WRONG_CODE)).await;
     };
-    let since = sqlx::query_scalar!(
-        r#"UPDATE users SET totp_confirmed_at = now(), totp_last_step = $2
-            WHERE pkid = $1 RETURNING totp_confirmed_at AS "since!""#,
+    sqlx::query!(
+        "UPDATE users SET totp_confirmed_at = now(), totp_last_step = $2 WHERE pkid = $1",
         user.pkid,
         step
     )
-    .fetch_one(&mut *tx)
+    .execute(&mut *tx)
     .await?;
     record(&mut tx, &meta, &user, "auth.two_factor_on").await?;
     tx.commit().await?;
 
     // Sessions are tied to this too: this one goes on, any other ends.
-    auth.login(&user.with_two_factor(Some(since))).await?;
+    auth::go_on(&auth, user.pkid).await?;
     Ok(Redirect::to("/dashboard").into_response())
 }
 
@@ -392,15 +396,22 @@ async fn turn_off(
         return page(&state, &session, &user, Some(WRONG_PASSWORD)).await;
     }
     let mut tx = audit::begin(&state.pool, Some(user.pkid), &meta).await?;
-    clear(&mut tx, user.pkid).await?;
+    clear_codes(&mut tx, user.pkid).await?;
     record(&mut tx, &meta, &user, "auth.two_factor_off").await?;
     tx.commit().await?;
-    auth.login(&user.with_two_factor(None)).await?;
+    auth::go_on(&auth, user.pkid).await?;
     Ok(Redirect::to(PATH).into_response())
 }
 
-/// Forgets a user's secret, inside the caller's audit transaction. False when there was none.
-pub async fn clear(conn: &mut sqlx::PgConnection, user: Uuid) -> Result<bool, sqlx::Error> {
+/// Forgets a user's secret and passkeys, inside the caller's audit transaction. False when there
+/// were none.
+pub async fn reset(conn: &mut sqlx::PgConnection, user: Uuid) -> Result<bool, sqlx::Error> {
+    let codes = clear_codes(conn, user).await?;
+    let passkeys = passkeys::remove_all(conn, user).await?;
+    Ok(codes || passkeys)
+}
+
+async fn clear_codes(conn: &mut sqlx::PgConnection, user: Uuid) -> Result<bool, sqlx::Error> {
     let cleared = sqlx::query!(
         "UPDATE users
             SET totp_secret_enc = NULL, totp_confirmed_at = NULL, totp_last_step = NULL

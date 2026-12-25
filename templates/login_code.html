@@ -4,10 +4,11 @@
 
 {% block content %}
 <article>
-    <h1>Enter your code</h1>
+    <h1>{% if code %}Enter your code{% else %}Use your passkey{% endif %}</h1>
     {% if let Some(error) = error %}
     <p role="alert"><strong>{{ error }}</strong></p>
     {% endif %}
+    {% if code %}
     <form method="post" action="/login/code">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
@@ -17,6 +18,10 @@
 
         <button type="submit">Sign in</button>
     </form>
+    {% else %}
+    <p>This account signs in with a passkey.</p>
+    {% endif %}
+    {% include "passkey_sign_in.html" %}
     <p>Lost your phone? Ask an admin to reset two-factor sign-in on your user page. <a href="/login">Start again</a></p>
 </article>
 {% endblock %}

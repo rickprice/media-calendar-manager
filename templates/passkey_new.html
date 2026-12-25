@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block title %}Add a passkey{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<article>
+    <h1>Add a passkey</h1>
+    <p>Your browser asks where to keep it: this device, your phone or a security key. You then sign in with that device's fingerprint, face or PIN.</p>
+    <p><small>No button here? This browser is too old for passkeys, or the page isn't open at the site's own https address.</small></p>
+    <form method="post" action="/account/passkeys" data-passkey="create" data-options="{{ options }}" hidden>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="credential">
+        <label for="name">Name, to tell it from your others</label>
+        <input type="text" id="name" name="name" maxlength="100" placeholder="My phone" required>
+        <p role="alert" hidden>No passkey was made. It was cancelled, took too long, or that device already has one for this account.</p>
+        <button type="submit">Make the passkey</button>
+    </form>
+</article>
+<script src="/passkeys.js" defer></script>
+{% endblock %}

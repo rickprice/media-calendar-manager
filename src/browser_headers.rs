@@ -23,6 +23,17 @@ pub const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; \
     form-action 'self'; \
     frame-ancestors 'none'";
 
+/// Lets `page` also run the app's own script, for passkeys. Only for pages that show nothing
+/// people typed or uploaded; every other page keeps the stricter policy.
+pub fn with_own_script(mut page: Response) -> Response {
+    let policy = CONTENT_SECURITY_POLICY.replace("script-src ", "script-src 'self' ");
+    if let Ok(policy) = HeaderValue::from_str(&policy) {
+        page.headers_mut()
+            .insert(header::CONTENT_SECURITY_POLICY, policy);
+    }
+    page
+}
+
 /// Browsers use only HTTPS for this site for a year after each visit.
 const HSTS: &str = "max-age=31536000";
 
@@ -35,12 +46,14 @@ pub async fn add(State(tls): State<bool>, request: Request, next: Next) -> Respo
     let mut set = |name: HeaderName, value| {
         headers.insert(name, HeaderValue::from_static(value));
     };
-    set(header::CONTENT_SECURITY_POLICY, CONTENT_SECURITY_POLICY);
     set(header::REFERRER_POLICY, "same-origin");
     set(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
     if https {
         set(header::STRICT_TRANSPORT_SECURITY, HSTS);
     }
+    headers
+        .entry(header::CONTENT_SECURITY_POLICY)
+        .or_insert(HeaderValue::from_static(CONTENT_SECURITY_POLICY));
     response
 }
 

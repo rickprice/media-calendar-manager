@@ -15,6 +15,7 @@ use NixOS, but the steps are the same anywhere: Postgres, one binary, and its en
   | --- | --- | --- |
   | `DATABASE_URL` | yes | e.g. `postgres:///media_calendar?host=/run/postgresql` (Unix socket, peer auth) |
   | `TWO_FACTOR_KEY_FILE` | yes | The file holding the key that encrypts two-factor sign-in secrets. The app doesn't start without it: see [Two-factor sign-in](#two-factor-sign-in). |
+  | `PUBLIC_URL` | no | The address people open the app at, e.g. `https://calendar.example.com`. Turns on passkeys: see [Passkeys](#passkeys). |
   | `TRUSTED_PROXIES` | no | IP addresses of proxies on *other* machines, separated by commas. One on the same machine needs nothing. See [Behind a proxy](#behind-a-proxy). |
   | `TLS_CERT_PATH`, `TLS_KEY_PATH` | no | PEM files. With both set the app serves HTTPS on port 443; without them, plain HTTP on port 3000 (put a TLS proxy such as Caddy or nginx in front). |
   | `PORT` | no | The port to listen on, when the default (443 with TLS, 3000 without) is taken, such as by a second copy of the app on the same server. |
@@ -52,8 +53,8 @@ The app both reads and writes there:
 
 ### Two-factor sign-in
 
-Admins must sign in with a password and a code from an authenticator app on their phone; anyone
-else may turn it on. The server keeps each person's secret encrypted with a key that is not in
+Admins must sign in with a password and a code from an authenticator app on their phone, or with
+a [passkey](#passkeys); anyone else may. The server keeps each person's secret encrypted with a key that is not in
 the database. Make the key once, before the first start:
 
 ```sh
@@ -76,6 +77,19 @@ backup could make codes. Without the key, nobody who has two-factor on can sign 
   that admin to set two-factor up again. They can then reset the others.
 - **Every code is refused:** check the server's clock. Codes depend on the time, and more than
   about 30 seconds off is too much.
+
+### Passkeys
+
+With `PUBLIC_URL` set, people can add passkeys on their **Two-factor** page and sign in with a
+fingerprint, face or PIN instead of a password and code.
+
+- Set it to exactly what people type, starting with `https://` (plain `http://localhost:3000` also
+  works, for development). An IP address won't do: browsers tie a passkey to a name.
+- **Choose the name before people add passkeys.** They stop working if the host name changes, and
+  each person has to add a new one, signing in with their password and code meanwhile. Someone
+  with only a passkey needs a reset, as for a lost phone.
+- Some passkeys (iCloud Keychain, Google Password Manager) follow the person to their other
+  devices; others stay on one. It is worth having two, or a passkey and the authenticator app.
 
 ### Behind a proxy
 
@@ -193,6 +207,7 @@ disk does not survive the disk.
       FILE_ROOT = "/mnt/media/media-calendar-manager";   # omit if not using the media share
       RUST_LOG = "info";
       TWO_FACTOR_KEY_FILE = "%d/two-factor.key";         # %d: where LoadCredential puts it
+      PUBLIC_URL = "https://calendar.example.com";       # for passkeys
     };
     serviceConfig = {
       User = "media_calendar";
@@ -333,7 +348,7 @@ Beyond the usual steps:
 **Before starting the new version**, make the key and set `TWO_FACTOR_KEY_FILE`
 ([Two-factor sign-in](#two-factor-sign-in)); without it the app says so and stops. If the app is
 behind a proxy, check [Behind a proxy](#behind-a-proxy). Each admin is asked to set up two-factor
-at their next click, so have an authenticator app ready. Nobody else has to do anything.
+at their next click, so have an authenticator app ready (or set `PUBLIC_URL` and use a passkey). Nobody else has to do anything.
 
 ## Restoring a backup
 
