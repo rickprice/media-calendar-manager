@@ -80,6 +80,9 @@ backup could make codes. Without the key, nobody who has two-factor on can sign 
 
 ### Passkeys
 
+To set the server up for them behind NGINX, step by step, follow
+[nginx-passkeys.md](nginx-passkeys.md).
+
 With `PUBLIC_URL` set, people can add passkeys on their **Two-factor** page and sign in with a
 fingerprint, face or PIN instead of a password and code.
 
@@ -98,12 +101,8 @@ for up to 15 minutes. An office behind one internet connection counts as one add
 must know each person's own address for this, and for the audit log, so the proxy has to send it:
 
 - **Caddy** does, with nothing to set.
-- **nginx** needs these in the `location`:
-
-  ```nginx
-  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-  proxy_set_header X-Forwarded-Proto $scheme;
-  ```
+- **nginx** has to be told to. [nginx-passkeys.md](nginx-passkeys.md) has the whole site, for NixOS
+  and for other systems.
 
 The app believes these headers only from a proxy on the same machine or one listed in
 `TRUSTED_PROXIES`. For a proxy on another machine, list its address: otherwise all its visitors
@@ -115,10 +114,11 @@ When the browser is on HTTPS, the app also tells it to use nothing else for this
 (HSTS). So don't go back to plain HTTP at the same name afterwards.
 
 **Uploads through a proxy:** phone videos run to gigabytes. When Caddy or nginx sits in front,
-let big request bodies through: nginx needs `client_max_body_size 4g;` (its default is 1 MB)
-and `proxy_request_buffering off;` so the file streams to the app instead of to the proxy's
-own disk first. Caddy has no limit unless you set one. Keep the proxy's limit at or above
-`UPLOAD_LIMIT_MB`.
+let big request bodies through: nginx needs `client_max_body_size 0;` (no limit; its default is
+1 MB) and `proxy_request_buffering off;` so the file streams to the app instead of to the proxy's
+own disk first. Caddy has no limit unless you set one. The app itself refuses a file over
+`UPLOAD_LIMIT_MB`; one upload to a shoot may hold several files, so a limit in the proxy would
+have to fit them all.
 
 Install FFmpeg (`ffprobe` and `ffmpeg`; on NixOS, `pkgs.ffmpeg` in the service's `path`) so
 starter projects know each clip's length (without it, clips run for their segment's planned
@@ -207,7 +207,7 @@ disk does not survive the disk.
       FILE_ROOT = "/mnt/media/media-calendar-manager";   # omit if not using the media share
       RUST_LOG = "info";
       TWO_FACTOR_KEY_FILE = "%d/two-factor.key";         # %d: where LoadCredential puts it
-      PUBLIC_URL = "https://calendar.example.com";       # for passkeys
+      PUBLIC_URL = "https://calendar.example.com";       # for passkeys; leave out with nginx-passkeys.md
     };
     serviceConfig = {
       User = "media_calendar";

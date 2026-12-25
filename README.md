@@ -116,7 +116,8 @@ been renumbered (for example the cadences migration, now `0013`, if it ran from 
 `0012`).
 
 To run it on a real server (NixOS examples), back it up and upgrade it, see
-[docs/deployment.md](docs/deployment.md).
+[docs/deployment.md](docs/deployment.md). To put it behind NGINX with passkeys, or have an AI
+assistant do it, see [docs/nginx-passkeys.md](docs/nginx-passkeys.md).
 
 ## Tests
 
