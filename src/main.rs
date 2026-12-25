@@ -1,7 +1,12 @@
 use std::{net::SocketAddr, process::ExitCode};
 
 use axum_server::tls_rustls::RustlsConfig;
-use media_calendar_manager::{bootstrap::bootstrap_admin, build_router_with, google};
+use media_calendar_manager::{
+    bootstrap::{bootstrap_admin, reset_two_factor},
+    build_router,
+    client::TrustedProxies,
+    google, two_factor, Config,
+};
 use std::str::FromStr;
 
 use sqlx::{
@@ -9,10 +14,13 @@ use sqlx::{
     PgPool,
 };
 
-const USAGE: &str = "usage: media-calendar-manager [bootstrap-admin]
+const USAGE: &str = "usage: media-calendar-manager [bootstrap-admin | reset-two-factor LOGIN]
 
   (no command)      run the web server
-  bootstrap-admin   give the first admin a one-time password, shown here once";
+  bootstrap-admin   give the first admin a one-time password, shown here once
+  reset-two-factor LOGIN
+                    forget someone's two-factor sign-in, for an admin who lost their phone when
+                    no other admin can reset it";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -23,6 +31,13 @@ async fn main() -> ExitCode {
     let result = match command.as_deref() {
         None => serve().await,
         Some("bootstrap-admin") => bootstrap().await,
+        Some("reset-two-factor") => match std::env::args().nth(2) {
+            Some(login_name) => reset(&login_name).await,
+            None => {
+                eprintln!("{USAGE}");
+                return ExitCode::from(2);
+            }
+        },
         Some(_) => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -63,7 +78,18 @@ async fn bootstrap() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+async fn reset(login_name: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = connect().await?;
+    reset_two_factor(&pool, login_name).await?;
+    println!("Two-factor sign-in is off for '{login_name}'. Their password still works; an admin sets it up again at the next sign-in.");
+    Ok(())
+}
+
 async fn serve() -> Result<(), Box<dyn std::error::Error>> {
+    // Settings that can't be read stop the start, so it isn't found out weeks later.
+    let two_factor_key = two_factor::Key::from_env()?;
+    let trusted_proxies = TrustedProxies::from_env()?;
+    let google = google::Google::from_env()?;
     let pool = connect().await?;
 
     let tls_paths = std::env::var("TLS_CERT_PATH")
@@ -71,12 +97,19 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
         .zip(std::env::var("TLS_KEY_PATH").ok());
 
     media_calendar_manager::found_files::scan_every_hour(pool.clone());
-    // A key that can't be read stops the start, so it isn't found out weeks later.
-    let google = google::Google::from_env()?;
     if let Some(google) = &google {
         google::keep_in_step(pool.clone(), google.clone());
     }
-    let app = build_router_with(pool, tls_paths.is_some(), google).await?;
+    let app = build_router(
+        pool,
+        Config {
+            tls: tls_paths.is_some(),
+            google,
+            two_factor_key,
+            trusted_proxies,
+        },
+    )
+    .await?;
     // Connection info gives the audit log each request's IP address.
     let service = app.into_make_service_with_connect_info::<SocketAddr>();
 

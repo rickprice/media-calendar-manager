@@ -26,10 +26,16 @@ Building needs LibRaw's development files and libclang (camera RAW slates, via f
 `libraw-dev libclang-dev pkg-config` on Debian/Ubuntu; `nix develop` brings them. FFmpeg
 (`ffmpeg`, `ffprobe`) is needed at run time for clip lengths, frame rates and slates.
 
-1. Create a `.env` file with a `DATABASE_URL`:
+1. Make a key for two-factor sign-in (git ignores `*.key`), and a `.env` file with it and a
+   `DATABASE_URL`:
+
+   ```
+   openssl rand -base64 32 > two-factor.key
+   ```
 
    ```
    DATABASE_URL=postgres://user:password@localhost:5432/media-calendar-manager-app
+   TWO_FACTOR_KEY_FILE=two-factor.key
    ```
 
 2. Run migrations (requires [`sqlx-cli`](https://github.com/launchbadge/sqlx/tree/main/sqlx-cli)):
@@ -55,7 +61,8 @@ Building needs LibRaw's development files and libclang (camera RAW slates, via f
    ```
 
    It prints a one-time password to your terminal only. Sign in as `admin` with it and you
-   are asked to choose your own. The command refuses to run again after that.
+   are asked to choose your own, then to set up two-factor sign-in with an authenticator app
+   on your phone, which every admin must have. The command refuses to run again after that.
 
 There is no sign-up: admins create users.
 
@@ -265,11 +272,13 @@ See [crates/kdenlive/README.md](crates/kdenlive/README.md) for the YAML format.
 |---|---|---|
 | `/` | GET | Redirects to `/login` |
 | `/login` | GET, POST | Sign in with a login name and password |
+| `/login/code` | GET, POST | The code from your authenticator app, when two-factor sign-in is on |
 | `/logout` | POST | Sign out |
 | `/account/password` | GET, POST | Change your password (forced on first sign-in) |
+| `/account/two-factor`, `/start`, `/confirm`, `/off` | GET, POST | Set up two-factor sign-in (forced for admins), or turn it off |
 | `/dashboard` | GET | Who you are, which screens you can open, admin links |
 | `/admin/users`, `/admin/groups`, `/admin/roles`, `/admin/grants` | GET, POST | Admin lists (`?c=…&s=…&f=…&v=…` arranges them), new (`/new`), record pages (`/{id}`) |
-| `/admin/users/{id}/password`, `/lock`, `/unlock`, `/roles`, `/roles/{role_id}/end` | POST | Temporary password, locks, admin and auditor roles |
+| `/admin/users/{id}/password`, `/two-factor/reset`, `/lock`, `/unlock`, `/roles`, `/roles/{role_id}/end` | POST | Temporary password, two-factor reset, locks, admin and auditor roles |
 | `/admin/groups/{id}/members`, `/members/{member_id}/end` | POST | Group membership |
 | `/admin/roles/{id}/permissions` | POST | A role's screens and permissions |
 | `/{list}/export/{csv,xlsx}` | GET | Download a list as shown (audit-logged, at most 50,000 rows) |

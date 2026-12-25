@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT pkid, login_name, display_name, password_hash, must_change_password, can_login,\n                  failed_logins,\n                  (SELECT code FROM time_zones WHERE time_zones.pkid = users.time_zone_id)\n                      AS \"time_zone!\",\n                  locked_at IS NOT NULL AS \"locked_by_admin!\",\n                  coalesce(locked_until > now(), false) AS \"temporarily_locked_out!\"\n             FROM users\n            WHERE login_name = $1 AND employment @> now()\n              FOR UPDATE",
+  "query": "SELECT u.pkid, u.login_name, u.display_name, u.password_hash,\n                      u.must_change_password, tz.code AS \"time_zone\", u.totp_confirmed_at\n                 FROM users u\n                 JOIN time_zones tz ON tz.pkid = u.time_zone_id\n                WHERE u.pkid = $1 AND u.employment @> now() AND u.can_login\n                  AND u.locked_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -60,48 +60,30 @@
       },
       {
         "ordinal": 5,
-        "name": "can_login",
-        "type_info": "Bool",
+        "name": "time_zone",
+        "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "users",
-            "name": "can_login"
+            "table": "time_zones",
+            "name": "code"
           }
         }
       },
       {
         "ordinal": 6,
-        "name": "failed_logins",
-        "type_info": "Int4",
+        "name": "totp_confirmed_at",
+        "type_info": "Timestamptz",
         "origin": {
           "Table": {
             "table": "users",
-            "name": "failed_logins"
+            "name": "totp_confirmed_at"
           }
         }
-      },
-      {
-        "ordinal": 7,
-        "name": "time_zone!",
-        "type_info": "Text",
-        "origin": "Expression"
-      },
-      {
-        "ordinal": 8,
-        "name": "locked_by_admin!",
-        "type_info": "Bool",
-        "origin": "Expression"
-      },
-      {
-        "ordinal": 9,
-        "name": "temporarily_locked_out!",
-        "type_info": "Bool",
-        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "Text"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -111,11 +93,8 @@
       true,
       false,
       false,
-      false,
-      null,
-      null,
-      null
+      true
     ]
   },
-  "hash": "f1f7531f592020e7f845e11b4dfe929ffc96251df1022b39985af19b78b69d68"
+  "hash": "3a3f829b640d1d0e65d168f76a16bd0f69d87011fddf3aadbd6294bab704c7f9"
 }

@@ -3,7 +3,9 @@ pub mod admin;
 pub mod audit;
 pub mod auth;
 pub mod bootstrap;
+pub mod browser_headers;
 pub mod cameras;
+pub mod client;
 pub mod crud;
 pub mod csrf;
 pub mod error;
@@ -26,6 +28,7 @@ pub mod shoots;
 pub mod signed;
 pub mod slates;
 pub mod standard_folders;
+pub mod two_factor;
 pub mod tz;
 pub mod upgrade;
 pub mod uploads;
@@ -47,6 +50,19 @@ pub struct AppState {
     pub pool: sqlx::PgPool,
     /// The Google account calendars sync with; None when the server has no key for one.
     pub google: Option<std::sync::Arc<google::Google>>,
+    /// Encrypts everyone's two-factor secrets.
+    pub two_factor_key: two_factor::Key,
+}
+
+/// How this server is set up.
+#[derive(Clone)]
+pub struct Config {
+    /// Whether the app itself serves HTTPS. A `Secure` session cookie is dropped by the browser on
+    /// a plain HTTP connection, so cookies are `Secure` only then.
+    pub tls: bool,
+    pub google: Option<std::sync::Arc<google::Google>>,
+    pub two_factor_key: two_factor::Key,
+    pub trusted_proxies: client::TrustedProxies,
 }
 
 #[derive(Template)]
@@ -378,35 +394,27 @@ const SESSION_IDLE_HOURS: i64 = 8;
 /// Builds the full application router: session middleware, auth middleware,
 /// and all routes. Split out from `main` so tests can exercise the router
 /// directly against a `sqlx::test`-provisioned pool.
-///
-/// `secure_cookies` should be `true` whenever the app is served over HTTPS
-/// (production) and `false` over plain HTTP (local dev), since a `Secure`
-/// session cookie is dropped by the browser on a non-HTTPS connection.
-pub async fn build_router(pool: sqlx::PgPool, secure_cookies: bool) -> Result<Router, sqlx::Error> {
-    build_router_with(pool, secure_cookies, None).await
-}
-
-/// [`build_router`], syncing with `google`.
-pub async fn build_router_with(
-    pool: sqlx::PgPool,
-    secure_cookies: bool,
-    google: Option<std::sync::Arc<google::Google>>,
-) -> Result<Router, sqlx::Error> {
+pub async fn build_router(pool: sqlx::PgPool, config: Config) -> Result<Router, sqlx::Error> {
     let session_store = PostgresStore::new(pool.clone());
     session_store.migrate().await?;
 
     let session_layer = SessionManagerLayer::new(session_store)
-        .with_secure(secure_cookies)
+        .with_secure(config.tls)
         .with_expiry(Expiry::OnInactivity(Duration::hours(SESSION_IDLE_HOURS)));
 
     let backend = Backend::new(pool.clone());
     let auth_layer = AuthManagerLayerBuilder::new(backend, session_layer).build();
 
-    let state = AppState { pool, google };
+    let state = AppState {
+        pool,
+        google: config.google,
+        two_factor_key: config.two_factor_key,
+    };
 
     let app = Router::new()
         .route("/dashboard", get(dashboard))
         .merge(auth::router())
+        .merge(two_factor::router())
         .merge(admin::router())
         .merge(workflows::router())
         .merge(planning::router())
@@ -426,7 +434,13 @@ pub async fn build_router_with(
         // tenfold, which matters most for big week and month grids on a phone). CSRF tokens
         // are masked afresh on every page (see `csrf`), so compression can't be used to guess
         // them (BREACH).
-        .layer(tower_http::compression::CompressionLayer::new());
+        .layer(tower_http::compression::CompressionLayer::new())
+        .layer(axum::middleware::from_fn_with_state(
+            config.tls,
+            browser_headers::add,
+        ))
+        // Outermost, so everything inside can tell who is really asking.
+        .layer(axum::Extension(config.trusted_proxies));
 
     Ok(app)
 }

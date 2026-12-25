@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+
+{% block title %}Set up two-factor sign-in{% endblock %}
+
+{% block nav %}{% include "nav.html" %}{% endblock %}
+
+{% block content %}
+<article>
+    <h1>Set up two-factor sign-in</h1>
+    {% if let Some(error) = error %}
+    <p role="alert"><strong>{{ error }}</strong></p>
+    {% endif %}
+    <p>1. In your authenticator app, add an account and scan this code. It is shown only now.</p>
+    <p><img src="data:image/svg+xml;base64,{{ qr }}" alt="QR code for your authenticator app" width="300"></p>
+    <p>Can't scan it? Type this key in instead: <code>{{ secret }}</code></p>
+    <form method="post" action="/account/two-factor/confirm">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label for="code">2. Type the 6-digit code the app shows</label>
+        <input type="text" id="code" name="code" inputmode="numeric" autocomplete="one-time-code"
+               maxlength="10" required autofocus>
+        <button type="submit">Turn it on</button>
+    </form>
+</article>
+{% endblock %}

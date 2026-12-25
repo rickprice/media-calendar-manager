@@ -117,6 +117,15 @@ async fn the_first_admin_signs_in_changes_password_and_signs_out(pool: PgPool) {
         .await;
     assert_eq!(page.location.as_deref(), Some("/dashboard"));
 
+    // An admin then has to set up two-factor sign-in (see sign_in_security.rs).
+    let page = browser.get("/dashboard").await;
+    assert_eq!(page.location.as_deref(), Some("/account/two-factor"));
+    let mut tx = audit_tx(&pool).await;
+    let admin = seeded_admin(&pool).await;
+    turn_on_two_factor(&mut tx, admin).await;
+    tx.commit().await.unwrap();
+    browser.sign_in("admin", GOOD_PASSWORD).await;
+
     let dashboard = browser.get("/dashboard").await;
     assert_eq!(dashboard.status, StatusCode::OK);
     assert!(dashboard.body.contains("Administrator"));
@@ -144,6 +153,8 @@ async fn the_first_admin_signs_in_changes_password_and_signs_out(pool: PgPool) {
             "auth.bootstrap_admin",
             "auth.login",
             "auth.password_changed",
+            "auth.password_accepted",
+            "auth.login",
             "auth.logout"
         ]
     );

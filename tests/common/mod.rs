@@ -12,7 +12,10 @@ use http_body_util::BodyExt;
 use media_calendar_manager::{
     audit::{self, RequestMeta},
     build_router,
+    client::TrustedProxies,
     planning::publications,
+    two_factor::{self, Key},
+    Config,
 };
 use password_auth::generate_hash;
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
@@ -20,6 +23,22 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 pub const GOOD_PASSWORD: &str = "violet tractor sings at noon";
+
+/// Every test admin's authenticator app holds this secret.
+pub const TOTP_SECRET: &[u8] = b"12345678901234567890";
+
+pub fn two_factor_key() -> Key {
+    Key::from_base64("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=").unwrap()
+}
+
+pub fn config() -> Config {
+    Config {
+        tls: false,
+        google: None,
+        two_factor_key: two_factor_key(),
+        trusted_proxies: TrustedProxies::default(),
+    }
+}
 
 pub fn meta() -> RequestMeta {
     RequestMeta {
@@ -63,6 +82,19 @@ pub async fn add_user_between(
 /// A login account employed since yesterday, open-ended.
 pub async fn add_user(conn: &mut PgConnection, login_name: &str) -> Uuid {
     add_user_between(conn, login_name, days(-1), None).await
+}
+
+/// Turns two-factor on for `user_id`, with [`TOTP_SECRET`] in their app and no code used yet.
+pub async fn turn_on_two_factor(conn: &mut PgConnection, user_id: Uuid) {
+    sqlx::query!(
+        "UPDATE users SET totp_secret_enc = $2, totp_confirmed_at = now(), totp_last_step = 0
+          WHERE pkid = $1",
+        user_id,
+        two_factor_key().seal(user_id, TOTP_SECRET).unwrap()
+    )
+    .execute(conn)
+    .await
+    .unwrap();
 }
 
 pub async fn add_system_role(conn: &mut PgConnection, user_id: Uuid, role: &str) -> Uuid {
@@ -123,7 +155,7 @@ impl Page {
 
 impl Browser {
     pub async fn new(pool: &PgPool) -> Self {
-        Self::with(build_router(pool.clone(), false).await.unwrap())
+        Self::with(build_router(pool.clone(), config()).await.unwrap())
     }
 
     pub fn with(app: Router) -> Self {
@@ -183,7 +215,23 @@ impl Browser {
         .await
     }
 
+    /// Signs in with the password, then with a code when it is asked for.
     pub async fn sign_in(&mut self, login_name: &str, password: &str) -> Page {
+        let page = self.sign_in_password(login_name, password).await;
+        if page.location.as_deref() == Some("/login/code") {
+            let code = two_factor::code_at(TOTP_SECRET, two_factor::step_now());
+            return self.type_code(&code).await;
+        }
+        page
+    }
+
+    pub async fn type_code(&mut self, code: &str) -> Page {
+        let token = self.get("/login/code").await.csrf_token();
+        self.post("/login/code", &[("code", code), ("csrf_token", &token)])
+            .await
+    }
+
+    pub async fn sign_in_password(&mut self, login_name: &str, password: &str) -> Page {
         let token = self.get("/login").await.csrf_token();
         self.post(
             "/login",
@@ -202,6 +250,7 @@ pub async fn admin_browser(pool: &PgPool, login_name: &str) -> (Uuid, Browser) {
     let mut tx = audit_tx(pool).await;
     let user = add_user(&mut tx, login_name).await;
     add_system_role(&mut tx, user, "admin").await;
+    turn_on_two_factor(&mut tx, user).await;
     tx.commit().await.unwrap();
     let mut browser = Browser::new(pool).await;
     let page = browser.sign_in(login_name, GOOD_PASSWORD).await;
