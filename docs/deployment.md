@@ -17,6 +17,7 @@ use NixOS, but the steps are the same anywhere: Postgres, one binary, and its en
   | `TWO_FACTOR_KEY_FILE` | yes | The file holding the key that encrypts two-factor sign-in secrets. The app doesn't start without it: see [Two-factor sign-in](#two-factor-sign-in). |
   | `TRUSTED_PROXIES` | no | IP addresses of proxies on *other* machines, separated by commas. One on the same machine needs nothing. See [Behind a proxy](#behind-a-proxy). |
   | `TLS_CERT_PATH`, `TLS_KEY_PATH` | no | PEM files. With both set the app serves HTTPS on port 443; without them, plain HTTP on port 3000 (put a TLS proxy such as Caddy or nginx in front). |
+  | `PORT` | no | The port to listen on, when the default (443 with TLS, 3000 without) is taken, such as by a second copy of the app on the same server. |
   | `FILE_ROOT` | no | The folder where the company's media share is mounted on the server, e.g. `/mnt/media`. Asset files and equipment thumbnails are paths inside it. When set it wins over the root an admin saves under Admin > Settings. |
   | `UPLOAD_LIMIT_MB` | no | The largest file someone may upload from their browser or phone, in megabytes. Default `4096` (4 GB). |
   | `GOOGLE_SERVICE_ACCOUNT_FILE` | no | The key file of the Google service account that calendars sync with. Without it nothing goes to or comes from Google. Setup: [google-calendar.md](google-calendar.md). |
@@ -34,15 +35,20 @@ The app both reads and writes there:
   scrubbed). Anything a browser can't show (editing projects, camera originals) is never
   sent: the page gives its path on the NAS instead.
 - It **looks for new files** every hour (and when someone presses "Look for new files"),
-  reading each calendar's folder to list files no asset has yet. It only reads.
-- It **writes** new things into the file root: an episode's folders, a new Kdenlive
+  reading each calendar's folder to list files no asset has yet. The same look reads the
+  scanned paperwork inbox and files what has a label.
+- It **writes** new things into the file root: the standard folders (`_company/` and each
+  calendar's), an episode's folders, a small `media-calendar.toml` in each folder it knows, a new Kdenlive
   starter project made from a video's rundown ("Make starter project" on a video), and files
   people upload from their browser or phone ("Upload" on an asset or an equipment model, or
   "Upload to the shoot" on an appointment, which takes several files at once). An
   upload streams straight to disk under a hidden name and gets its real name once complete,
   in the folder of the record's current file (else its suggested folder).
-- It **never deletes, moves or overwrites** a file. A starter project or an upload is written
-  under a new name (`-2`, `-3`…) if one is already there, so nobody's work is ever replaced.
+- It **moves** files only when asked to, or when a label says where they go: a video's folder
+  when the video is reordered into another slot or by Upgrade NAS folders, an `inbox/` file into
+  its shoot's folder, and scanned paperwork into the folder its label names.
+- It **never deletes or overwrites** anyone's file. A name that is taken gets the next free one
+  (`-2` for an upload, `_v02` for a starter project), so nobody's work is ever replaced.
 
 ### Two-factor sign-in
 
@@ -211,12 +217,16 @@ and the two `TLS_*` variables. Running it on port 3000 behind Caddy or nginx is 
 
 ### Building on NixOS
 
-A shell with the Rust toolchain is enough. The project uses rustls, so it needs no OpenSSL:
+The repo's flake has everything the build needs (the Rust toolchain, LibRaw and libclang for
+camera RAW, FFmpeg, `sqlx-cli` and Postgres 16). The project uses rustls, so it needs no OpenSSL:
 
 ```sh
-nix-shell -p cargo rustc gcc
+nix develop               # a shell with all of it
 cargo build --release
 # result: target/release/media-calendar-manager
+
+nix build                 # or the package itself, built offline from .sqlx/
+# result: result/bin/media-calendar-manager
 ```
 
 The `sqlx::query!` macros check every query against a database when compiling. There are two
@@ -303,6 +313,20 @@ Nothing to do beyond the usual steps. Migration `0005_lists` adds the saved list
 roles. Admins now manage users, groups, roles and grants in the app (Dashboard, Admin), so the
 `bootstrap-admin` command is only needed once, for the very first admin. Exports (CSV and Excel)
 are written to the audit log as `export.csv` and `export.xlsx`.
+
+### Upgrading a server from before December 2026
+
+Beyond the usual steps:
+
+- The build now needs LibRaw and libclang (above), and the server needs FFmpeg.
+- **Upgrade NAS folders** (above) moves `E012_title` folders into slot folders and gives older
+  Kdenlive projects relative paths. Close those projects in Kdenlive first.
+- Migration `0025` adds the [standard roles and starter groups](roles.md). A role or group you
+  already made with the same name is left as it was.
+- The app makes its standard folders on the NAS by itself. Point the scanner at
+  `_company/paperwork/inbox/`, and set the company's name and address under Admin > Settings so
+  release forms name the Producer.
+- Google Calendar sync stays off until it has a key ([google-calendar.md](google-calendar.md)).
 
 ### Upgrading to two-factor sign-in (migration 0035)
 

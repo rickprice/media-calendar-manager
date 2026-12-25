@@ -67,7 +67,7 @@
             <select id="mv_target" name="target" required>
                 {% for e in episodes %}{% if !e.out %}<option value="{{ e.pkid }}">{{ e.release }}: {% if !e.episode.is_empty() %}#{{ e.episode }} {% endif %}{{ e.working_title }}</option>{% endif %}{% endfor %}
             </select>
-            <small>The release dates and episode numbers stay with the slots; only which video fills each changes. The episodes in between each step one slot along, and episodes of another format stay put. A folder is renamed to the new number only while nothing is in it yet; a folder already in use keeps its name.</small>
+            <small>The release dates and episode numbers stay with the slots; only which video fills each changes. The episodes in between each step one slot along, and episodes of another format stay put. An episode's folder moves on the NAS into its new slot's folder, with everything in it, and the app's saved paths follow. A folder with a name typed in by hand stays where it is. If a folder can't be moved, nothing changes and the page says why.</small>
             <button type="submit">Move it</button>
         </form>
     </details>

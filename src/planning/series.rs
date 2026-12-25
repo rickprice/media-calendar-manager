@@ -186,8 +186,8 @@ struct EpisodeRow {
     later: Option<Uuid>,
     /// Released or published already, so it stays in its slot.
     out: bool,
-    /// Its folder's name, when that names another episode number (it moved slots after its
-    /// folder was in use, and the app never renames a real folder).
+    /// Its folder's name, when that names another episode number: a reorder moves the folders
+    /// the app named, but one typed in by hand stays.
     stale_folder: Option<String>,
 }
 
