@@ -8,14 +8,17 @@ path relative to it, so the layout below is also the shape of the paths you see 
 The app writes into this folder as well as reading it: it creates folders when they are
 first needed, writes new Kdenlive starter projects, saves files people upload from their
 phone or browser, and keeps a small `media-calendar.toml` in each folder it knows. It never
-deletes or overwrites a file. The one thing it moves is a video's folder, from one episode
-slot to another, when the video is reordered on its series page (rule 4). See
-[deployment.md](deployment.md) for mounting it read-write.
+deletes or overwrites anyone's file. It moves only these:
 
-Status: the app names and saves folders for calendars, series, videos and appointments,
-suggests where an asset's file goes, and writes a starter Kdenlive project (with the episode's
-folders) for a video, changes every saved path when an admin moves a folder, and finds new
-files for people to add (items 1 to 6 under [App changes](#app-changes)).
+- a video's folder, from one episode slot to another, when the video is reordered on its series
+  page (rule 4), or into its slot by **Upgrade NAS folders** (see "Versions");
+- files in an `inbox/`, into the shoot their slate names, when a person asks (see "Slates");
+- signed or scanned paperwork, into the folder its label names (see "Scanned paperwork").
+
+See [deployment.md](deployment.md) for mounting it read-write.
+
+Everything here is built, except where it says "not built": how each part works is under
+[App changes](#app-changes).
 
 ## The idea in four rules
 
@@ -51,6 +54,7 @@ media-calendar-manager/                      the file root (FILE_ROOT)
 │   │   └── sony-fx3.jpg
 │   ├── paperwork/                           personal data: tighter NAS permissions
 │   │   ├── inbox/                           the scanner saves here; filed by label
+│   │   ├── forms/                           your own release form wording, if any
 │   │   ├── talent/jane-doe/                 everything one person signed
 │   │   │   └── 2026-12-03_release.pdf
 │   │   └── locations/cafe-on-king-st/       every release for one place
@@ -83,7 +87,8 @@ media-calendar-manager/                      the file root (FILE_ROOT)
     │           │   └── B001/
     │           ├── sound/
     │           │   └── S001/
-    │           ├── stills/
+    │           ├── stills/                  photos
+    │           ├── media/                   clips and sound uploaded from a phone or browser
     │           └── reports/                 camera and sound reports, copy logs
     ├── paperwork/                           content clearances (a book, a clip)
     │   └── clearances/
@@ -160,8 +165,8 @@ aren't sure, use the calendar's. Inside, both look the same: `<date>_<shoot>/<ca
 second video's assets simply point into the first episode's `shoots` folder; the app shows
 the path, so nobody has to guess. Don't copy it (two copies drift apart and double the space)
 and don't move it (the first episode's project and assets would lose their files). Move it to
-the calendar's `shoots` only if you also update every path that points at it, which is what
-the "move a folder" change below would do in one step.
+the calendar's `shoots` only if you also update every path that points at it, which
+**Move a folder** (Admin > Settings) does in one step.
 
 The same goes for any other file: when an asset made for one episode later gets reused, leave it where it is: the app keeps
 its path, and moving it would break that link. Move it to the library only if you also update
@@ -299,8 +304,10 @@ its number (`paperwork_labels`, one sequence for every kind) and its extra field
 says its kind, so it is never taken for a shoot's slate:
 
 - **Release forms.** On a person's or a place's page, "Print a release form to sign" makes a
-  form with what it covers and how many months it lasts (for a place, also who will sign). The
-  printed page carries the code under the signature lines. Needs Insert on Talent or Locations.
+  form with what it covers and how many months it lasts (for a place, also who will sign). A
+  shoot's page prints one for each person booked and for its place, filled in from the shoot. The
+  code is on a last page of its own, so scan every page. Needs Insert on Talent or Locations. The
+  wording and how to use your own are in the README ("Release forms").
 - **Paperwork folders.** Under Admin > Paperwork folders, an admin names a folder on the NAS
   (`_company/paperwork/receipts`) and prints its cover sheet. It can be used again and again.
 
@@ -386,13 +393,15 @@ holds:
 
 - the segments in running order, each with a guide, at its planned length (a one-minute
   placeholder when it has neither a length nor anything placed);
-- each segment's assets that have a file, placed by kind: A-roll on V1 (its sound on A1),
+- each segment's assets, placed by kind: A-roll on V1 (its sound on A1),
   B-roll, stock, graphics, lower thirds and photos on V2, voice-over on A2, music on A3,
-  sound effects on A4. A picture asset with no file yet gets a named placeholder on its track,
+  sound effects on A4. On each track they follow each other end to end, in their order in the
+  segment ("Place in the segment" on the asset's use). A picture asset with no file yet gets a
+  named placeholder on its track,
   and sound still to come is named on the segment's guide; V1 always has something, the
-  segment's own placeholder when nothing else is there. One per track per segment; the rest,
-  thumbnails, captions and anything
-  whose length can't be known go in the bin, in the segment's folder. Video-wide assets go
+  segment's own placeholder when nothing else is there. A still or a placeholder lasts 5 seconds
+  when something follows it on its track, else to the end of the segment. Thumbnails, captions and
+  anything whose length can't be known go in the bin, in the segment's folder. Video-wide assets go
   in a "Video" bin folder;
 - every path relative to the video's folder, with no fixed root, so the project opens
   wherever the folder is (see "Kdenlive paths");
@@ -441,8 +450,8 @@ works out each new file from where it sits:
 | Camera card folders that hold no footage: `XDROOT/General`, `Sub`, `Edit`, `Take`, `Thmbnl` (Sony); `CONTENTS/CLIP`, `ICON`, `PROXY`, `VOICE` (Panasonic P2) | Ignored (see "MXF cards" below) |
 | `inbox/`, or any folder not in this list | Listed for a person to file; never imported |
 
-A shoot's cards are found as whole rolls, not clip by clip: the scanner reports "new roll
-`A-cam/A003` on Interview: Pastor Ann" and a person picks the clips worth adding as assets.
+**Not built:** finding a shoot's cards as whole rolls ("new roll `A-cam/A003` on Interview: Pastor
+Ann"). For now each clip is listed on its own.
 
 **A person confirms each find,** unless an admin has set its folder to add by itself (below). The scanner fills a
 list of found files, each with its guessed video and kind. From there a person either:
@@ -457,10 +466,10 @@ clip, a second thumbnail, a new music bed. Adding them should be quicker than ty
 
 - **Add many at once.** Tick several finds (or a whole roll, or everything new in a folder)
   and add them as new assets in one step, each with its guessed video and kind.
-- **New folders, not just new files.** A shoot folder the app doesn't know yet
-  (`shoots/2026/2026-12-09_choir-rehearsal/`) is offered as a new shoot on the right video,
+- **New folders, not just new files (not built).** A shoot folder the app doesn't know yet
+  (`shoots/2026/2026-12-09_choir-rehearsal/`) would be offered as a new shoot on the right video,
   with its date and name read from the folder name and its folder saved. A new episode
-  folder is offered the same way, as a new video in that series. A person still checks the
+  folder would be offered the same way, as a new video in that series. A person would still check the
   details, because a folder name can't give a release time or a workflow.
 - **Folders that add by themselves (optional).** An admin can mark a folder, say
   `library/sfx/`, as one whose new files become assets without anyone confirming. The audit
@@ -615,7 +624,7 @@ mkdir -p main-brand/sunday-service/E012/advent-hope/{shoots,project/cache,media/
 
 ## App changes
 
-All six are built; the notes below say how each works and what is still left out.
+All of these are built; the notes below say how each works and what is still left out.
 
 1. **A saved folder** (built, migration 0017). `folder_path` on calendars, series, videos
    and appointments: a path below the file root, named from the names above when the row is
@@ -640,7 +649,8 @@ All six are built; the notes below say how each works and what is still left out
    which is why [deployment.md](deployment.md) mounts the share read-write. It never
    overwrites: if a project is already there, the new one gets the next free name.
 5. **Move a folder** (built, Admin > Settings). An admin action that changes every stored path starting with one prefix
-   (assets, video and appointment folders, model thumbnails) in one audited transaction, for
+   (folders of every kind, assets, video projects, found files, signed forms, scans and model
+   thumbnails) in one audited transaction, for
    when a calendar or series moves to other storage.
 6. **Find new files** (built, migration 0020). The server looks every hour, and anyone who
    can act on finds can press "Look for new files". It walks each calendar's folder (not
@@ -662,3 +672,13 @@ All six are built; the notes below say how each works and what is still left out
 7. **Versions and Upgrade NAS folders** (built). Folder files carry `format` and `layout`,
    starter projects their template version, and Admin > Settings > Upgrade NAS folders moves
    old folders into slot folders and gives old projects relative copies (see "Versions").
+8. **Reorder episodes** (built, migration 0030). A series page moves a video into another slot; its
+   folder moves with it, on the NAS and in every saved path (rule 4). The move is refused if a
+   Kdenlive project in the folder still names its files by full path: run Upgrade NAS folders first.
+9. **Slates and cameras** (built, migrations 0026 and 0027). Each find is read once for its
+   shoot's slate and for the camera that made it (see "Slates" and "Which camera made it").
+10. **Scanned paperwork** (built, migrations 0028, 0031 and 0032). Printed forms and cover sheets
+    file themselves when scanned, and a signed release found in a calendar's folders can be filed
+    from Found files (see "Scanned paperwork").
+11. **Standard folders** (built). Made when missing, and listed under Admin > Settings > Where
+    things are (see "Setting it up").

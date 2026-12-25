@@ -2,12 +2,24 @@
 
 A server-rendered app for running a company's video production calendar, built on
 `axum`, `askama` and `sqlx`: no JSON API, no custom JavaScript. The design is in
-[docs/data-model.md](docs/data-model.md). Stages 1 to 5 are built: people, access and the audit log; the CRUD toolkit
-(lists with saved views, filters, CSV and Excel export, safe Markdown) with the admin screens on it;
-the workflow crate (`crates/workflow`) with the Workflows screen; calendars, channels, series,
-videos, their rundowns and milestones, with the calendar and the problems report; and the asset
-library, publications per channel, and clearances with the check that holds up publishing until
-they are signed.
+[docs/data-model.md](docs/data-model.md), and the day-to-day work it supports, from a new series
+to a video going out, is in [docs/workflow.md](docs/workflow.md). [docs/README.md](docs/README.md)
+lists every document. What it does:
+
+- **People and access:** users, groups, roles and grants per screen, auditors, and an audit log of
+  every change. A new installation starts with [standard roles](docs/roles.md).
+- **Planning:** calendars, channels, series with cadences typed in English, videos and their
+  rundowns, milestones, templates and versioned workflows (`crates/workflow`), with a calendar
+  (list, week or month) and a problems report. Every list has saved views, filters and CSV and
+  Excel export.
+- **Shoots and gear:** appointments with crews, rooms and talent and no double booking, shoot
+  needs, kits, packing and check-out, printed slates, and footage uploads from a phone.
+- **Media on the NAS** ([docs/nas-layout.md](docs/nas-layout.md)): a folder for every calendar,
+  series, video and shoot, new files found and filed by folder, slate and camera, and Kdenlive
+  starter projects (`crates/kdenlive`) that the app keeps in step with.
+- **Releases and publishing:** release forms to print, sign and scan, a check that holds up
+  publishing until everything is signed, and a publication per channel.
+- **Google Calendar sync** ([docs/google-calendar.md](docs/google-calendar.md)).
 
 ## Stack
 
@@ -19,6 +31,7 @@ they are signed.
 - **askama** 0.16 — server-side templates
 - Pico.css, HTMX and Mermaid via pinned CDN URLs with integrity hashes, zero custom JS
 - `pulldown-cmark` + `ammonia` (Markdown), `csv` + `rust_xlsxwriter` (exports)
+- `field-label` (QR codes and timecode for slates and paperwork)
 
 ## Setup
 
@@ -54,7 +67,7 @@ Building needs LibRaw's development files and libclang (camera RAW slates, via f
    cargo run
    ```
 
-   The server listens on `0.0.0.0:3000`.
+   The server listens on `0.0.0.0:3000`; set `PORT` to use another port.
 
 4. Give the first admin a password. The migrations create a user `admin` with no password,
    so nobody can sign in until you run this once on the server:
@@ -281,13 +294,15 @@ See [crates/kdenlive/README.md](crates/kdenlive/README.md) for the YAML format.
 | `/login/passkey` | POST | Sign in with a passkey |
 | `/account/two-factor`, `/start`, `/confirm`, `/off` | GET, POST | Set up two-factor sign-in (forced for admins), or turn it off |
 | `/account/passkeys`, `/start`, `/remove` | POST | Add or remove a passkey |
-| `/dashboard` | GET | Who you are, which screens you can open, admin links |
+| `/dashboard` | GET | Links to the pages you can open, and the admin pages |
 | `/admin/users`, `/admin/groups`, `/admin/roles`, `/admin/grants` | GET, POST | Admin lists (`?c=…&s=…&f=…&v=…` arranges them), new (`/new`), record pages (`/{id}`) |
 | `/admin/users/{id}/password`, `/two-factor/reset`, `/lock`, `/unlock`, `/roles`, `/roles/{role_id}/end` | POST | Temporary password, two-factor reset, locks, admin and auditor roles |
 | `/admin/groups/{id}/members`, `/members/{member_id}/end` | POST | Group membership |
 | `/admin/roles/{id}/permissions` | POST | A role's screens and permissions |
 | `/{list}/export/{csv,xlsx}` | GET | Download a list as shown (audit-logged, at most 50,000 rows) |
 | `/{list}/views`, `/{list}/views/{id}` | POST | Save, update, make default or remove a saved view |
+| `/{list}/new/from` | POST | "New talent" or "New location" beside a picker: adds one, then returns to the half-filled form |
+| `/{list}/{id}/archive` | POST | Archive a record (nothing is deleted) |
 | `/{record}/tick?field=…` | POST | Tick a checklist item in a Markdown field (HTMX) |
 | `/activity` | GET | The audit log (admins, auditors, History roles) |
 | `/markdown/preview` | POST | Preview Markdown from any form |
@@ -297,14 +312,35 @@ See [crates/kdenlive/README.md](crates/kdenlive/README.md) for the YAML format.
 | `/admin/calendars`, `/admin/channels`, `/admin/calendar-grants`, `/admin/channel-grants`, `/admin/auditor-calendars` | GET, POST | Calendars, primary and follower channels, grants on one calendar or channel, and which calendars each auditor sees (admins) |
 | `/series`, `/videos`, `/segments`, `/milestones` | GET, POST | Series, Videos, Rundown and Milestones screens, on the calendars a person's grants cover |
 | `/videos/{id}/step`, `/segments/{id}/step` | POST | Move a video or segment one step along its workflow |
-| `/calendar` | GET | Everything due, day by day in your zone (`?from=YYYY-MM-DD&days=…&calendar=…`) |
+| `/series/wizard` | GET, POST | New series: its cadences and every episode slot, after a review |
+| `/series/{id}/cadences`, `/cadences/{cadence}/archive`, `/slots` | POST | Add or retire a cadence; lay out more slots |
+| `/videos/{id}/move-to-slot`, `/videos/move-to-slot`, `/videos/{id}/shift-later` | POST | Reorder episodes within the fixed slots; move this and every later episode |
+| `/videos/{id}/starter-project`, `/videos/{id}/sync-project` | POST | Make the starter Kdenlive project; read which files the project uses |
+| `/video-templates`, `/segment-templates`, `/series-templates` | GET, POST | Templates, with their parts under `/template-rundown`, `/template-assets`, `/segment-template-assets`, `/template-milestones`, `/template-kits` and `/publishing-defaults` |
+| `/videos/{id}/save-as-template`, `/video-templates/{id}/new-video`, `/segment-templates/{id}/add-to-video` | POST | Save a video as a template, start one from a template, or drop in a library segment |
+| `/video-kits` | GET, POST | The kit lists each video's shoots will need |
+| `/calendar` | GET | Everything due in your zone, as a list, week or month (`?from=YYYY-MM-DD&layout=…&days=…&calendar=…`) |
 | `/assets`, `/video-assets`, `/segment-assets` | GET, POST | The asset library (with Where used on each asset) and the videos and segments using each |
 | `/publications` | GET, POST | Publishing: one per video and channel, with title, tags, visibility; channel grants see their channel's |
 | `/clearance-needs`, `/clearances` | GET, POST | Releases screen: the clearances each video needs and the signed copies |
+| `/asset-people` | GET, POST | Who appears in each piece of footage |
 | `/assets/{id}/step`, `/publications/{id}/step` | POST | Move an asset or publication one step along its workflow |
+| `/{record}/{id}/upload` | POST | Upload a file from a phone or browser: assets, equipment models, clearances, signed releases, and footage to a shoot (`/appointments/{id}/upload`) |
+| `/found-files` | GET | New files on the NAS; `/scan`, `/upload`, `/bulk` and `/{id}/…` look again, upload into an inbox, and add, match, ignore or file them |
+| `/appointments`, `/my-appointments` | GET, POST | Shoots and other bookings, and your own |
+| `/appointments/{id}/slate` | GET | A shoot's slate, with its QR code |
+| `/appointment-people`, `/appointment-resources`, `/talent-bookings`, `/shoot-needs` | GET, POST | Who and what each shoot books, and what it needs |
+| `/crews`, `/crew-members`, `/rooms`, `/vendors`, `/talent`, `/locations` | GET, POST | The company-wide lists |
+| `/talent-releases`, `/location-releases` | GET, POST | Signed releases, kept with the person or the place |
+| `/equipment`, `/equipment-models`, `/equipment-issues`, `/storage-locations` | GET, POST | Gear: tagged pieces, models, damage and where each is kept |
+| `/kits`, `/kit-lists`, `/kit-list-items` | GET, POST | Persistent crates and what a kind of job needs |
+| `/packages`, `/package-needs`, `/package-supplies`, `/packed-items` | GET, POST | Gear packed for each shoot, checked out and back in |
 | `/talent/{id}/release-form`, `/locations/{id}/release-form` | POST | Make a release form to print (with `appointment_id`: filled in from that shoot) |
+| `/paperwork`, `/paperwork/look` | GET, POST | Scanned paperwork: what each scan became, and look for new files now |
 | `/paperwork/{number}` | GET | A printed form or folder label, with its QR code |
 | `/release-forms/{talent,location}`, `/release-forms/{kind}/wording.md` | GET | A blank release form; the built-in wording to start your own from |
+| `/admin/settings` | GET, POST | File root, standard folders, slate page, Google, release forms, Upgrade NAS folders (`/upgrade`) and Move a folder (admins) |
+| `/admin/file-folders`, `/admin/paperwork-folders` | GET, POST | Which folder means which asset kind; cover sheets for scanned paperwork (admins) |
 | `/calendar-sync`, `/calendar-sync/pull` | GET, POST | Google Calendar sync: how it is going, reading Google now, and what was changed there |
 | `/admin/google-calendars`, `/admin/google-routes` | GET, POST | Google calendars, and what goes to each (admins) |
 | `/problems` | GET | Late stages, overdue milestones, assets not ready, uploads due and releases missing or expiring, problems first |
