@@ -184,7 +184,8 @@ static FIELDS: [Field; 10] = [
         kind: FieldKind::Choice,
         required: false,
         help: "A place the company doesn't own, from the Locations list. Every video that \
-               shoots here or uses its footage then needs the place's signed release.",
+               shoots here or uses its footage then needs the place's signed release, unless \
+               the place is marked No release needed.",
     },
     Field {
         name: "needed_before",
@@ -483,6 +484,7 @@ impl Resource for Appointments {
             r#"SELECT a.video_id, v.working_title AS "working_title!", c.name AS calendar,
                       a.name, to_char(a.starts_at AT TIME ZONE $2, $4) AS "day!",
                       a.location_id, l.name AS "place?",
+                      coalesce(l.needs_no_release, FALSE) AS "no_release!",
                       (SELECT r.holder FROM location_releases r
                         WHERE r.location_id = l.pkid AND r.archived_at IS NULL
                         ORDER BY r.signed_at DESC LIMIT 1) AS "last_holder?",
@@ -653,7 +655,7 @@ impl Resource for Appointments {
         let folder = folders::view(&mut conn, folder_path).await?;
         let location_form = match (a.location_id, a.place) {
             (Some(location_id), Some(name))
-                if company(access, Screen::Locations, Permission::Insert) =>
+                if !a.no_release && company(access, Screen::Locations, Permission::Insert) =>
             {
                 Some(LocationOffer {
                     location_id,

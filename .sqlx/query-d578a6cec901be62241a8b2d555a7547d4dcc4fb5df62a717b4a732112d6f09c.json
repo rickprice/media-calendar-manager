@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE locations SET needs_no_release = FALSE WHERE pkid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d578a6cec901be62241a8b2d555a7547d4dcc4fb5df62a717b4a732112d6f09c"
+}

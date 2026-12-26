@@ -40,7 +40,7 @@ These are the terms the app will use in its screens and its code. The last colum
 | Vendor | An outside supplier a shoot need comes from: a caterer, a rental house, a city office. Kept once for the whole company, with contact details in Markdown; typing a new name on a need adds it. | `vendors` |
 | Talent | An outside person who appears on camera: an actor, model, guest or extra. Not a user and not an employee; kept once for the whole company with contact details in Markdown, behind its own Talent screen because contact details are personal data. Each shoot lists the talent booked on it. | `talent, appointment_talent` |
 | Talent release | The form a person on camera signs to let the company use their image and voice (a model release). It belongs to the person, not to a shoot or a video: one in force covers every shoot and video until it expires. It holds what it covers, the signed copy (a file on the NAS in the person's folder, a link, or both), when it was signed and any expiry. | `talent_releases` |
-| Location | A place the company shoots but doesn't own (a cafe, a park, someone's house), with its owner's contact details and its own folder of signed releases. | `locations` |
+| Location | A place the company shoots but doesn't own (a cafe, a park, someone's house), with its owner's contact details and its own folder of signed releases. One that needs no release (such as one the company owns) can be marked so, with why; people filmed there still need theirs. | `locations` |
 | Location release | The form a place's owner or manager signs to allow filming there. Like a talent release it belongs to the place and covers every video until it expires. | `location_releases` |
 | Footage source | Where a piece of footage (A-roll, B-roll, stock, a photo) came from: the shoot it was filmed on, whose booked people and location come with it; anyone else in it, named by hand; the place it was filmed; or that nothing in it needs a release (licensed stock, a sunset). A video that uses the footage needs releases from all of them. Footage that says none of these shows on the Problems report. | `assets.appointment_id`, `assets.location_id`, `asset_talent`, `assets.needs_no_release` |
 | Clearance | Signed permission a video needs for what it uses from someone else: a content clearance from a rights holder, such as a publisher for a passage read from a book. Listed on the video as a deliverable and met once the signed copy is filed. A video can also list a location by hand as a need; that need is met by the place's own location release. | `clearance_needs, clearances` |
@@ -1539,7 +1539,10 @@ CREATE TABLE talent_releases (
 -- location; so can a piece of footage.
 CREATE TABLE locations (
     pkid UUID PRIMARY KEY DEFAULT gen_random_uuid(), name TEXT NOT NULL, address TEXT,
-    contact TEXT, notes TEXT, folder_path TEXT UNIQUE, archived_at TIMESTAMPTZ);
+    contact TEXT, notes TEXT, folder_path TEXT UNIQUE, archived_at TIMESTAMPTZ,
+    needs_no_release BOOLEAN NOT NULL DEFAULT FALSE,  -- such as one it owns: nothing waits for it
+    no_release_reason TEXT NOT NULL DEFAULT '',       -- why
+    CHECK (needs_no_release OR no_release_reason = ''));
 CREATE TABLE location_releases (            -- shaped like talent_releases, plus who signed
     pkid UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     location_id UUID NOT NULL REFERENCES locations(pkid), holder TEXT NOT NULL,
@@ -2031,7 +2034,7 @@ SELECT v.calendar_id, a.video_id, 'shoot_need', n.pkid,
 -- ===== Releases a video needs, and whether each is in hand =====
 -- A video needs a talent release from everyone booked on its shoots (due when the shoot
 -- starts) and every clearance listed for it (due at its finish). status: 'missing' (nothing
--- signed), 'expired' or 'ok'.
+-- signed), 'expired', 'ok', or 'not_needed' (a place marked as needing no release).
 CREATE VIEW video_releases AS
 SELECT v.calendar_id, v.pkid AS video_id, 'talent'::text AS kind, b.pkid AS need_id,
        t.name AS label, a.starts_at AS due_at, r.pkid AS release_id, r.expires_at,
@@ -2061,7 +2064,7 @@ BEGIN
        AND EXISTS (SELECT 1 FROM workflow_states ws
                     WHERE ws.pkid = NEW.state_id AND ws.code IN ('scheduled', 'published'))
        AND EXISTS (SELECT 1 FROM video_releases r
-                    WHERE r.video_id = NEW.video_id AND r.status <> 'ok') THEN
+                    WHERE r.video_id = NEW.video_id AND r.status NOT IN ('ok', 'not_needed')) THEN
         RAISE EXCEPTION 'a release this video needs is missing or expired';
     END IF;
     RETURN NEW;
@@ -2437,7 +2440,7 @@ A video may only show people, places and work it has permission to show, so its 
 - **A release belongs to the person or the place.** One signed talent release (`talent_releases`) covers every shoot and video that person is in until it expires, and a location release (`location_releases`) does the same for a place. A row exists only once it is signed, so it always has a signed copy (a file on the NAS, a link, or both) and a date, and an expiry, if any, must come after signing.
 - **Footage carries its people and place.** Footage says where it came from: a shoot (whose booked people and location come with it), people and a place named by hand (`asset_talent`, `assets.location_id`), or that nothing in it needs a release. A video that uses it needs those releases too.
 - **Clearances are listed on the video.** A content clearance (such as a passage read from a book) is a need on the video (`clearance_needs`), met by one signed clearance (`clearances`) with its holder, what it covers, the signed copy, the date signed and any expiry. A location can be listed by hand as well; the place's own release meets it.
-- **One list of what a video needs.** The `video_releases` view works it out: everyone booked on the video's shoots or in footage it uses, every place it shoots or whose footage it uses, and its listed clearances, each missing, expired or ok.
+- **One list of what a video needs.** The `video_releases` view works it out: everyone booked on the video's shoots or in footage it uses, every place it shoots or whose footage it uses, and its listed clearances, each missing, expired or ok, or not needed for a place marked as needing no release.
 - **No release, no upload.** The database refuses to set a publication to Scheduled or Published while any of the video's releases is missing or expired. No constraint can look across those tables, so this is a trigger, the sixth named in the design rule.
 - **The problems report warns ahead.** A missing release shows as a warning from 3 days before it is due (a shoot tomorrow with someone unsigned) and as a problem once due; a signed release shows as a warning from 30 days before it expires and a problem once expired (both guesses).
 

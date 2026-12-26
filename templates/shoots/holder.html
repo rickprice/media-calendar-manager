@@ -23,8 +23,12 @@
 
 <article>
     <h2>Signed releases</h2>
+    {% if let Some(reason) = no_release %}
+    <p><strong>No release needed</strong>{% if !reason.is_empty() %}: {{ reason }}{% endif %}</p>
+    <small>Videos don't wait for one. Change this under Details. People filmed here still need their own.</small>
+    {% endif %}
     {% if forms.is_empty() %}
-    <p>Nothing signed yet.</p>
+    {% if no_release.is_none() %}<p>Nothing signed yet.</p>{% endif %}
     {% else %}
     <table>
         <thead><tr><th>Signed (your time, {{ your_zone }})</th>{% if ask_holder %}<th>Signed by</th>{% endif %}<th>Expires</th><th>Copy</th></tr></thead>

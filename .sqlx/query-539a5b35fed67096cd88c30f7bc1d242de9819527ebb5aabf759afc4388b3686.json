@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE locations SET name = $2, address = $3, contact = $4, notes = $5,\n                    needs_no_release = $6, no_release_reason = $7\n              WHERE pkid = $1 AND archived_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Bool",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "539a5b35fed67096cd88c30f7bc1d242de9819527ebb5aabf759afc4388b3686"
+}
