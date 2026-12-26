@@ -172,7 +172,8 @@ A channel grant on the Publishing screen opens that channel's publications only.
 
 A video's clearances (location releases and content clearances) are listed on the Releases
 screen. While any is missing or expired, the database (`releases_in_hand`) refuses to move any of
-the video's publications to Scheduled (uploaded) or Published.
+the video's publications to Scheduled (uploaded) or Published. A location marked **No release
+needed** (such as one the company owns) holds nothing up; people filmed there still need their own.
 
 `cargo test --workspace` runs the crate's own tests too.
 

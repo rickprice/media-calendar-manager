@@ -770,7 +770,7 @@ pub const ADD_TALENT: Adder = Adder {
 /// releases on the NAS. A location release needed by a video points at one of these.
 pub struct Locations;
 
-static LOCATION_COLUMNS: [Column; 3] = [
+static LOCATION_COLUMNS: [Column; 5] = [
     Column {
         key: "name",
         label: "Location",
@@ -781,11 +781,24 @@ static LOCATION_COLUMNS: [Column; 3] = [
     Column {
         key: "releases",
         label: "Signed releases",
-        sql: "(SELECT count(*) FROM clearances c
-                 JOIN clearance_needs n ON n.pkid = c.need_id
-                WHERE n.location_id = x.pkid AND c.archived_at IS NULL)::int",
+        sql: "(SELECT count(*) FROM location_releases r
+                WHERE r.location_id = x.pkid AND r.archived_at IS NULL)::int",
         kind: Kind::Int,
         shown: true,
+    },
+    Column {
+        key: "needs_no_release",
+        label: "No release needed",
+        sql: "x.needs_no_release",
+        kind: Kind::Bool,
+        shown: true,
+    },
+    Column {
+        key: "no_release_reason",
+        label: "Why no release",
+        sql: "x.no_release_reason",
+        kind: Kind::Text,
+        shown: false,
     },
     Column {
         key: "folder_path",
@@ -806,7 +819,7 @@ static LOCATION_DEF: ListDef = ListDef {
     sort: &[("name", false)],
 };
 
-static LOCATION_FIELDS: [Field; 4] = [
+static LOCATION_FIELDS: [Field; 6] = [
     Field {
         name: "name",
         label: "Name",
@@ -835,6 +848,21 @@ static LOCATION_FIELDS: [Field; 4] = [
         required: false,
         help: "Markdown: parking, power, quiet hours.",
     },
+    Field {
+        name: "needs_no_release",
+        label: "No release needed",
+        kind: FieldKind::Bool,
+        required: false,
+        help: "Videos shot here then don't wait for a signed location release. People filmed \
+               here still need their own.",
+    },
+    Field {
+        name: "no_release_reason",
+        label: "Why no release is needed (optional)",
+        kind: FieldKind::Text(500),
+        required: false,
+        help: "Such as: the company owns it. Only with the box above ticked.",
+    },
 ];
 
 impl ListResource for Locations {
@@ -857,8 +885,10 @@ impl Resource for Locations {
         _zone: &str,
     ) -> Result<Option<Record>, sqlx::Error> {
         let row = sqlx::query!(
-            "SELECT name, address, contact, notes FROM locations
-              WHERE pkid = $1 AND archived_at IS NULL",
+            r#"SELECT name, address, contact, notes,
+                      CASE WHEN needs_no_release THEN 'true' ELSE '' END AS "needs_no_release!",
+                      no_release_reason
+                 FROM locations WHERE pkid = $1 AND archived_at IS NULL"#,
             id
         )
         .fetch_optional(conn)
@@ -870,6 +900,8 @@ impl Resource for Locations {
                 ("address".into(), r.address),
                 ("contact".into(), r.contact),
                 ("notes".into(), r.notes),
+                ("needs_no_release".into(), r.needs_no_release),
+                ("no_release_reason".into(), r.no_release_reason),
             ]),
         }))
     }
@@ -877,12 +909,16 @@ impl Resource for Locations {
     /// A new location gets its paperwork folder named now; it never changes on its own.
     async fn insert(conn: &mut PgConnection, input: &Input) -> Result<Uuid, sqlx::Error> {
         let id = sqlx::query_scalar!(
-            "INSERT INTO locations (name, address, contact, notes) VALUES ($1, $2, $3, $4)
+            "INSERT INTO locations (name, address, contact, notes, needs_no_release,
+                                    no_release_reason)
+             VALUES ($1, $2, $3, $4, $5, $6)
              RETURNING pkid",
             input.text("name"),
             input.text("address"),
             input.text("contact"),
             input.text("notes"),
+            input.bool("needs_no_release"),
+            input.text("no_release_reason"),
         )
         .fetch_one(&mut *conn)
         .await?;
@@ -897,13 +933,16 @@ impl Resource for Locations {
 
     async fn update(conn: &mut PgConnection, id: Uuid, input: &Input) -> Result<(), sqlx::Error> {
         sqlx::query!(
-            "UPDATE locations SET name = $2, address = $3, contact = $4, notes = $5
+            "UPDATE locations SET name = $2, address = $3, contact = $4, notes = $5,
+                    needs_no_release = $6, no_release_reason = $7
               WHERE pkid = $1 AND archived_at IS NULL",
             id,
             input.text("name"),
             input.text("address"),
             input.text("contact"),
             input.text("notes"),
+            input.bool("needs_no_release"),
+            input.text("no_release_reason"),
         )
         .execute(conn)
         .await?;
@@ -916,6 +955,9 @@ impl Resource for Locations {
     fn explain(constraint: &str) -> Option<&'static str> {
         Some(match constraint {
             "locations_name_unique" => "There is already a location with that name.",
+            "locations_reason_means_no_release" => {
+                "Tick No release needed to give a reason, or clear the reason."
+            }
             _ => return None,
         })
     }
@@ -991,6 +1033,8 @@ struct HolderPage {
     csrf_token: String,
     /// The paperwork folder on the NAS, with the full path to copy.
     folder: Option<folders::View>,
+    /// Set when the place needs no release: why, which may be empty.
+    no_release: Option<String>,
     forms: Vec<FormRow>,
     forms_path: &'static str,
     needed: Vec<NeededRow>,
@@ -1019,6 +1063,18 @@ async fn holder_page(ctx: PageContext<'_>, kind: Kind2) -> Result<Response, AppE
             "Locations",
             "/location-releases",
         ),
+    };
+    // For a place marked as needing no release: why, which may be empty.
+    let no_release = match kind {
+        Kind2::Talent => None,
+        Kind2::Location => {
+            sqlx::query_scalar!(
+                "SELECT no_release_reason FROM locations WHERE pkid = $1 AND needs_no_release",
+                ctx.id
+            )
+            .fetch_optional(&mut *conn)
+            .await?
+        }
     };
     let folder_path = match kind {
         Kind2::Talent => {
@@ -1119,6 +1175,7 @@ async fn holder_page(ctx: PageContext<'_>, kind: Kind2) -> Result<Response, AppE
         status: match r.status.as_str() {
             "ok" => "In hand",
             "expired" => "Expired",
+            "not_needed" => "Not needed",
             _ => "Missing",
         },
     })
@@ -1136,6 +1193,7 @@ async fn holder_page(ctx: PageContext<'_>, kind: Kind2) -> Result<Response, AppE
         notice: ctx.notice,
         csrf_token: ctx.csrf_token.to_string(),
         folder,
+        no_release,
         forms,
         forms_path,
         needed,

@@ -667,7 +667,7 @@ impl Resource for Videos {
                               coalesce(to_char(r.expires_at AT TIME ZONE $2, $3), '') AS "expires!"
                          FROM video_releases r
                         WHERE r.video_id = $1
-                        ORDER BY r.status <> 'ok' DESC, lower(r.label)"#,
+                        ORDER BY r.status IN ('missing', 'expired') DESC, lower(r.label)"#,
                     ctx.id,
                     zone,
                     SHOW_TIME
@@ -686,6 +686,7 @@ impl Resource for Videos {
                     status: match r.status.as_str() {
                         "ok" => "In hand",
                         "expired" => "Expired",
+                        "not_needed" => "Not needed",
                         _ => "Missing",
                     },
                     expires: r.expires,

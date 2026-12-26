@@ -271,6 +271,137 @@ async fn a_place_listed_by_hand_is_not_needed_twice(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn a_place_marked_as_needing_no_release_holds_nothing_up(pool: PgPool) {
+    let mut tx = audit_tx(&pool).await;
+    let w = world(&mut tx).await;
+    let shot_for = add_video(&mut tx, w.series, "Ep 1", "2099-06-01 10:00").await;
+    let reuses = add_video(&mut tx, w.series, "Best of", "2099-07-01 10:00").await;
+    let listed = add_video(&mut tx, w.series, "Listed", "2099-08-01 10:00").await;
+    let office = add_location(&mut tx, "Our office").await;
+    let jane = add_talent(&mut tx, "Jane").await;
+    // A shoot already started there, so its missing forms are problems now.
+    let shoot = add_appointment(
+        &mut tx,
+        shot_for,
+        "At the office",
+        "2020-05-01 09:00Z",
+        "2020-05-01 12:00Z",
+    )
+    .await
+    .unwrap();
+    sqlx::query!(
+        "UPDATE appointments SET location_id = $2 WHERE pkid = $1",
+        shoot,
+        office
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    book_talent(&mut tx, shoot, jane).await;
+    // Another video uses footage from there, and a third lists the place by hand.
+    let clip = add_asset(&mut tx, w.calendar, "Office exterior", "b_roll").await;
+    sqlx::query!(
+        "UPDATE assets SET location_id = $2 WHERE pkid = $1",
+        clip,
+        office
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    use_in(&mut tx, reuses, clip).await;
+    sqlx::query!(
+        "INSERT INTO clearance_needs (calendar_id, video_id, kind_id, name, location_id,
+                                      needs_location)
+         SELECT v.calendar_id, v.pkid, k.pkid, 'The office', $2, TRUE
+           FROM videos v, clearance_kinds k WHERE v.pkid = $1 AND k.code = 'location'",
+        listed,
+        office
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    // An old release there has run out.
+    sqlx::query!(
+        "INSERT INTO location_releases (location_id, holder, covers, file_url, signed_at,
+                                        expires_at)
+         VALUES ($1, 'Pat', 'Filming', 'https://files.example/l.pdf',
+                 now() - interval '9 days', now() - interval '1 day')",
+        office
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let release_problems = || async {
+        let mut rows = sqlx::query_scalar!(
+            r#"SELECT label AS "label!" FROM schedule_problems
+                WHERE problem IN ('release_missing', 'release_expiring')"#
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        rows.sort();
+        rows
+    };
+    assert_eq!(
+        needs(&pool, reuses).await,
+        [row("location", "Our office", "expired")]
+    );
+    assert_eq!(release_problems().await.len(), 4);
+
+    let mut tx = audit_tx(&pool).await;
+    sqlx::query!(
+        "UPDATE locations SET needs_no_release = TRUE, no_release_reason = 'We own it'
+          WHERE pkid = $1",
+        office
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        needs(&pool, reuses).await,
+        [row("location", "Our office", "not_needed")]
+    );
+    assert_eq!(
+        needs(&pool, listed).await,
+        [row("location", "The office", "not_needed")]
+    );
+    // Only the person filmed there still needs a release.
+    assert_eq!(release_problems().await, ["Jane: nothing signed yet"]);
+
+    let mut tx = audit_tx(&pool).await;
+    for video in [reuses, listed] {
+        let on_youtube = publication(&mut tx, video, w.channel).await;
+        move_to(&mut tx, "publications", on_youtube, "scheduled")
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let mut tx = audit_tx(&pool).await;
+    let on_youtube = publication(&mut tx, shot_for, w.channel).await;
+    let refused = refusal(move_to(&mut tx, "publications", on_youtube, "scheduled").await);
+    assert!(refused.contains("missing or expired"), "{refused}");
+    drop(tx);
+
+    // A reason with the mark taken off makes no sense, so the database refuses it.
+    let mut tx = audit_tx(&pool).await;
+    let refused = refusal(
+        sqlx::query!(
+            "UPDATE locations SET needs_no_release = FALSE WHERE pkid = $1",
+            office
+        )
+        .execute(&mut *tx)
+        .await,
+    );
+    assert!(
+        refused.contains("locations_reason_means_no_release"),
+        "{refused}"
+    );
+}
+
+#[sqlx::test]
 async fn footage_with_no_source_is_a_problem_until_it_says(pool: PgPool) {
     let mut tx = audit_tx(&pool).await;
     let w = world(&mut tx).await;

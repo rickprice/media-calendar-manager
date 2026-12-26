@@ -42,7 +42,7 @@ const SCREEN: Screen = Screen::Releases;
 
 /// The status in words.
 const STATUS_SQL: &str = "CASE r.status WHEN 'ok' THEN 'In hand' WHEN 'expired' THEN 'Expired'
-                               ELSE 'Missing' END";
+                               WHEN 'not_needed' THEN 'Not needed' ELSE 'Missing' END";
 
 // ===== What a video needs =====
 
@@ -433,6 +433,7 @@ impl Resource for ClearanceNeeds {
             status: match n.status.as_str() {
                 "ok" => "In hand",
                 "expired" => "Expired",
+                "not_needed" => "Not needed: the place needs no release",
                 _ => "Missing: nothing signed yet",
             }
             .to_string(),
