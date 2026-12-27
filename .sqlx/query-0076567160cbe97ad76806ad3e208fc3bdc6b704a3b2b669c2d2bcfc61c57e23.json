@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT name, address, contact, notes FROM locations\n              WHERE pkid = $1 AND archived_at IS NULL",
+  "query": "SELECT name, address, contact, notes,\n                      CASE WHEN needs_no_release THEN 'true' ELSE '' END AS \"needs_no_release!\",\n                      no_release_reason\n                 FROM locations WHERE pkid = $1 AND archived_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -46,6 +46,23 @@
             "name": "notes"
           }
         }
+      },
+      {
+        "ordinal": 4,
+        "name": "needs_no_release!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "no_release_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "no_release_reason"
+          }
+        }
       }
     ],
     "parameters": {
@@ -57,8 +74,10 @@
       false,
       false,
       false,
+      false,
+      null,
       false
     ]
   },
-  "hash": "e89b2aa2ff4491a595929fffbb28bd6aaac65fab088b467eb29d2497c4d3a912"
+  "hash": "0076567160cbe97ad76806ad3e208fc3bdc6b704a3b2b669c2d2bcfc61c57e23"
 }

@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO clearance_needs (calendar_id, video_id, kind_id, name, location_id,\n                                      needs_location)\n         SELECT v.calendar_id, v.pkid, k.pkid, 'The office', $2, TRUE\n           FROM videos v, clearance_kinds k WHERE v.pkid = $1 AND k.code = 'location'\n         RETURNING pkid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pkid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "clearance_needs",
+            "name": "pkid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e72ad5069fd7505642e2b3e77b5a1c5cab8bf60c20537306b2d18e5648b5b5be"
+}

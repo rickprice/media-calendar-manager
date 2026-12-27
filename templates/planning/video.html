@@ -49,7 +49,7 @@
         <tr>
             <td>{{ r.kind }}</td>
             <td><a href="{{ r.link }}">{{ r.label }}</a></td>
-            <td>{% if r.status == "In hand" %}{{ r.status }}{% else %}<strong>{{ r.status }}</strong>{% endif %}</td>
+            <td>{% if r.status == "In hand" || r.status == "Not needed" %}{{ r.status }}{% else %}<strong>{{ r.status }}</strong>{% endif %}</td>
             <td>{{ r.expires }}</td>
         </tr>
         {% endfor %}

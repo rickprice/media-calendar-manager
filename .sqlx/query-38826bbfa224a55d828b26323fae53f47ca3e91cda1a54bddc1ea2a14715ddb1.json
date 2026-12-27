@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT no_release_reason FROM locations WHERE pkid = $1 AND needs_no_release",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "no_release_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "no_release_reason"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "38826bbfa224a55d828b26323fae53f47ca3e91cda1a54bddc1ea2a14715ddb1"
+}

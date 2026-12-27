@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO locations (name, address, contact, notes) VALUES ($1, $2, $3, $4)\n             RETURNING pkid",
+  "query": "INSERT INTO locations (name, address, contact, notes, needs_no_release,\n                                    no_release_reason)\n             VALUES ($1, $2, $3, $4, $5, $6)\n             RETURNING pkid",
   "describe": {
     "columns": [
       {
@@ -20,6 +20,8 @@
         "Text",
         "Text",
         "Text",
+        "Text",
+        "Bool",
         "Text"
       ]
     },
@@ -27,5 +29,5 @@
       false
     ]
   },
-  "hash": "d3783b9bf55020a559f6ab3ccc7253ef2ea460264092f4b7ab5ce93239832a40"
+  "hash": "6e4626e0f23d295efe2343293cb8b663f13a981fb037b67c528eb259eb990045"
 }

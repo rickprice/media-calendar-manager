@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT label AS \"label!\" FROM schedule_problems\n                WHERE problem IN ('release_missing', 'release_expiring')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "label!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "schedule_problems",
+            "name": "label"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "92a68af5e9363aed5ba5ce9d61a4dd1277af2bcfc921aedaddeb83693f334436"
+}

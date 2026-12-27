@@ -376,3 +376,112 @@ async fn a_location_release_is_kept_with_the_location(pool: PgPool) {
 
     std::fs::remove_dir_all(&w.base).unwrap();
 }
+
+#[sqlx::test]
+async fn a_location_can_be_marked_as_needing_no_release(pool: PgPool) {
+    let (user, mut browser) = plain_browser(&pool, "lou").await;
+    let w = world(
+        &pool,
+        user,
+        &["videos", "releases", "appointments"],
+        &["locations"],
+    )
+    .await;
+
+    // A reason without the tick is explained, not saved.
+    let csrf = browser.get("/locations/new").await.csrf_token();
+    let page = browser
+        .post(
+            "/locations",
+            &[
+                ("csrf_token", &csrf),
+                ("name", "Our office"),
+                ("no_release_reason", "We own it"),
+            ],
+        )
+        .await;
+    assert!(page.location.is_none());
+    assert!(
+        page.body.contains("Tick No release needed"),
+        "{}",
+        page.body
+    );
+
+    let page = browser
+        .post(
+            "/locations",
+            &[
+                ("csrf_token", &csrf),
+                ("name", "Our office"),
+                ("needs_no_release", "true"),
+                ("no_release_reason", "We own it"),
+            ],
+        )
+        .await;
+    let link = page.location.expect("added");
+    let link = link.split('?').next().unwrap().to_string();
+    let office = Uuid::parse_str(link.trim_start_matches("/locations/")).unwrap();
+
+    let mut tx = audit_tx(&pool).await;
+    sqlx::query!(
+        "UPDATE appointments SET location_id = $2 WHERE video_id = $1",
+        w.video,
+        office
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let need: Uuid = sqlx::query_scalar!(
+        "INSERT INTO clearance_needs (calendar_id, video_id, kind_id, name, location_id,
+                                      needs_location)
+         SELECT v.calendar_id, v.pkid, k.pkid, 'The office', $2, TRUE
+           FROM videos v, clearance_kinds k WHERE v.pkid = $1 AND k.code = 'location'
+         RETURNING pkid",
+        w.video,
+        office
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let page = browser.get(&link).await;
+    assert!(
+        page.body
+            .contains("<strong>No release needed</strong>: We own it"),
+        "{}",
+        page.body
+    );
+    assert!(!page.body.contains("Nothing signed yet."));
+    assert!(page.body.contains("<td>Not needed</td>"), "{}", page.body);
+    for path in [
+        format!("/videos/{}", w.video),
+        "/clearance-needs".to_string(),
+        format!("/clearance-needs/{need}"),
+    ] {
+        let page = browser.get(&path).await;
+        assert!(page.body.contains("Not needed"), "{path}: {}", page.body);
+    }
+    // The shoot offers no location release to print.
+    let shoot: Uuid = sqlx::query_scalar!(
+        "SELECT pkid FROM appointments WHERE video_id = $1 LIMIT 1",
+        w.video
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let print = format!("{link}/release-form");
+    let page = browser.get(&format!("/appointments/{shoot}")).await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(!page.body.contains(&print), "{}", page.body);
+
+    // Unticked again, with the reason cleared, it needs one.
+    let page = browser
+        .post(&link, &[("csrf_token", &csrf), ("name", "Our office")])
+        .await;
+    assert!(page.location.is_some(), "{}", page.body);
+    let page = browser.get(&link).await;
+    assert!(page.body.contains("Nothing signed yet."), "{}", page.body);
+    let page = browser.get(&format!("/appointments/{shoot}")).await;
+    assert!(page.body.contains(&print), "{}", page.body);
+}

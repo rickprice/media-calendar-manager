@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT r.need_id AS \"need_id!\", r.kind AS \"code!\", r.kind_label AS \"kind!\",\n                              r.label AS \"label!\",\n                              r.status AS \"status!\",\n                              coalesce(to_char(r.expires_at AT TIME ZONE $2, $3), '') AS \"expires!\"\n                         FROM video_releases r\n                        WHERE r.video_id = $1\n                        ORDER BY r.status <> 'ok' DESC, lower(r.label)",
+  "query": "SELECT r.need_id AS \"need_id!\", r.kind AS \"code!\", r.kind_label AS \"kind!\",\n                              r.label AS \"label!\",\n                              r.status AS \"status!\",\n                              coalesce(to_char(r.expires_at AT TIME ZONE $2, $3), '') AS \"expires!\"\n                         FROM video_releases r\n                        WHERE r.video_id = $1\n                        ORDER BY r.status IN ('missing', 'expired') DESC, lower(r.label)",
   "describe": {
     "columns": [
       {
@@ -81,5 +81,5 @@
       null
     ]
   },
-  "hash": "e2814b1052b2110a3b8c0b290a3c843b269549e877aa61eb2aed2f3ff664df3f"
+  "hash": "27da37aa5dd6529fd6fb5a12296964db571c50e0bd76dade9c9d8515b6b82b74"
 }

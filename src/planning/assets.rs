@@ -301,7 +301,7 @@ static FIELDS: [Field; 14] = [
         kind: FieldKind::Choice,
         required: false,
         help: "For footage not from one of your shoots: the place needs a signed location \
-               release. People in it are added under People in footage.",
+               release, unless it is marked No release needed. People in it are added under People in footage.",
     },
     Field {
         name: "needs_no_release",
