@@ -18,16 +18,24 @@ use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-/// The options a page's passkey form carries.
+/// The options each of a page's passkey forms carries.
+fn all_options_on(page: &Page) -> Vec<Value> {
+    page.body
+        .split("data-options=\"")
+        .skip(1)
+        .map(|rest| {
+            let text = rest[..rest.find('"').unwrap()]
+                .replace("&#34;", "\"")
+                .replace("&quot;", "\"")
+                .replace("&#38;", "&");
+            serde_json::from_str(&text).unwrap()
+        })
+        .collect()
+}
+
+/// The options a page's first passkey form carries.
 fn options_on(page: &Page) -> Value {
-    let marker = "data-options=\"";
-    let start = page.body.find(marker).expect("a passkey form") + marker.len();
-    let end = start + page.body[start..].find('"').unwrap();
-    let text = page.body[start..end]
-        .replace("&#34;", "\"")
-        .replace("&quot;", "\"")
-        .replace("&#38;", "&");
-    serde_json::from_str(&text).unwrap()
+    all_options_on(page).swap_remove(0)
 }
 
 /// A phone holding one passkey.
@@ -217,6 +225,57 @@ async fn an_admin_can_set_up_a_passkey_instead_of_codes_and_sign_in_with_it(pool
     .await
     .unwrap();
     assert_eq!(with, "passkey");
+}
+
+#[sqlx::test]
+async fn the_phone_buttons_ask_the_browser_for_its_qr_code(pool: PgPool) {
+    let (_, mut browser) = plain_browser(&pool, "sam").await;
+    let token = browser.get("/account/two-factor").await.csrf_token();
+    let page = browser
+        .post(
+            "/account/passkeys/start",
+            &[
+                ("current_password", GOOD_PASSWORD),
+                ("keep_on", "phone"),
+                ("csrf_token", &token),
+            ],
+        )
+        .await;
+    let options = options_on(&page);
+    assert_eq!(options["hints"], json!(["hybrid"]));
+    assert_eq!(
+        options["authenticatorSelection"]["authenticatorAttachment"],
+        "cross-platform"
+    );
+    let mut phone = Device::new();
+    let answer = phone.create(&options);
+    let page = browser
+        .post(
+            "/account/passkeys",
+            &[
+                ("name", "My phone"),
+                ("credential", &answer),
+                ("csrf_token", &page.csrf_token()),
+            ],
+        )
+        .await;
+    assert_eq!(page.location.as_deref(), Some("/account/two-factor"));
+
+    let mut other = Browser::new(&pool).await;
+    let page = other.get("/login").await;
+    let [any, by_phone] = &all_options_on(&page)[..] else {
+        panic!("two passkey buttons: {}", page.body);
+    };
+    assert!(any["hints"].is_null());
+    assert_eq!(by_phone["hints"], json!(["hybrid"]));
+    let answer = phone.get(by_phone);
+    let page = other
+        .post(
+            "/login/passkey",
+            &[("credential", &answer), ("csrf_token", &page.csrf_token())],
+        )
+        .await;
+    assert_eq!(page.location.as_deref(), Some("/dashboard"));
 }
 
 #[sqlx::test]

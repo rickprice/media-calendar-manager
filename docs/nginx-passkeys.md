@@ -276,6 +276,7 @@ Start with the logs: `journalctl -u media-calendar-manager -u nginx -n 100 --no-
 | Check 3 is right, but there is still no button | The browser is too old, or the page isn't on `https`. Or `/passkeys.js` doesn't come through, or a policy added in NGINX blocks it (checks 4 and 5). |
 | "No passkey was used" or "No passkey was made" at once | The address bar and `PUBLIC_URL` have different names, or the browser doesn't trust the certificate. |
 | The device accepts, then the app refuses, and the log says `a passkey was refused` | The address differs in its port or in `http`/`https`. `PUBLIC_URL` must match the address bar exactly. |
+| **Show a QR code for my phone** shows no code, or asks for a security key | The browser draws the code. Turn on Bluetooth on the computer and the phone, and use Chrome or Edge: Firefox on Linux can't show one. On NixOS, `hardware.bluetooth.enable = true;` on that computer. |
 | Passkeys worked, and stopped after a change of name | They belong to the old name. Each person signs in with their password and code and adds a new one. Someone who had only a passkey needs [a reset](deployment.md#two-factor-sign-in). |
 | The app doesn't start: `PUBLIC_URL: passkeys need a name, not an IP address` or `browsers only allow passkeys over https` | Use `https://` and a name. |
 | The app doesn't start: a message about `TWO_FACTOR_KEY_FILE` | The key is missing or isn't 32 bytes of base64. If it once existed, restore it from its backup; don't make a new one. |

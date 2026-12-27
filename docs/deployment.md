@@ -93,6 +93,12 @@ fingerprint, face or PIN instead of a password and code.
   with only a passkey needs a reset, as for a lost phone.
 - Some passkeys (iCloud Keychain, Google Password Manager) follow the person to their other
   devices; others stay on one. It is worth having two, or a passkey and the authenticator app.
+- **Signing in on a computer with a phone's passkey:** press **Show a QR code for my phone** and
+  scan the code. The passkey has to be on the phone first: **Add a passkey on my phone** on the
+  Two-factor page. The browser draws the code, not the app. Both devices need Bluetooth on (it
+  proves the phone is near) and the internet. Chrome and Edge (128 or later) go straight to the
+  code; Safari, and any browser on Windows 11, ask where the passkey is first. Firefox on Linux
+  can't do this without an add-on.
 
 ### Behind a proxy
 

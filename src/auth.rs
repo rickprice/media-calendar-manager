@@ -727,8 +727,8 @@ impl FromRequestParts<AppState> for SignedIn {
 #[template(path = "login.html")]
 struct LoginTemplate {
     error: Option<&'static str>,
-    /// The options of the passkey button, where passkeys are set up.
-    passkey: Option<String>,
+    /// The options of the passkey buttons, where passkeys are set up.
+    passkey: Option<passkeys::SignInOptions>,
     csrf_token: String,
 }
 
@@ -737,7 +737,7 @@ struct LoginTemplate {
 struct CodeTemplate {
     error: Option<&'static str>,
     code: bool,
-    passkey: Option<String>,
+    passkey: Option<passkeys::SignInOptions>,
     csrf_token: String,
 }
 
