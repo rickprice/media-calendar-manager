@@ -1,9 +1,19 @@
 {% if let Some(options) = passkey %}
-<form method="post" action="/login/passkey" data-passkey="get" data-options="{{ options }}" hidden>
+<form method="post" action="/login/passkey" data-passkey="get" data-options="{{ options.any }}" hidden>
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="credential">
     <p role="alert" hidden>No passkey was used. Try again, or sign in another way.</p>
     <button type="submit" class="secondary">Sign in with a passkey</button>
+</form>
+<form method="post" action="/login/passkey" data-passkey="get" data-options="{{ options.phone }}" hidden>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="credential">
+    <p role="alert" hidden>No passkey was used. Try again, or sign in another way.</p>
+    <button type="submit" class="secondary">Show a QR code for my phone</button>
+    <details>
+        <summary>Using your phone</summary>
+        <p>Scan the code with the phone that holds your passkey for this site. {% include "passkey_phone_help.html" %}</p>
+    </details>
 </form>
 <script src="/passkeys.js" defer></script>
 {% endif %}

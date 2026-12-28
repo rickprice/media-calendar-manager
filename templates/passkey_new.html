@@ -7,7 +7,11 @@
 {% block content %}
 <article>
     <h1>Add a passkey</h1>
+    {% if phone %}
+    <p>Press the button and your browser shows a QR code. Scan it with your phone's camera and follow the phone. {% include "passkey_phone_help.html" %}</p>
+    {% else %}
     <p>Your browser asks where to keep it: this device, your phone or a security key. You then sign in with that device's fingerprint, face or PIN.</p>
+    {% endif %}
     <p><small>No button here? This browser is too old for passkeys, or the page isn't open at the site's own https address.</small></p>
     <form method="post" action="/account/passkeys" data-passkey="create" data-options="{{ options }}" hidden>
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

@@ -23,7 +23,9 @@ use webauthn_rs::prelude::{
     CreationChallengeResponse, DiscoverableAuthentication, Passkey, PasskeyRegistration,
     PublicKeyCredential, RegisterPublicKeyCredential, Url, Webauthn, WebauthnBuilder,
 };
-use webauthn_rs_proto::ResidentKeyRequirement;
+use webauthn_rs_proto::{
+    AuthenticatorAttachment, PublicKeyCredentialHints, ResidentKeyRequirement,
+};
 
 use crate::{
     audit::{self, Event, RequestMeta},
@@ -95,18 +97,30 @@ impl Site {
     }
 }
 
-/// The options for a "Sign in with a passkey" button, with their challenge kept in the session.
-/// None when passkeys aren't set up on this server.
+/// What the sign-in buttons hand to the browser. Both carry the same challenge.
+pub struct SignInOptions {
+    /// The browser offers whatever it likes, usually this device first.
+    pub any: String,
+    /// Asks the browser to go straight to its QR code for a phone. The browser draws the code
+    /// itself and may ignore the request, so this is only ever a shortcut.
+    pub phone: String,
+}
+
+/// The options for the "Sign in with a passkey" buttons, with their challenge kept in the
+/// session. None when passkeys aren't set up on this server.
 pub async fn sign_in_options(
     state: &AppState,
     session: &Session,
-) -> Result<Option<String>, AppError> {
+) -> Result<Option<SignInOptions>, AppError> {
     let Some(site) = &state.passkeys else {
         return Ok(None);
     };
-    let (options, challenge) = site.0.start_discoverable_authentication().map_err(failed)?;
+    let (mut options, challenge) = site.0.start_discoverable_authentication().map_err(failed)?;
     session.insert(SIGNING_IN, challenge).await?;
-    to_json(&options.public_key).map(Some)
+    let any = to_json(&options.public_key)?;
+    options.public_key.hints = Some(vec![PublicKeyCredentialHints::Hybrid]);
+    let phone = to_json(&options.public_key)?;
+    Ok(Some(SignInOptions { any, phone }))
 }
 
 /// The challenge of [`sign_in_options`], taken out of the session.
@@ -164,13 +178,27 @@ pub async fn remove_all(conn: &mut sqlx::PgConnection, user: Uuid) -> Result<boo
 #[template(path = "passkey_new.html")]
 struct NewPage {
     options: String,
+    phone: bool,
     csrf_token: String,
 }
 
 #[derive(Debug, Deserialize)]
-struct WithPassword {
+struct StartForm {
     csrf_token: String,
     current_password: String,
+    /// Which button was pressed.
+    #[serde(default)]
+    keep_on: KeepOn,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum KeepOn {
+    /// Wherever the person picks in the browser's own window.
+    #[default]
+    Any,
+    /// A phone, by scanning the browser's QR code.
+    Phone,
 }
 
 #[derive(Debug, Deserialize)]
@@ -210,7 +238,7 @@ async fn start(
     State(state): State<AppState>,
     auth: AuthSession,
     session: Session,
-    Form(form): Form<WithPassword>,
+    Form(form): Form<StartForm>,
 ) -> Result<Response, AppError> {
     csrf::verify(&session, &form.csrf_token).await?;
     let user = match two_factor::user(&auth).await {
@@ -227,7 +255,7 @@ async fn start(
     )
     .fetch_all(&state.pool)
     .await?;
-    let (options, challenge) = site
+    let (mut options, challenge) = site
         .0
         .start_passkey_registration(
             user.pkid,
@@ -237,8 +265,14 @@ async fn start(
         )
         .map_err(failed)?;
     session.insert(ADDING, challenge).await?;
+    findable(&mut options);
+    let phone = form.keep_on == KeepOn::Phone;
+    if phone {
+        prefer_phone(&mut options);
+    }
     let page = render(NewPage {
-        options: to_json(&findable(options).public_key)?,
+        options: to_json(&options.public_key)?,
+        phone,
         csrf_token: csrf::token(&session).await?,
     })?;
     Ok(browser_headers::with_own_script(page))
@@ -246,12 +280,20 @@ async fn start(
 
 /// Asks the device to keep the account's name with the passkey, so signing in with it needs no
 /// login name typed.
-fn findable(mut options: CreationChallengeResponse) -> CreationChallengeResponse {
+fn findable(options: &mut CreationChallengeResponse) {
     if let Some(selection) = &mut options.public_key.authenticator_selection {
         selection.resident_key = Some(ResidentKeyRequirement::Required);
         selection.require_resident_key = true;
     }
-    options
+}
+
+/// Asks the browser for its phone QR code. Browsers that don't know the hint still leave out
+/// this device, which gets them to the same choice.
+fn prefer_phone(options: &mut CreationChallengeResponse) {
+    options.public_key.hints = Some(vec![PublicKeyCredentialHints::Hybrid]);
+    if let Some(selection) = &mut options.public_key.authenticator_selection {
+        selection.authenticator_attachment = Some(AuthenticatorAttachment::CrossPlatform);
+    }
 }
 
 async fn add(
